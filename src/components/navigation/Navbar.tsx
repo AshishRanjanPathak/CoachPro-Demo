@@ -38,7 +38,7 @@ import {
   createInitialsAvatarDataUrl,
   loadAccountPreferences,
 } from "@/lib/accountSecurity";
-import { loadCoachNudges } from "@/lib/coachSchedule";
+import { getTodayIsoDate, loadCoachNudges } from "@/lib/coachSchedule";
 import { useLanguage } from "@/lib/i18n";
 
 interface NavbarProps {
@@ -77,7 +77,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
     setBananaCount(loadCompanionState().bananaInventory || 0);
     setNotifPermission(canUseBrowserNotifications() ? Notification.permission : "unsupported");
     setTwoFactorEnabled(loadAccountPreferences(currentUser.id).twoFactorEnabled);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getTodayIsoDate();
     const nudge = loadCoachNudges().find(
       (n) => (n.athleteId === currentUser.id || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
     );
@@ -129,7 +129,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
       }
     };
     const handleNudgeSync = () => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getTodayIsoDate();
       const nudge = loadCoachNudges().find(
         (n) => (n.athleteId === currentUser.id || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
       );
@@ -186,7 +186,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
 
   // Compute live athlete post-workout & check-in notifications
   const { session, plannedSets } = resolveActiveSessionContext(state);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getTodayIsoDate();
   const hasCheckedInToday = (state.checkIns || []).some(
     (c) => (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") && c.date?.slice(0, 10) === todayStr
   );

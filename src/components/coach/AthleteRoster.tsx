@@ -22,6 +22,7 @@ import {
   CheckSquare,
   Square,
   Calendar,
+  Users,
   Send,
   ChevronDown,
   ChevronUp,
@@ -30,6 +31,7 @@ import { useLanguage } from "@/lib/i18n";
 import {
   getTodayWeekdayKey,
   getTodayIsoDate,
+  getCurrentWeekDates,
   getWeekdayLabel,
   getWeeklyScheduleCounts,
   getScheduledSessionsForWeekday,
@@ -58,6 +60,8 @@ export function AthleteRoster() {
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
   const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
+  const weekDates = useMemo(() => getCurrentWeekDates(new Date(), locale), [locale]);
+  const weekRangeLabel = `${weekDates.mon.shortDateLabel} – ${weekDates.sun.shortDateLabel}`;
 
   useEffect(() => {
     const syncNudges = () => {
@@ -240,16 +244,23 @@ export function AthleteRoster() {
 
       {/* 1B. Monday - Sunday Daily Scheduled Sessions Strip (Zero clutter) */}
       <div className="bg-card rounded-xl p-3.5 sm:p-4 border border-border shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-            <span className="text-xs sm:text-sm font-bold text-foreground tracking-tight">
-              {tx("Weekly Training Schedule", "Calendario Semanal")}
-            </span>
-            <Badge variant="outline" className="text-[11px] font-mono">
-              {getWeekdayLabel(todayWeekday, locale, "full")}: {todayScheduledSessions.length}{" "}
-              {tx("scheduled", "programados")}
-            </Badge>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Calendar className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+              <span className="text-xs sm:text-sm font-bold text-foreground tracking-tight">
+                {tx("Weekly Training Schedule", "Calendario Semanal")}
+              </span>
+              <Badge variant="outline" className="text-[11px] font-mono tabular-nums">
+                {getWeekdayLabel(todayWeekday, locale, "short")} {weekDates[todayWeekday].shortDateLabel}:{" "}
+                {todayScheduledSessions.length} {tx("athletes", "atletas")}
+              </Badge>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {isEs
+                ? `Semana ${weekRangeLabel} · Toca un día para ver los atletas y ejercicios programados`
+                : `Week ${weekRangeLabel} · Tap a day to view scheduled athletes & workouts`}
+            </p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -288,16 +299,27 @@ export function AthleteRoster() {
           </div>
         </div>
 
-        {/* 7-day pill bar showing headcount per day */}
-        <div className="grid grid-cols-7 gap-1.5">
+        {/* 7-day pill bar showing real calendar date + athlete headcount per day */}
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {weeklyCounts.map(({ weekday, count }) => {
             const isSelected = selectedScheduleDay === weekday && schedulePanelOpen;
             const isFiltered = weekdayFilter === weekday;
             const isToday = weekday === todayWeekday;
+            const dayDateLabel = weekDates[weekday].shortDateLabel;
             return (
               <button
                 key={weekday}
                 type="button"
+                title={
+                  isEs
+                    ? `${getWeekdayLabel(weekday, locale, "full")} ${dayDateLabel}: ${count} atletas programados`
+                    : `${getWeekdayLabel(weekday, locale, "full")}, ${dayDateLabel}: ${count} athletes scheduled`
+                }
+                aria-label={
+                  isEs
+                    ? `${getWeekdayLabel(weekday, locale, "full")} ${dayDateLabel}, ${count} atletas programados`
+                    : `${getWeekdayLabel(weekday, locale, "full")}, ${dayDateLabel}, ${count} athletes scheduled`
+                }
                 onClick={() => {
                   if (selectedScheduleDay === weekday && schedulePanelOpen) {
                     setSchedulePanelOpen(false);
@@ -306,19 +328,41 @@ export function AthleteRoster() {
                     setSchedulePanelOpen(true);
                   }
                 }}
-                className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-center transition-colors cursor-pointer min-h-[54px] ${
+                className={`flex flex-col items-center justify-center py-2 px-0.5 sm:px-1.5 rounded-xl border text-center transition-colors cursor-pointer min-h-[70px] ${
                   isSelected || isFiltered
                     ? "bg-primary text-primary-foreground border-primary shadow-xs"
                     : isToday
-                    ? "bg-secondary/70 border-foreground/30 text-foreground hover:bg-secondary"
+                    ? "bg-secondary/80 border-brand/50 text-foreground hover:bg-secondary"
                     : "bg-secondary/30 border-border text-muted-foreground hover:text-foreground hover:bg-secondary/60"
                 }`}
               >
-                <span className="text-[11px] font-semibold leading-none">
-                  {getWeekdayLabel(weekday, locale, "short")}
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold leading-none">
+                  <span>{getWeekdayLabel(weekday, locale, "short")}</span>
+                  {isToday && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        isSelected || isFiltered ? "bg-primary-foreground" : "bg-brand"
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
                 </span>
-                <span className="text-sm font-bold font-mono tabular-nums mt-1 leading-none">
-                  {count}
+                <span
+                  className={`text-[9px] sm:text-[10px] font-mono whitespace-nowrap tracking-tight leading-tight mt-0.5 ${
+                    isSelected || isFiltered ? "opacity-80" : "text-muted-foreground"
+                  }`}
+                >
+                  {dayDateLabel}
+                </span>
+                <span
+                  className={`inline-flex items-center justify-center gap-0.5 text-xs font-bold font-mono tabular-nums mt-1.5 leading-none px-1.5 py-0.5 rounded-md ${
+                    isSelected || isFiltered
+                      ? "bg-primary-foreground/15 text-primary-foreground"
+                      : "bg-background/60 text-foreground"
+                  }`}
+                >
+                  <Users className="w-2.5 h-2.5 shrink-0 opacity-75" aria-hidden="true" />
+                  <span>{count}</span>
                 </span>
               </button>
             );
@@ -331,7 +375,8 @@ export function AthleteRoster() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-muted-foreground">
                 <strong className="text-foreground">
-                  {getWeekdayLabel(selectedScheduleDay, locale, "full")}
+                  {getWeekdayLabel(selectedScheduleDay, locale, "full")},{" "}
+                  {weekDates[selectedScheduleDay].shortDateLabel}
                 </strong>{" "}
                 — {selectedDaySessions.length}{" "}
                 {tx("athletes have workouts scheduled", "atletas tienen sesión este día")}

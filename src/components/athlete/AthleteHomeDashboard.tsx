@@ -44,6 +44,7 @@ import {
 import {
   loadCoachNudges,
   dismissCoachNudgeForAthlete,
+  getTodayIsoDate,
   CoachNudgeRecord,
 } from "@/lib/coachSchedule";
 import { triggerOptimizedConfetti } from "@/lib/performance";
@@ -86,7 +87,7 @@ export function AthleteHomeDashboard({
   useEffect(() => {
     setDismissedReminders(loadDismissedReminderIds());
     const syncNudge = () => {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = getTodayIsoDate();
       const match = loadCoachNudges().find(
         (n) =>
           (n.athleteId === (athlete?.id || currentUser?.id || "usr-athlete-1") ||

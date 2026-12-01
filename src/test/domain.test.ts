@@ -37,6 +37,7 @@ import {
   getWeeklyScheduleCounts,
   getScheduledSessionsForWeekday,
   getAthletesLoggedOrCompletedToday,
+  getCurrentWeekDates,
   getTodayIsoDate,
 } from "../lib/coachSchedule";
 import {
@@ -888,6 +889,17 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     nudgedReminders[0]?.id === "coach_nudge" &&
       nudgedReminders[0]?.message.includes("Done as Planned"),
     "Coach friendly nudge prioritizes 1-tap Done as Planned reminder for tired clients"
+  );
+
+  const dec1Local = new Date(2026, 11, 1, 0, 15, 0);
+  const weekDatesDec1 = getCurrentWeekDates(dec1Local, "en");
+  assert(
+    getTodayIsoDate(dec1Local) === "2026-12-01" &&
+      weekDatesDec1.mon.isoDate === "2026-11-30" &&
+      weekDatesDec1.tue.isoDate === "2026-12-01" &&
+      weekDatesDec1.sun.isoDate === "2026-12-06" &&
+      weekDatesDec1.tue.shortDateLabel.includes("Dec 1"),
+    "Current week dates resolve sequential local Mon-Sun calendar dates cleanly"
   );
 
   return { passed, failed, results };

@@ -19,6 +19,7 @@ import { useLanguage } from "@/lib/i18n";
 import {
   getTodayWeekdayKey,
   getTodayIsoDate,
+  getCurrentWeekDates,
   getWeekdayLabel,
   getScheduledSessionsForWeekday,
   getAthletesLoggedOrCompletedToday,
@@ -46,6 +47,10 @@ export function DailyCoachSummaryDialog({
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
   const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
+  const todayShortDate = useMemo(
+    () => getCurrentWeekDates(new Date(), locale)[todayWeekday].shortDateLabel,
+    [locale, todayWeekday]
+  );
 
   useEffect(() => {
     const syncNudges = () => {
@@ -129,7 +134,7 @@ export function DailyCoachSummaryDialog({
               <CalendarCheck className="w-5 h-5 text-brand shrink-0" aria-hidden="true" />
               <span>
                 {tx("Today's Training Summary", "Resumen de Entrenos de Hoy")} —{" "}
-                {getWeekdayLabel(todayWeekday, locale, "full")}
+                {getWeekdayLabel(todayWeekday, locale, "full")}, {todayShortDate}
               </span>
             </DialogTitle>
             <Badge variant="outline" className="text-[11px] font-mono tabular-nums">

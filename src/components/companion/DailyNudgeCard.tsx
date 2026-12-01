@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { soundController } from "@/lib/audio";
 import { addCompanionXp } from "@/lib/companion";
+import { getTodayIsoDate } from "@/lib/coachSchedule";
 import { X, Check } from "lucide-react";
 
 const NUDGE_MESSAGES = [
@@ -14,7 +15,7 @@ const NUDGE_MESSAGES = [
 ];
 
 export function DailyNudgeCard() {
-  const todayKey = `coachpro_nudge_${new Date().toISOString().slice(0, 10)}`;
+  const todayKey = `coachpro_nudge_${getTodayIsoDate()}`;
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
     try {

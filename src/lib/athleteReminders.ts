@@ -4,6 +4,8 @@
  * and stores daily dismiss preferences cleanly in localStorage.
  */
 
+import { getTodayIsoDate } from "@/lib/coachSchedule";
+
 export type AthleteReminderId =
   | "coach_nudge"
   | "workout_unlogged"
@@ -120,7 +122,7 @@ export function getAthleteReminders({
 const DISMISS_STORAGE_PREFIX = "coachpro_reminders_dismissed_";
 
 function getTodayKey(): string {
-  return new Date().toISOString().slice(0, 10);
+  return getTodayIsoDate();
 }
 
 export function loadDismissedReminderIds(): AthleteReminderId[] {

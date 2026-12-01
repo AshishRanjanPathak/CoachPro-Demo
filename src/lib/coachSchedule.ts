@@ -65,7 +65,49 @@ export function getWeekdayLabel(
 }
 
 export function getTodayIsoDate(date: Date = new Date()): string {
-  return date.toISOString().slice(0, 10);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export interface WeekDayDateInfo {
+  weekday: WeekdayKey;
+  isoDate: string;
+  dayOfMonth: number;
+  shortDateLabel: string;
+}
+
+export function getCurrentWeekDates(
+  referenceDate: Date = new Date(),
+  locale: AppLocale = "en"
+): Record<WeekdayKey, WeekDayDateInfo> {
+  const jsDay = referenceDate.getDay();
+  const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
+  const monday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() + diffToMonday
+  );
+  const result = {} as Record<WeekdayKey, WeekDayDateInfo>;
+  ALL_WEEKDAYS.forEach((weekday, idx) => {
+    const current = new Date(
+      monday.getFullYear(),
+      monday.getMonth(),
+      monday.getDate() + idx
+    );
+    const rawLabel = current.toLocaleDateString(locale === "es" ? "es-ES" : "en-US", {
+      month: "short",
+      day: "numeric",
+    });
+    result[weekday] = {
+      weekday,
+      isoDate: getTodayIsoDate(current),
+      dayOfMonth: current.getDate(),
+      shortDateLabel: rawLabel.replace(/\.$/, ""),
+    };
+  });
+  return result;
 }
 
 export type AthleteDayLogStatus = "completed" | "logged_partial" | "pending";
@@ -333,7 +375,7 @@ export function recordCoachNudge(
     athleteId,
     coachName,
     sentAtIso: now.toISOString(),
-    date: now.toISOString().slice(0, 10),
+    date: getTodayIsoDate(now),
     messageEn: `${coachName}: Quick nudge — tired after training? Tap "Done as Planned" to log today's workout in 1 click!`,
     messageEs: `${coachName}: Aviso amable — ¿cansado después de entrenar? Toca "Hecho Según Plan" para registrar en 1 clic.`,
     dismissed: false,

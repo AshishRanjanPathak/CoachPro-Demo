@@ -16,6 +16,7 @@ import {
   Message,
   WeekdayKey
 } from "@/types";
+import { getTodayIsoDate } from "@/lib/coachSchedule";
 
 export const INITIAL_USERS: User[] = [
   {
@@ -861,7 +862,7 @@ function defaultWeekdaysForAthlete(ath: AthleteProfile, index: number): WeekdayK
 }
 
 function getDemoTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return getTodayIsoDate();
 }
 
 const TODAY_DEMO_COMPLETED_IDS = new Set([
