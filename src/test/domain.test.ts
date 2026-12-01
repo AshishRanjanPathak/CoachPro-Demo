@@ -10,7 +10,13 @@ import {
   resolveActiveAthlete
 } from "../lib/store";
 import { WorkoutSet, Program } from "../types";
-import { getExerciseIndex, filterExercises, REPDB_ATTRIBUTION } from "../lib/exercises";
+import {
+  getExerciseIndex,
+  filterExercises,
+  mergeExerciseCatalog,
+  searchExerciseCatalog,
+  REPDB_ATTRIBUTION,
+} from "../lib/exercises";
 import { validateEnv } from "../lib/env";
 import {
   workoutSetInputSchema,
@@ -900,6 +906,19 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       weekDatesDec1.sun.isoDate === "2026-12-06" &&
       weekDatesDec1.tue.shortDateLabel.includes("Dec 1"),
     "Current week dates resolve sequential local Mon-Sun calendar dates cleanly"
+  );
+
+  // Test P: Merged RepDB + Core Progression Exercise Search
+  const mergedCatalog = mergeExerciseCatalog(INITIAL_EXERCISES);
+  const squatMatches = mergedCatalog.filter((e) => e.name.toLowerCase() === "barbell back squat");
+  const hipThrustHits = searchExerciseCatalog(mergedCatalog, "hip thrust", new Set(["ex-1"]), 15);
+  const muscleTokenHits = searchExerciseCatalog(mergedCatalog, "barbell chest", new Set(["ex-2"]), 15);
+  assert(
+    mergedCatalog.length > 680 &&
+      squatMatches.length === 1 &&
+      hipThrustHits.some((e) => e.name.toLowerCase().includes("hip thrust")) &&
+      muscleTokenHits[0]?.id === "ex-2",
+    "Merged exercise catalog searches full 708 RepDB library without duplicates and prioritizes trained lifts"
   );
 
   return { passed, failed, results };

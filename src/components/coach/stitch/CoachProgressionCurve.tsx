@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { AthleteProfile, Exercise, ExercisePrescription, Program, WorkoutSet } from "@/types";
 import { calculateEstimated1RM } from "@/lib/utils";
+import {
+  CatalogExercise,
+  mergeExerciseCatalog,
+  searchExerciseCatalog,
+} from "@/lib/exercises";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -220,7 +225,7 @@ function buildClientExerciseHistory(
 
 export function CoachProgressionCurve() {
   const { state } = useAuth();
-  const { tx } = useLanguage();
+  const { locale, tx } = useLanguage();
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>(
     () => state.athletes[0]?.id || "usr-athlete-1"
   );
@@ -228,6 +233,23 @@ export function CoachProgressionCurve() {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>("est1rm");
   const [selectedRange, setSelectedRange] = useState<TimeRange>("3M");
   const [exerciseSearch, setExerciseSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
+  }, [searchOpen]);
 
   const currentAthlete = useMemo(
     () => state.athletes.find((a) => a.id === selectedAthleteId) || state.athletes[0],
@@ -254,13 +276,18 @@ export function CoachProgressionCurve() {
     return state.activeSession?.athleteId === currentAthlete.id ? state.activeSession.sets : [];
   }, [state.activeSession, currentAthlete]);
 
+  const fullCatalog = useMemo(
+    () => mergeExerciseCatalog(state.exercises),
+    [state.exercises]
+  );
+
   // Exercises this client has done (live logged + prescribed program + foundational compounds)
   const clientTrainedExercises = useMemo(() => {
     const seen = new Set<string>();
-    const list: Exercise[] = [];
+    const list: CatalogExercise[] = [];
 
     const addIfFound = (id?: string, name?: string) => {
-      const match = state.exercises.find(
+      const match = fullCatalog.find(
         (ex) => (id && ex.id === id) || (name && ex.name.toLowerCase() === name.toLowerCase())
       );
       if (match && !seen.has(match.id)) {
@@ -276,23 +303,50 @@ export function CoachProgressionCurve() {
     state.exercises.slice(0, 8).forEach((ex) => addIfFound(ex.id, ex.name));
 
     return list;
-  }, [state.exercises, athleteLiveSets, athleteProgram]);
+  }, [fullCatalog, state.exercises, athleteLiveSets, athleteProgram]);
 
-  const filteredAllExercises = useMemo(() => {
-    const q = exerciseSearch.trim().toLowerCase();
-    if (!q) return state.exercises;
-    return state.exercises.filter(
-      (ex) => ex.name.toLowerCase().includes(q) || ex.primaryMuscle.toLowerCase().includes(q)
-    );
-  }, [state.exercises, exerciseSearch]);
+  const clientTrainedIds = useMemo(
+    () => new Set(clientTrainedExercises.map((e) => e.id)),
+    [clientTrainedExercises]
+  );
+
+  const searchMatches = useMemo(
+    () => searchExerciseCatalog(fullCatalog, exerciseSearch, clientTrainedIds, 25),
+    [fullCatalog, exerciseSearch, clientTrainedIds]
+  );
 
   const selectedExercise = useMemo(
     () =>
-      state.exercises.find((e) => e.id === selectedExerciseId) ||
+      fullCatalog.find((e) => e.id === selectedExerciseId) ||
       clientTrainedExercises[0] ||
-      state.exercises[0],
-    [state.exercises, selectedExerciseId, clientTrainedExercises]
+      fullCatalog[0],
+    [fullCatalog, selectedExerciseId, clientTrainedExercises]
   );
+
+  const selectDropdownOptions = useMemo(() => {
+    const libraryCandidates = exerciseSearch.trim() ? searchMatches : fullCatalog.slice(0, 60);
+    const hasSelectedInLists =
+      clientTrainedExercises.some((e) => e.id === selectedExercise?.id) ||
+      libraryCandidates.some((e) => e.id === selectedExercise?.id);
+    const libraryOnly = libraryCandidates.filter((e) => !clientTrainedIds.has(e.id));
+    if (selectedExercise && !hasSelectedInLists) {
+      libraryOnly.unshift(selectedExercise);
+    }
+    return { libraryOnly };
+  }, [
+    exerciseSearch,
+    searchMatches,
+    fullCatalog,
+    clientTrainedExercises,
+    clientTrainedIds,
+    selectedExercise,
+  ]);
+
+  const handleSelectSearchedExercise = (ex: CatalogExercise) => {
+    setSelectedExerciseId(ex.id);
+    setExerciseSearch("");
+    setSearchOpen(false);
+  };
 
   const historyPoints = useMemo(() => {
     if (!currentAthlete || !selectedExercise) return [];
@@ -361,30 +415,30 @@ export function CoachProgressionCurve() {
   if (!currentAthlete || !selectedExercise) return null;
 
   return (
-    <div className="space-y-5 max-w-6xl mx-auto">
+    <div className="space-y-5 max-w-6xl mx-auto w-full min-w-0">
       {/* Header & Client Switcher */}
-      <Card className="border-border bg-card">
+      <Card className="border-border bg-card overflow-visible">
         <CardContent className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <TrendingUp className="w-5 h-5 text-foreground" aria-hidden="true" />
-              <div>
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <TrendingUp className="w-5 h-5 text-foreground shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+              <div className="min-w-0">
                 <h1 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
                   {tx("Strength & Progress", "Fuerza y Progreso")}
                 </h1>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground break-words">
                   {currentAthlete.name} • {athleteProgram?.title || tx("Strength Block", "Bloque de Fuerza")}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative">
+            <div className="flex items-center gap-2 flex-wrap w-full md:w-auto min-w-0">
+              <div className="relative w-full md:w-64 min-w-0">
                 <select
                   value={currentAthlete.id}
                   onChange={(e) => handleSelectAthlete(e.target.value)}
-                  aria-label="Select athlete"
-                  className="text-xs bg-secondary border border-border rounded-xl pl-3 pr-8 py-2 text-foreground font-semibold h-10 min-w-[220px] appearance-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={tx("Select athlete", "Seleccionar atleta")}
+                  className="w-full max-w-full text-base sm:text-xs bg-secondary border border-border rounded-xl pl-3 pr-9 py-2 text-foreground font-semibold min-h-[44px] sm:h-10 appearance-none truncate cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {squads.map(([squadName, squadAthletes]) => (
                     <optgroup key={squadName} label={`${squadName} (${squadAthletes.length})`}>
@@ -396,7 +450,7 @@ export function CoachProgressionCurve() {
                     </optgroup>
                   ))}
                 </select>
-                <ChevronDown className="w-3.5 h-3.5 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
               <div className="hidden lg:flex items-center gap-1 bg-secondary/70 p-1 rounded-xl border border-border">
@@ -418,61 +472,141 @@ export function CoachProgressionCurve() {
             </div>
           </div>
 
-          {/* Client Exercise Selector (Every trained/prescribed exercise + catalog search) */}
+          {/* Client Exercise Selector (Every trained/prescribed exercise + full 708 RepDB search) */}
           <div className="pt-3 border-t border-border space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 flex-1 max-w-md">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:flex-1 min-w-0">
+                <div ref={searchBoxRef} className="relative w-full sm:flex-1 sm:max-w-sm min-w-0">
+                  <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                   <Input
-                    type="text"
+                    type="search"
+                    enterKeyHint="search"
                     placeholder={tx("Find any exercise…", "Buscar cualquier ejercicio…")}
                     value={exerciseSearch}
+                    onFocus={() => {
+                      if (exerciseSearch.trim().length > 0) setSearchOpen(true);
+                    }}
                     onChange={(e) => {
                       const val = e.target.value;
                       setExerciseSearch(val);
-                      const hit = state.exercises.find((ex) =>
-                        ex.name.toLowerCase().includes(val.toLowerCase())
-                      );
-                      if (hit) setSelectedExerciseId(hit.id);
+                      setSearchOpen(val.trim().length > 0);
                     }}
-                    className="pl-8 pr-7 h-9 text-xs bg-secondary/50 border-border"
-                    aria-label="Search exercise"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && searchMatches.length > 0) {
+                        e.preventDefault();
+                        handleSelectSearchedExercise(searchMatches[0]);
+                      } else if (e.key === "Escape") {
+                        setSearchOpen(false);
+                      }
+                    }}
+                    className="w-full pl-9 pr-9 h-11 sm:h-9 text-base sm:text-xs bg-secondary/50 border-border"
+                    aria-label={tx("Search exercise", "Buscar ejercicio")}
+                    aria-expanded={searchOpen && exerciseSearch.trim().length > 0}
                   />
                   {exerciseSearch && (
                     <button
                       type="button"
-                      onClick={() => setExerciseSearch("")}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 cursor-pointer"
-                      aria-label="Clear search"
+                      onClick={() => {
+                        setExerciseSearch("");
+                        setSearchOpen(false);
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1.5 cursor-pointer"
+                      aria-label={tx("Clear search", "Limpiar búsqueda")}
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     </button>
+                  )}
+
+                  {searchOpen && exerciseSearch.trim().length > 0 && (
+                    <div
+                      role="listbox"
+                      aria-label={tx("Matching exercises", "Ejercicios encontrados")}
+                      className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-xl border border-border bg-card shadow-2xl max-h-64 overflow-y-auto divide-y divide-border/60"
+                    >
+                      {searchMatches.length === 0 ? (
+                        <div className="px-3.5 py-3 text-xs text-muted-foreground text-center">
+                          {tx(
+                            `No exercises found for "${exerciseSearch.trim()}"`,
+                            `No se encontraron ejercicios para "${exerciseSearch.trim()}"`
+                          )}
+                        </div>
+                      ) : (
+                        searchMatches.map((ex) => {
+                          const isActive = ex.id === selectedExercise.id;
+                          const isTrained = clientTrainedIds.has(ex.id);
+                          return (
+                            <button
+                              key={ex.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isActive}
+                              onClick={() => handleSelectSearchedExercise(ex)}
+                              className={`w-full text-left px-3.5 py-2.5 min-h-[44px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isActive
+                                  ? "bg-brand/15 text-foreground"
+                                  : "hover:bg-secondary/70 text-foreground"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold truncate">
+                                  {locale === "es" && ex.nameEs ? ex.nameEs : ex.name}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground capitalize truncate">
+                                  {ex.primaryMuscle.replace("_", " ")} · {ex.equipment}
+                                </div>
+                              </div>
+                              {isTrained && (
+                                <Badge variant="outline" className="text-[10px] shrink-0 border-brand/30 text-brand">
+                                  {tx("Active", "Activo")}
+                                </Badge>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
                   )}
                 </div>
 
-                <select
-                  aria-label="Choose exercise"
-                  value={selectedExercise.id}
-                  onChange={(e) => setSelectedExerciseId(e.target.value)}
-                  className="text-xs bg-secondary border border-border rounded-lg px-2.5 h-9 text-foreground font-semibold max-w-[200px] truncate cursor-pointer"
-                >
-                  {filteredAllExercises.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative w-full sm:w-56 md:w-64 shrink-0 min-w-0">
+                  <select
+                    aria-label={tx("Choose exercise", "Elegir ejercicio")}
+                    value={selectedExercise.id}
+                    onChange={(e) => {
+                      setSelectedExerciseId(e.target.value);
+                      setSearchOpen(false);
+                    }}
+                    className="w-full max-w-full text-base sm:text-xs bg-secondary border border-border rounded-xl sm:rounded-lg pl-3 pr-8 min-h-[44px] sm:h-9 text-foreground font-semibold appearance-none truncate cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <optgroup label={tx("Client Program & Logged", "Programa y Registro")}>
+                      {clientTrainedExercises.map((ex) => (
+                        <option key={ex.id} value={ex.id}>
+                          {locale === "es" && ex.nameEs ? ex.nameEs : ex.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {selectDropdownOptions.libraryOnly.length > 0 && (
+                      <optgroup label={tx("Full Catalog", "Catálogo Completo")}>
+                        {selectDropdownOptions.libraryOnly.map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {locale === "es" && ex.nameEs ? ex.nameEs : ex.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
               </div>
 
               {/* Time Range Tabs */}
-              <div className="flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border self-start sm:self-auto">
+              <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border w-full lg:w-auto shrink-0">
                 {(["1M", "3M", "6M", "ALL"] as const).map((rng) => (
                   <button
                     key={rng}
                     type="button"
                     onClick={() => setSelectedRange(rng)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-mono cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-mono cursor-pointer transition-colors min-h-[36px] sm:min-h-0 ${
                       selectedRange === rng
                         ? "bg-primary text-primary-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
@@ -573,15 +707,15 @@ export function CoachProgressionCurve() {
       {/* Main Progression Chart (Clean Recharts Canvas, Unobstructed) */}
       <Card className="border-border bg-card">
         <CardHeader className="pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Dumbbell className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-            <CardTitle className="text-base font-bold">
-              {selectedExercise.name} — {currentAthlete.name}
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <Dumbbell className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <CardTitle className="text-sm sm:text-base font-bold break-words">
+              {(locale === "es" && selectedExercise.nameEs ? selectedExercise.nameEs : selectedExercise.name)} — {currentAthlete.name}
             </CardTitle>
           </div>
 
           {/* Metric Selector */}
-          <div className="flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-1 bg-secondary p-1 rounded-lg border border-border w-full sm:w-auto">
             {(isCardio
               ? [
                   { id: "weight" as MetricKey, label: tx("Distance (km)", "Distancia (km)") },
@@ -674,11 +808,12 @@ export function CoachProgressionCurve() {
 
       {/* Complete Exercise History Till Date */}
       <Card className="border-border bg-card">
-        <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-sm font-bold">
-            {tx("Session Log", "Registro de Sesiones")} — {selectedExercise.name}
+        <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-sm font-bold min-w-0 break-words">
+            {tx("Session Log", "Registro de Sesiones")} —{" "}
+            {locale === "es" && selectedExercise.nameEs ? selectedExercise.nameEs : selectedExercise.name}
           </CardTitle>
-          <Badge variant="secondary" className="font-mono text-xs tabular-nums">
+          <Badge variant="secondary" className="font-mono text-xs tabular-nums shrink-0">
             {historyPoints.length} {tx("sessions", "sesiones")}
           </Badge>
         </CardHeader>

@@ -1,5 +1,5 @@
 import exercisesIndexData from "@/data/exercises-index.json";
-import { ExerciseIndexItem, ExerciseDetailItem, ExerciseCategory, MuscleGroup } from "@/types";
+import { Exercise, ExerciseIndexItem, ExerciseDetailItem, ExerciseCategory, MuscleGroup } from "@/types";
 
 export const REPDB_ATTRIBUTION = {
   name: "RepDB",
@@ -197,4 +197,93 @@ export async function getExerciseDetail(id: string, name?: string): Promise<Exer
 
   const targetId = resolveRepdbId(id, name) || id;
   return cachedDetails[targetId] || null;
+}
+
+export type CatalogExercise = Exercise & {
+  nameEs?: string;
+};
+
+/**
+ * Merges CoachPRO seed/custom exercises with the 708-item RepDB catalog without duplicates.
+ */
+export function mergeExerciseCatalog(baseExercises: Exercise[]): CatalogExercise[] {
+  const seenIds = new Set<string>(baseExercises.map((e) => e.id));
+  const mappedRepDbIds = new Set<string>(
+    baseExercises.map((e) => SEED_EXERCISE_MAP[e.id]).filter(Boolean)
+  );
+  const seenNames = new Set<string>(
+    baseExercises.map((e) => e.name.trim().toLowerCase())
+  );
+
+  const repDbExtras: CatalogExercise[] = [];
+  for (const item of indexItems) {
+    const normalizedName = item.name.trim().toLowerCase();
+    if (
+      seenIds.has(item.id) ||
+      mappedRepDbIds.has(item.id) ||
+      seenNames.has(normalizedName)
+    ) {
+      continue;
+    }
+    seenIds.add(item.id);
+    seenNames.add(normalizedName);
+    repDbExtras.push({
+      id: item.id,
+      name: item.name,
+      nameEs: item.nameEs,
+      category: item.category,
+      primaryMuscle: item.primaryMuscle,
+      secondaryMuscles: item.secondaryMuscles,
+      equipment: item.equipment,
+      movementPattern: item.category,
+      instructions: "",
+      trackingMethod: item.trackingMethod,
+      source: item.source,
+      sourceId: item.sourceId,
+      difficulty: item.difficulty,
+    });
+  }
+
+  return [...baseExercises, ...repDbExtras];
+}
+
+/**
+ * Ranks and filters exercises across EN/ES names, equipment, and muscle groups.
+ */
+export function searchExerciseCatalog(
+  catalog: CatalogExercise[],
+  query: string,
+  prioritizedIds: Set<string> = new Set(),
+  limit: number = 25
+): CatalogExercise[] {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) {
+    return catalog.slice(0, limit);
+  }
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+
+  const scored: Array<{ item: CatalogExercise; score: number }> = [];
+  for (const item of catalog) {
+    const en = item.name.toLowerCase();
+    const es = (item.nameEs || "").toLowerCase();
+    const haystack = `${en} ${es} ${item.primaryMuscle.toLowerCase()} ${item.equipment.toLowerCase()}`;
+    if (!tokens.every((tok) => haystack.includes(tok))) {
+      continue;
+    }
+
+    let score = prioritizedIds.has(item.id) ? 100 : 0;
+    if (en === trimmed || es === trimmed) score += 80;
+    else if (en.startsWith(trimmed) || es.startsWith(trimmed)) score += 50;
+    else if (en.includes(trimmed) || es.includes(trimmed)) score += 25;
+    else score += 10;
+
+    scored.push({ item, score });
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.item.name.localeCompare(b.item.name);
+  });
+
+  return scored.slice(0, limit).map((s) => s.item);
 }
