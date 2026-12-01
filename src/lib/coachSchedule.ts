@@ -281,7 +281,7 @@ export function getAthletesLoggedOrCompletedToday(
   });
 }
 
-const ROSTER_POPUP_SEEN_KEY = "coachpro_roster_summary_seen_date";
+const ROSTER_POPUP_SEEN_KEY = "coachpro_coach_hub_summary_seen_date";
 const COACH_NUDGES_KEY = "coachpro_coach_nudges";
 
 export function hasSeenCoachSummaryToday(todayIso: string = getTodayIsoDate()): boolean {

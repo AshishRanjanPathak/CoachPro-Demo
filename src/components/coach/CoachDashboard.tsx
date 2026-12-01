@@ -1,18 +1,26 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { AthleteProfile } from "@/types";
 import { CoachTriageQueue } from "@/components/coach/stitch/CoachTriageQueue";
 import { CoachSleepTable } from "@/components/coach/stitch/CoachSleepTable";
 import { CoachActivityFeed } from "@/components/coach/stitch/CoachActivityFeed";
+import { DailyCoachSummaryDialog } from "@/components/coach/DailyCoachSummaryDialog";
+import { Badge } from "@/components/ui/badge";
 import {
   ArrowDown,
   PlusCircle,
   Megaphone,
-  Bell
+  Bell,
+  CalendarCheck,
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import {
+  getTodayIsoDate,
+  getAthletesLoggedOrCompletedToday,
+  hasSeenCoachSummaryToday,
+} from "@/lib/coachSchedule";
 
 interface CoachDashboardProps {
   onSelectAthlete: (athlete: AthleteProfile) => void;
@@ -30,16 +38,42 @@ export function CoachDashboard({
   const { state } = useAuth();
   const { tx } = useLanguage();
   const [broadcastNotice, setBroadcastNotice] = useState<string | null>(null);
+  const [summaryOpen, setSummaryOpen] = useState<boolean>(false);
+
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+
+  useEffect(() => {
+    if (hasSeenCoachSummaryToday(todayIso)) return;
+    const timer = window.setTimeout(() => {
+      setSummaryOpen(true);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [todayIso]);
 
   const athletes = state.athletes;
   const injuredCount = athletes.filter((a) => a.injuryStatus?.hasInjury).length;
   const highFatigueCount = athletes.filter((a) => a.fatigueLevel === "high" || a.fatigueLevel === "severe").length;
 
-  const handleBroadcast = () => {
-    setBroadcastNotice(`Team Broadcast dispatched to all ${athletes.length} athletes: 'Hydration & mobility check before tomorrow\'s squat session.'`);
+  const completedTodayCount = useMemo(
+    () =>
+      getAthletesLoggedOrCompletedToday(
+        state.athletes,
+        state.programs,
+        state.activeSession,
+        todayIso
+      ).length,
+    [state.athletes, state.programs, state.activeSession, todayIso]
+  );
+
+  const showNotice = (msg: string) => {
+    setBroadcastNotice(msg);
     setTimeout(() => {
-      setBroadcastNotice(null);
+      setBroadcastNotice((prev) => (prev === msg ? null : prev));
     }, 3500);
+  };
+
+  const handleBroadcast = () => {
+    showNotice(`Team Broadcast dispatched to all ${athletes.length} athletes: 'Hydration & mobility check before tomorrow\'s squat session.'`);
   };
 
   return (
@@ -67,7 +101,21 @@ export function CoachDashboard({
           </div>
 
           {/* Quick Action Utility Rail */}
-          <div className="flex items-center gap-2 self-stretch sm:self-auto overflow-x-auto pb-1 sm:pb-0">
+          <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setSummaryOpen(true)}
+              className="h-10 px-3.5 sm:px-4 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs flex items-center gap-2 border border-border transition-colors shrink-0 cursor-pointer min-h-[44px]"
+            >
+              <CalendarCheck className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+              <span>{tx("Today's Summary", "Resumen de Hoy")}</span>
+              <Badge
+                variant="outline"
+                className="h-5 px-1.5 font-mono text-[10px] border-brand/30 bg-brand/15 text-brand tabular-nums"
+              >
+                {completedTodayCount}
+              </Badge>
+            </button>
             <button
               type="button"
               onClick={onNavigateToBuilder}
@@ -205,6 +253,13 @@ export function CoachDashboard({
         />
         <CoachActivityFeed />
       </div>
+
+      <DailyCoachSummaryDialog
+        open={summaryOpen}
+        onOpenChange={setSummaryOpen}
+        onSelectAthlete={onSelectAthlete}
+        onNudgeSent={showNotice}
+      />
     </div>
   );
 }
