@@ -79,7 +79,7 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
     navItems = [
       { id: "dashboard", label: tx("Hub", "Panel"), icon: <Activity className="w-5 h-5" /> },
       { id: "queue", label: tx("Triage", "Avisos"), icon: <AlertTriangle className="w-5 h-5" />, badge: triageCount },
-      { id: "roster", label: tx("Roster", "Plantilla"), icon: <Users className="w-5 h-5" /> },
+      { id: "roster", label: tx("Athletes", "Atletas"), icon: <Users className="w-5 h-5" /> },
       { id: "telemetry", label: tx("Strength", "Fuerza"), icon: <TrendingUp className="w-5 h-5" /> },
       { id: "builder", label: tx("Programs", "Programas"), icon: <Layers className="w-5 h-5" /> },
       { id: "messages", label: tx("Chat", "Chat"), icon: <MessageSquare className="w-5 h-5" />, badge: unreadMessages },

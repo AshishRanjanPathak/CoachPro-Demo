@@ -86,12 +86,19 @@ export function AthleteRoster() {
     syncNudges();
     window.addEventListener("coachpro_nudge_updated", syncNudges);
 
+    // Delay auto-opening slightly so mobile tap/click events on tab switch finish cleanly
+    // before Radix Dialog's outside-pointer listener mounts. Mark seen on actual dismiss.
+    let timerId: number | undefined;
     if (!hasSeenCoachSummaryToday()) {
-      setSummaryOpen(true);
-      markCoachSummarySeenToday();
+      timerId = window.setTimeout(() => {
+        setSummaryOpen(true);
+      }, 150);
     }
 
-    return () => window.removeEventListener("coachpro_nudge_updated", syncNudges);
+    return () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      window.removeEventListener("coachpro_nudge_updated", syncNudges);
+    };
   }, []);
 
   const weeklyCounts = useMemo(
@@ -272,7 +279,7 @@ export function AthleteRoster() {
               variant="outline"
               size="sm"
               onClick={() => setSummaryOpen(true)}
-              className="h-8 px-2.5 rounded-lg text-xs font-sans font-semibold gap-1.5 ml-1"
+              className="h-9 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-sans font-semibold gap-1.5 w-full sm:w-auto justify-center sm:ml-1"
             >
               <CalendarCheck className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
               <span>{tx("Today's Summary", "Resumen de Hoy")}</span>
@@ -940,7 +947,7 @@ export function AthleteRoster() {
           if (!open) markCoachSummarySeenToday();
         }}
       >
-        <DialogContent className="sm:max-w-xl bg-card border-border text-foreground rounded-2xl p-5 sm:p-6">
+        <DialogContent className="w-[calc(100%-1.5rem)] max-w-xl max-h-[88dvh] overflow-y-auto bg-card border-border ring-1 ring-foreground/15 text-foreground rounded-2xl p-4 sm:p-6 shadow-2xl">
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2">
@@ -970,10 +977,10 @@ export function AthleteRoster() {
           >
             <TabsList className="grid grid-cols-2 w-full h-10">
               <TabsTrigger value="completed" className="text-xs sm:text-sm font-semibold">
-                {tx("Completed & Logged", "Completados / Registrados")} ({completedOrLoggedToday.length})
+                {tx("Logged Today", "Registrados Hoy")} ({completedOrLoggedToday.length})
               </TabsTrigger>
               <TabsTrigger value="scheduled" className="text-xs sm:text-sm font-semibold">
-                {getWeekdayLabel(todayWeekday, locale, "full")} ({todayScheduledSessions.length})
+                {getWeekdayLabel(todayWeekday, locale, "short")} ({todayScheduledSessions.length})
               </TabsTrigger>
             </TabsList>
 
