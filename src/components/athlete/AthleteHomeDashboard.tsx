@@ -23,6 +23,7 @@ import {
   Sliders,
   BellRing,
   X,
+  CheckCircle2,
 } from "lucide-react";
 import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { BonoboCompanionCard } from "@/components/companion/BonoboCompanionCard";
@@ -40,6 +41,12 @@ import {
   dismissReminderForToday,
   AthleteReminderId,
 } from "@/lib/athleteReminders";
+import {
+  loadCoachNudges,
+  dismissCoachNudgeForAthlete,
+  CoachNudgeRecord,
+} from "@/lib/coachSchedule";
+import { triggerOptimizedConfetti } from "@/lib/performance";
 import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { useLanguage } from "@/lib/i18n";
 
@@ -51,7 +58,7 @@ interface AthleteHomeDashboardProps {
 export function AthleteHomeDashboard({
   onGoToTraining,
 }: AthleteHomeDashboardProps) {
-  const { state, currentUser, updateAthleteProfile } = useAuth();
+  const { state, currentUser, updateAthleteProfile, completeWorkoutAsPrescribed } = useAuth();
   const { locale, tx } = useLanguage();
 
   // Resolve active athlete and session/program safely
@@ -70,12 +77,26 @@ export function AthleteHomeDashboard({
   const [bonoboSheetOpen, setBonoboSheetOpen] = useState(false);
   const [companion, setCompanion] = useState<CompanionState>(loadCompanionState);
   const [dismissedReminders, setDismissedReminders] = useState<AthleteReminderId[]>([]);
+  const [coachNudge, setCoachNudge] = useState<CoachNudgeRecord | null>(null);
+  const [quickCompleteMsg, setQuickCompleteMsg] = useState<string | null>(null);
   const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 83.5);
   const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm || 178);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
     setDismissedReminders(loadDismissedReminderIds());
+    const syncNudge = () => {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const match = loadCoachNudges().find(
+        (n) =>
+          (n.athleteId === (athlete?.id || currentUser?.id || "usr-athlete-1") ||
+            n.athleteId === "usr-athlete-1") &&
+          n.date === todayIso &&
+          !n.dismissed
+      );
+      setCoachNudge(match || null);
+    };
+    syncNudge();
     const handleUpdated = (e: Event) => {
       const custom = e as CustomEvent<CompanionState>;
       if (custom.detail) setCompanion(custom.detail);
@@ -86,11 +107,24 @@ export function AthleteHomeDashboard({
     };
     window.addEventListener("coachpro_bonobo_updated", handleUpdated);
     window.addEventListener("coachpro_reminders_updated", handleDismissSync);
+    window.addEventListener("coachpro_nudge_updated", syncNudge);
     return () => {
       window.removeEventListener("coachpro_bonobo_updated", handleUpdated);
       window.removeEventListener("coachpro_reminders_updated", handleDismissSync);
+      window.removeEventListener("coachpro_nudge_updated", syncNudge);
     };
-  }, []);
+  }, [athlete?.id, currentUser?.id]);
+
+  const handleQuickCompleteAsPlanned = () => {
+    const filled = completeWorkoutAsPrescribed();
+    triggerOptimizedConfetti({ particleCount: 40, spread: 60 });
+    setQuickCompleteMsg(
+      locale === "es"
+        ? `¡Listo! Se registraron ${filled > 0 ? filled : plannedSets} series según tu plan (+50 XP y +2 🍌).`
+        : `Done! Logged ${filled > 0 ? filled : plannedSets} sets as planned (+50 XP & +2 🍌).`
+    );
+    setTimeout(() => setQuickCompleteMsg(null), 4500);
+  };
 
   const weightKg = athlete?.weightKg || 83.5;
   const weightLbs = Math.round(weightKg * 2.20462);
@@ -167,6 +201,49 @@ export function AthleteHomeDashboard({
           </Button>
         </div>
       </header>
+
+      {/* Friendly Coach Nudge Strip + 1-Tap Done-as-Planned for tired post-workout clients */}
+      {!isCompleted && coachNudge && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-2xl border border-brand/35 bg-brand/10 text-xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Sparkles className="w-4 h-4 text-brand shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-foreground font-medium leading-snug">
+              {locale === "es" ? coachNudge.messageEs : coachNudge.messageEn}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              onClick={handleQuickCompleteAsPlanned}
+              className="h-9 px-3.5 text-xs font-semibold rounded-xl gap-1.5 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
+            </Button>
+            <button
+              type="button"
+              aria-label={tx("Dismiss nudge", "Ocultar aviso")}
+              onClick={() => dismissCoachNudgeForAthlete(coachNudge.athleteId)}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {quickCompleteMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 px-4 py-3 rounded-2xl border border-success/35 bg-success/10 text-success text-xs font-semibold"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{quickCompleteMsg}</span>
+        </div>
+      )}
 
       {/* Post-Workout Unlogged Reminder Strip (dismissible, zero clutter) */}
       {!isCompleted &&
@@ -273,12 +350,12 @@ export function AthleteHomeDashboard({
             </div>
           )}
 
-          <div className="flex items-center gap-2.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Button
               type="button"
               variant="default"
               onClick={onGoToTraining}
-              className="flex-1 h-11 rounded-xl text-xs sm:text-sm font-semibold gap-2"
+              className="flex-1 h-11 rounded-xl text-xs sm:text-sm font-semibold gap-2 min-w-[140px]"
             >
               <span>
                 {isCompleted
@@ -289,6 +366,19 @@ export function AthleteHomeDashboard({
               </span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </Button>
+
+            {!isCompleted && prescriptions.length > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleQuickCompleteAsPlanned}
+                className="h-11 px-3.5 rounded-xl text-xs font-semibold gap-1.5 shrink-0 cursor-pointer"
+                title={tx("Finish today's session using Coach targets in 1 tap", "Registrar todo según el plan en 1 toque")}
+              >
+                <CheckCircle2 className="w-4 h-4 text-success" aria-hidden="true" />
+                <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
+              </Button>
+            )}
 
             <Button
               type="button"

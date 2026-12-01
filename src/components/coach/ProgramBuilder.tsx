@@ -2,8 +2,9 @@
 
 import React, { useState, useMemo } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { Program, ProgramDay, ExercisePrescription, AthleteProfile } from "@/types";
+import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey } from "@/types";
 import { getExerciseIndex, resolveExerciseThumbnail, ALL_MUSCLE_GROUPS } from "@/lib/exercises";
+import { ALL_WEEKDAYS, getWeekdayLabel } from "@/lib/coachSchedule";
 import { soundController } from "@/lib/audio";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -39,7 +40,7 @@ import { useLanguage } from "@/lib/i18n";
 
 export function ProgramBuilder() {
   const { state, addProgram, deleteProgram, updateAthleteProfile, currentUser } = useAuth();
-  const { tx } = useLanguage();
+  const { locale, tx } = useLanguage();
 
   // Top-level Navigation: "library" (browse & assign) vs "create" (focused builder)
   const [activeView, setActiveView] = useState<"library" | "create">("library");
@@ -83,6 +84,7 @@ export function ProgramBuilder() {
       id: "day-1",
       name: "Day 1: Lower Body Strength (Squat Focus)",
       dayNumber: 1,
+      weekdays: ["mon", "thu"],
       prescriptions: [
         {
           id: "rx-1",
@@ -111,6 +113,7 @@ export function ProgramBuilder() {
       id: "day-2",
       name: "Day 2: Upper Body Power (Bench Focus)",
       dayNumber: 2,
+      weekdays: ["tue", "fri"],
       prescriptions: [
         {
           id: "rx-3",
@@ -265,10 +268,12 @@ export function ProgramBuilder() {
     soundController.playPop();
     const nextDayNum = days.length + 1;
     const newDayId = `day-${Date.now()}`;
+    const defaultWeekday: WeekdayKey = ALL_WEEKDAYS[(nextDayNum - 1) % ALL_WEEKDAYS.length];
     const newDay: ProgramDay = {
       id: newDayId,
       name: `Day ${nextDayNum}: Strength Focus`,
       dayNumber: nextDayNum,
+      weekdays: [defaultWeekday],
       prescriptions: [
         {
           id: `rx-${Date.now()}`,
@@ -974,23 +979,24 @@ export function ProgramBuilder() {
               {currentDay && (
                 <div className="space-y-4">
                   {/* Active Day Header & Actions */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-secondary/40 border border-border">
-                    <div className="flex-1">
-                      <Input
-                        type="text"
-                        value={currentDay.name}
-                        onChange={e => {
-                          const val = e.target.value;
-                          setDays(d =>
-                            d.map(item => (item.id === currentDay.id ? { ...item, name: val } : item))
-                          );
-                        }}
-                        className="font-bold text-sm h-10 bg-card rounded-lg"
-                        placeholder="e.g. Day 1: Heavy Lower Body"
-                      />
-                    </div>
+                  <div className="space-y-3 p-3 rounded-xl bg-secondary/40 border border-border">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex-1">
+                        <Input
+                          type="text"
+                          value={currentDay.name}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setDays(d =>
+                              d.map(item => (item.id === currentDay.id ? { ...item, name: val } : item))
+                            );
+                          }}
+                          className="font-bold text-sm h-10 bg-card rounded-lg"
+                          placeholder="e.g. Day 1: Heavy Lower Body"
+                        />
+                      </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0">
                       <Button
                         type="button"
                         variant="default"
@@ -1031,6 +1037,43 @@ export function ProgramBuilder() {
                       )}
                     </div>
                   </div>
+
+                  {/* Weekday Selector Chips for Daily Coach Schedule */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mr-1">
+                      {tx("Runs on:", "Días:")}
+                    </span>
+                    {ALL_WEEKDAYS.map((wd) => {
+                      const active = (currentDay.weekdays || []).includes(wd);
+                      return (
+                        <button
+                          key={wd}
+                          type="button"
+                          onClick={() => {
+                            soundController.playPop();
+                            setDays((prev) =>
+                              prev.map((item) => {
+                                if (item.id !== currentDay.id) return item;
+                                const list = item.weekdays || [];
+                                const next = list.includes(wd)
+                                  ? list.filter((d) => d !== wd)
+                                  : [...list, wd];
+                                return { ...item, weekdays: next };
+                              })
+                            );
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-card text-muted-foreground border-border hover:text-foreground"
+                          }`}
+                        >
+                          {getWeekdayLabel(wd, locale, "short")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                   {/* Prescriptions List for Active Day */}
                   <div className="space-y-2.5">

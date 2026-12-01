@@ -13,7 +13,8 @@ import {
   Invoice,
   AuditEvent,
   UserRole,
-  Message
+  Message,
+  WeekdayKey
 } from "@/types";
 
 export const INITIAL_USERS: User[] = [
@@ -259,6 +260,7 @@ export const INITIAL_PROGRAMS: Program[] = [
         id: "day-1",
         name: "Day 1: Lower Body Strength (Squat Focus)",
         dayNumber: 1,
+        weekdays: ["mon", "thu"],
         prescriptions: [
           {
             id: "rx-1",
@@ -288,6 +290,7 @@ export const INITIAL_PROGRAMS: Program[] = [
         id: "day-2",
         name: "Day 2: Upper Body Power (Bench Focus)",
         dayNumber: 2,
+        weekdays: ["tue", "fri"],
         prescriptions: [
           {
             id: "rx-3",
@@ -316,7 +319,7 @@ export const INITIAL_PROGRAMS: Program[] = [
   }
 ];
 
-export const INITIAL_ATHLETES: AthleteProfile[] = [
+const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-2",
     name: "Maya Patel",
@@ -839,6 +842,46 @@ export const INITIAL_ATHLETES: AthleteProfile[] = [
   }
 ];
 
+function defaultWeekdaysForAthlete(ath: AthleteProfile, index: number): WeekdayKey[] {
+  if (ath.id === "usr-athlete-1") return ["mon", "tue", "thu", "fri"];
+  if (ath.id === "ath-3") return ["mon", "wed", "fri"];
+  if (ath.squad === "Powerlifting Prep") {
+    return index % 2 === 0 ? ["mon", "wed", "fri", "sat"] : ["tue", "thu", "sat"];
+  }
+  if (ath.squad === "Olympic Weightlifting") {
+    return index % 2 === 0 ? ["mon", "tue", "thu", "sat"] : ["mon", "wed", "fri"];
+  }
+  if (ath.squad === "Collegiate Rugby") {
+    return ["mon", "wed", "thu", "fri"];
+  }
+  if (ath.squad === "Rehab & Return-to-Play") {
+    return ["tue", "thu", "sun"];
+  }
+  return ["mon", "wed", "fri"];
+}
+
+function getDemoTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const TODAY_DEMO_COMPLETED_IDS = new Set([
+  "ath-5",
+  "ath-7",
+  "ath-9",
+  "ath-15",
+  "ath-16",
+  "ath-20",
+]);
+
+export const INITIAL_ATHLETES: AthleteProfile[] = BASE_INITIAL_ATHLETES.map((ath, idx) => {
+  const todayIso = getDemoTodayIso();
+  return {
+    ...ath,
+    scheduledWeekdays: ath.scheduledWeekdays || defaultWeekdaysForAthlete(ath, idx),
+    lastWorkoutDate: TODAY_DEMO_COMPLETED_IDS.has(ath.id) ? todayIso : ath.lastWorkoutDate,
+  };
+});
+
 export const INITIAL_WORKOUT_SESSION: WorkoutSession = {
   id: "session-today",
   athleteId: "usr-athlete-1",
@@ -1086,7 +1129,15 @@ export function normalizeCoachProState(
         age: a.age ?? init?.age ?? 26,
         heightCm: a.heightCm ?? init?.heightCm ?? 178,
         weightKg: a.weightKg ?? init?.weightKg ?? 83.5,
-        experienceLevel: a.experienceLevel ?? init?.experienceLevel ?? "Intermediate Lifter (3 yrs)"
+        experienceLevel: a.experienceLevel ?? init?.experienceLevel ?? "Intermediate Lifter (3 yrs)",
+        scheduledWeekdays:
+          Array.isArray(a.scheduledWeekdays) && a.scheduledWeekdays.length > 0
+            ? a.scheduledWeekdays
+            : init?.scheduledWeekdays,
+        lastWorkoutDate:
+          a.lastWorkoutDate === "2026-10-27" && init?.lastWorkoutDate
+            ? init.lastWorkoutDate
+            : a.lastWorkoutDate
       };
     });
   }
@@ -1102,6 +1153,14 @@ export function normalizeCoachProState(
         ? prog.days.map((day, idx) => ({
             ...day,
             dayNumber: day.dayNumber ?? idx + 1,
+            weekdays:
+              Array.isArray(day.weekdays) && day.weekdays.length > 0
+                ? day.weekdays
+                : idx === 0
+                  ? (["mon", "thu"] as WeekdayKey[])
+                  : idx === 1
+                    ? (["tue", "fri"] as WeekdayKey[])
+                    : (["wed", "sat"] as WeekdayKey[]),
             prescriptions: Array.isArray(day.prescriptions) ? day.prescriptions : []
           }))
         : [];

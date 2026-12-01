@@ -107,10 +107,13 @@ export interface ExercisePrescription {
   notes?: string;
 }
 
+export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
 export interface ProgramDay {
   id: string;
   name: string;
   dayNumber: number;
+  weekdays?: WeekdayKey[];
   prescriptions: ExercisePrescription[];
 }
 
@@ -177,6 +180,7 @@ export interface AthleteProfile {
   recentPrCount: number;
   trainingGoal: string;
   squad?: string;
+  scheduledWeekdays?: WeekdayKey[];
   sleepHours?: number;
   age?: number;
   heightCm?: number;

@@ -22,8 +22,9 @@ import {
 } from "lucide-react";
 
 export function TrainingWorkspaceView() {
-  const { state, resetWorkoutSession } = useAuth();
+  const { state, resetWorkoutSession, completeWorkoutAsPrescribed } = useAuth();
   const { locale, tx } = useLanguage();
+  const [quickDoneBanner, setQuickDoneBanner] = useState<string | null>(null);
   const [loggerOpen, setLoggerOpen] = useState(false);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | undefined>(undefined);
   const [detailModalExercise, setDetailModalExercise] = useState<{ id: string; name: string } | null>(null);
@@ -243,17 +244,48 @@ export function TrainingWorkspaceView() {
         </CardContent>
 
         {/* Workout Completion Summary & Primary Controls */}
-        <CardFooter className="p-4 sm:p-5 bg-card border-t border-border flex items-center justify-end gap-2.5">
-          <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+        <CardFooter className="p-4 sm:p-5 bg-card border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex-1 text-left">
+            {quickDoneBanner && (
+              <span className="text-xs font-semibold text-success flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {quickDoneBanner}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
             {session.sets.length > 0 && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={resetWorkoutSession}
+                onClick={() => {
+                  setQuickDoneBanner(null);
+                  resetWorkoutSession();
+                }}
                 className="text-xs min-h-[48px] px-4 rounded-xl focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" /> {tx("Reset", "Reiniciar")}
+              </Button>
+            )}
+
+            {!isCompleted && prescriptions.length > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const filled = completeWorkoutAsPrescribed();
+                  setQuickDoneBanner(
+                    locale === "es"
+                      ? `¡Completado! ${filled > 0 ? filled : totalPrescribedSets} series registradas según tu plan (+50 XP).`
+                      : `Logged! ${filled > 0 ? filled : totalPrescribedSets} prescribed sets saved (+50 XP).`
+                  );
+                }}
+                className="w-full sm:w-auto font-semibold text-xs sm:text-sm min-h-[48px] px-4 rounded-xl cursor-pointer gap-1.5"
+                title={tx("Finish whole workout using Coach's target weights and reps", "Terminar todo el entreno usando los objetivos del coach")}
+              >
+                <CheckCircle2 className="w-4 h-4 text-success" aria-hidden="true" />
+                <span>{tx("Done as Planned (1 Tap)", "Hecho Según Plan (1 Toque)")}</span>
               </Button>
             )}
 

@@ -5,6 +5,7 @@
  */
 
 export type AthleteReminderId =
+  | "coach_nudge"
   | "workout_unlogged"
   | "workout_unfinished"
   | "checkin_unlogged"
@@ -25,6 +26,8 @@ export interface ComputeReminderParams {
   sessionStatus: "not_started" | "in_progress" | "completed" | "abandoned";
   hasCheckedInToday: boolean;
   bananaInventory: number;
+  hasCoachNudgeToday?: boolean;
+  nudgeCoachName?: string;
   locale?: "en" | "es";
 }
 
@@ -34,11 +37,28 @@ export function getAthleteReminders({
   sessionStatus,
   hasCheckedInToday,
   bananaInventory,
+  hasCoachNudgeToday = false,
+  nudgeCoachName = "Coach Sarah",
   locale = "en",
 }: ComputeReminderParams): AthleteReminder[] {
   const isEs = locale === "es";
   const reminders: AthleteReminder[] = [];
   const remainingSets = Math.max(0, plannedSets - completedSets);
+
+  if (hasCoachNudgeToday && sessionStatus !== "completed") {
+    reminders.push({
+      id: "coach_nudge",
+      title: isEs
+        ? `${nudgeCoachName} te envió un aviso rápido`
+        : `${nudgeCoachName} sent you a friendly nudge`,
+      message: isEs
+        ? "¿Cansado después de entrenar? Toca 'Hecho Según Plan' para registrar todo en 1 solo toque."
+        : "Tired after lifting? Tap 'Done as Planned' to mark today's workout finished in 1 tap!",
+      actionLabel: isEs ? "Ir a Entreno" : "Quick Log Now",
+      targetTab: "training",
+      tone: "warning",
+    });
+  }
 
   if (completedSets === 0 && sessionStatus !== "completed") {
     reminders.push({

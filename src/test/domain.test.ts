@@ -34,6 +34,12 @@ import {
 } from "../lib/companion";
 import { getAthleteReminders } from "../lib/athleteReminders";
 import {
+  getWeeklyScheduleCounts,
+  getScheduledSessionsForWeekday,
+  getAthletesLoggedOrCompletedToday,
+  getTodayIsoDate,
+} from "../lib/coachSchedule";
+import {
   DEFAULT_DEMO_PASSWORD,
   evaluatePasswordStrength,
   verifyUserPassword,
@@ -832,6 +838,56 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       Boolean(esChatParse.chatResponse) &&
       !esChatParse.chatResponse!.includes("Hey! Ready to log"),
     "Spanish Bonobo chat greeting responds in Español when locale is 'es'"
+  );
+
+  // Test O: Weekly Mon-Sun Coach Schedule, Daily Completions & Friendly Nudge Reminders
+  const todayIso = getTodayIsoDate();
+  const weeklyCounts = getWeeklyScheduleCounts(
+    INITIAL_ATHLETES,
+    INITIAL_PROGRAMS,
+    INITIAL_WORKOUT_SESSION,
+    todayIso
+  );
+  const mondaySessions = getScheduledSessionsForWeekday(
+    INITIAL_ATHLETES,
+    INITIAL_PROGRAMS,
+    INITIAL_WORKOUT_SESSION,
+    "mon",
+    todayIso
+  );
+  assert(
+    weeklyCounts.length === 7 &&
+      weeklyCounts.some((w) => w.weekday === "mon" && w.count === mondaySessions.length && w.count > 0) &&
+      mondaySessions.every((s) => s.prescriptions.length > 0),
+    "Weekly schedule computes Mon-Sun athlete counts and daily exercise prescriptions accurately"
+  );
+
+  const doneOrLogged = getAthletesLoggedOrCompletedToday(
+    INITIAL_ATHLETES,
+    INITIAL_PROGRAMS,
+    INITIAL_WORKOUT_SESSION,
+    todayIso
+  );
+  assert(
+    doneOrLogged.some((e) => e.logStatus === "completed") &&
+      doneOrLogged.some((e) => e.logStatus === "logged_partial" && e.athlete.id === "usr-athlete-1"),
+    "Daily completion aggregator separates completed athletes and partial active loggers cleanly"
+  );
+
+  const nudgedReminders = getAthleteReminders({
+    completedSets: 0,
+    plannedSets: 8,
+    sessionStatus: "in_progress",
+    hasCheckedInToday: false,
+    bananaInventory: 0,
+    hasCoachNudgeToday: true,
+    nudgeCoachName: "Coach Sarah",
+    locale: "en",
+  });
+  assert(
+    nudgedReminders[0]?.id === "coach_nudge" &&
+      nudgedReminders[0]?.message.includes("Done as Planned"),
+    "Coach friendly nudge prioritizes 1-tap Done as Planned reminder for tired clients"
   );
 
   return { passed, failed, results };

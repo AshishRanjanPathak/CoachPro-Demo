@@ -1,0 +1,367 @@
+/**
+ * Weekly Schedule, Daily Completion Aggregator & Coach Friendly Nudge Helpers.
+ * Computes Mon-Sun athlete session counts, prescribed exercises per weekday,
+ * today's completed/logged workout status, once-per-day popup tracking,
+ * and non-intrusive coach nudge notifications for tired clients.
+ */
+
+import {
+  AthleteProfile,
+  ExercisePrescription,
+  Program,
+  ProgramDay,
+  WeekdayKey,
+  WorkoutSession,
+} from "@/types";
+import { AppLocale } from "@/lib/i18n";
+
+export const ALL_WEEKDAYS: WeekdayKey[] = [
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+];
+
+const JS_DAY_TO_WEEKDAY: Record<number, WeekdayKey> = {
+  0: "sun",
+  1: "mon",
+  2: "tue",
+  3: "wed",
+  4: "thu",
+  5: "fri",
+  6: "sat",
+};
+
+const WEEKDAY_LABELS: Record<
+  WeekdayKey,
+  { shortEn: string; fullEn: string; shortEs: string; fullEs: string }
+> = {
+  mon: { shortEn: "Mon", fullEn: "Monday", shortEs: "Lun", fullEs: "Lunes" },
+  tue: { shortEn: "Tue", fullEn: "Tuesday", shortEs: "Mar", fullEs: "Martes" },
+  wed: { shortEn: "Wed", fullEn: "Wednesday", shortEs: "Mié", fullEs: "Miércoles" },
+  thu: { shortEn: "Thu", fullEn: "Thursday", shortEs: "Jue", fullEs: "Jueves" },
+  fri: { shortEn: "Fri", fullEn: "Friday", shortEs: "Vie", fullEs: "Viernes" },
+  sat: { shortEn: "Sat", fullEn: "Saturday", shortEs: "Sáb", fullEs: "Sábado" },
+  sun: { shortEn: "Sun", fullEn: "Sunday", shortEs: "Dom", fullEs: "Domingo" },
+};
+
+export function getTodayWeekdayKey(date: Date = new Date()): WeekdayKey {
+  return JS_DAY_TO_WEEKDAY[date.getDay()] || "mon";
+}
+
+export function getWeekdayLabel(
+  day: WeekdayKey,
+  locale: AppLocale = "en",
+  variant: "short" | "full" = "short"
+): string {
+  const entry = WEEKDAY_LABELS[day] || WEEKDAY_LABELS.mon;
+  if (locale === "es") {
+    return variant === "full" ? entry.fullEs : entry.shortEs;
+  }
+  return variant === "full" ? entry.fullEn : entry.shortEn;
+}
+
+export function getTodayIsoDate(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export type AthleteDayLogStatus = "completed" | "logged_partial" | "pending";
+
+export interface ScheduledAthleteSession {
+  athlete: AthleteProfile;
+  program?: Program;
+  programDay?: ProgramDay;
+  prescriptions: ExercisePrescription[];
+  logStatus: AthleteDayLogStatus;
+  loggedSetsCount: number;
+  plannedSetsCount: number;
+  lastExerciseName?: string;
+}
+
+export function getAthleteActiveWeekdays(
+  athlete: AthleteProfile,
+  program?: Program
+): WeekdayKey[] {
+  if (Array.isArray(athlete.scheduledWeekdays) && athlete.scheduledWeekdays.length > 0) {
+    return athlete.scheduledWeekdays;
+  }
+  const dayTags = new Set<WeekdayKey>();
+  program?.days?.forEach((d) => {
+    d.weekdays?.forEach((w) => dayTags.add(w));
+  });
+  if (dayTags.size > 0) {
+    return ALL_WEEKDAYS.filter((w) => dayTags.has(w));
+  }
+  return ["mon", "wed", "fri"];
+}
+
+export function resolveAthleteSessionForWeekday(
+  athlete: AthleteProfile,
+  programs: Program[],
+  weekday: WeekdayKey
+): { program?: Program; programDay?: ProgramDay; prescriptions: ExercisePrescription[] } | null {
+  const program =
+    programs.find((p) => p.id === athlete.assignedProgramId) || programs[0];
+  const activeWeekdays = getAthleteActiveWeekdays(athlete, program);
+
+  if (!activeWeekdays.includes(weekday)) {
+    return null;
+  }
+
+  const days = program?.days || [];
+  if (days.length === 0) {
+    return { program, programDay: undefined, prescriptions: [] };
+  }
+
+  // Prefer explicit weekday match on a ProgramDay, otherwise distribute cleanly across program days
+  const directMatch = days.find((d) => d.weekdays?.includes(weekday));
+  const slotIdx = Math.max(0, activeWeekdays.indexOf(weekday));
+  const programDay = directMatch || days[slotIdx % days.length];
+
+  return {
+    program,
+    programDay,
+    prescriptions: programDay?.prescriptions || [],
+  };
+}
+
+export function resolveAthleteTodayLog(
+  athlete: AthleteProfile,
+  activeSession: WorkoutSession,
+  prescriptions: ExercisePrescription[],
+  todayIso: string = getTodayIsoDate()
+): {
+  logStatus: AthleteDayLogStatus;
+  loggedSetsCount: number;
+  plannedSetsCount: number;
+  lastExerciseName?: string;
+} {
+  const plannedFromRx = prescriptions.reduce((sum, rx) => sum + (rx.sets || 0), 0);
+  const plannedSetsCount = plannedFromRx > 0 ? plannedFromRx : 8;
+
+  // Live session takes precedence for the currently active athlete
+  if (activeSession?.athleteId === athlete.id) {
+    const setsCount = activeSession.sets?.length || 0;
+    const completedToday =
+      activeSession.status === "completed" &&
+      (!activeSession.completedAt || activeSession.completedAt.slice(0, 10) === todayIso);
+
+    if (completedToday || athlete.lastWorkoutDate === todayIso && activeSession.status === "completed") {
+      return {
+        logStatus: "completed",
+        loggedSetsCount: Math.max(setsCount, plannedSetsCount),
+        plannedSetsCount,
+        lastExerciseName: activeSession.sets?.[setsCount - 1]?.exerciseName,
+      };
+    }
+
+    if (setsCount > 0) {
+      return {
+        logStatus: "logged_partial",
+        loggedSetsCount: setsCount,
+        plannedSetsCount,
+        lastExerciseName: activeSession.sets?.[setsCount - 1]?.exerciseName,
+      };
+    }
+  }
+
+  // Other athletes: compare lastWorkoutDate against today
+  if (athlete.lastWorkoutDate === todayIso) {
+    return {
+      logStatus: "completed",
+      loggedSetsCount: plannedSetsCount,
+      plannedSetsCount,
+      lastExerciseName: prescriptions[0]?.exerciseName,
+    };
+  }
+
+  // Deterministic realistic partial-log demo status for active mid-session athletes
+  if (athlete.status === "needs_attention" && athlete.priorityRank === 1 && athlete.adherencePercentage >= 70) {
+    return {
+      logStatus: "logged_partial",
+      loggedSetsCount: 2,
+      plannedSetsCount,
+      lastExerciseName: prescriptions[0]?.exerciseName,
+    };
+  }
+
+  return {
+    logStatus: "pending",
+    loggedSetsCount: 0,
+    plannedSetsCount,
+  };
+}
+
+export function getScheduledSessionsForWeekday(
+  athletes: AthleteProfile[],
+  programs: Program[],
+  activeSession: WorkoutSession,
+  weekday: WeekdayKey,
+  todayIso: string = getTodayIsoDate()
+): ScheduledAthleteSession[] {
+  const sessions: ScheduledAthleteSession[] = [];
+
+  for (const athlete of athletes) {
+    const match = resolveAthleteSessionForWeekday(athlete, programs, weekday);
+    if (!match) continue;
+    const log = resolveAthleteTodayLog(
+      athlete,
+      activeSession,
+      match.prescriptions,
+      todayIso
+    );
+    sessions.push({
+      athlete,
+      program: match.program,
+      programDay: match.programDay,
+      prescriptions: match.prescriptions,
+      ...log,
+    });
+  }
+
+  return sessions;
+}
+
+export function getWeeklyScheduleCounts(
+  athletes: AthleteProfile[],
+  programs: Program[],
+  activeSession: WorkoutSession,
+  todayIso: string = getTodayIsoDate()
+): Array<{ weekday: WeekdayKey; count: number; completedCount: number }> {
+  return ALL_WEEKDAYS.map((weekday) => {
+    const items = getScheduledSessionsForWeekday(
+      athletes,
+      programs,
+      activeSession,
+      weekday,
+      todayIso
+    );
+    return {
+      weekday,
+      count: items.length,
+      completedCount: items.filter((i) => i.logStatus === "completed").length,
+    };
+  });
+}
+
+export function getAthletesLoggedOrCompletedToday(
+  athletes: AthleteProfile[],
+  programs: Program[],
+  activeSession: WorkoutSession,
+  todayIso: string = getTodayIsoDate()
+): ScheduledAthleteSession[] {
+  const results: ScheduledAthleteSession[] = [];
+
+  for (const athlete of athletes) {
+    const program =
+      programs.find((p) => p.id === athlete.assignedProgramId) || programs[0];
+    const defaultDay = program?.days?.[0];
+    const prescriptions = defaultDay?.prescriptions || [];
+    const log = resolveAthleteTodayLog(athlete, activeSession, prescriptions, todayIso);
+
+    if (log.logStatus === "completed" || log.logStatus === "logged_partial") {
+      results.push({
+        athlete,
+        program,
+        programDay: defaultDay,
+        prescriptions,
+        ...log,
+      });
+    }
+  }
+
+  return results.sort((a, b) => {
+    if (a.logStatus !== b.logStatus) {
+      return a.logStatus === "completed" ? -1 : 1;
+    }
+    return b.loggedSetsCount - a.loggedSetsCount;
+  });
+}
+
+const ROSTER_POPUP_SEEN_KEY = "coachpro_roster_summary_seen_date";
+const COACH_NUDGES_KEY = "coachpro_coach_nudges";
+
+export function hasSeenCoachSummaryToday(todayIso: string = getTodayIsoDate()): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(ROSTER_POPUP_SEEN_KEY) === todayIso;
+  } catch {
+    return false;
+  }
+}
+
+export function markCoachSummarySeenToday(todayIso: string = getTodayIsoDate()): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(ROSTER_POPUP_SEEN_KEY, todayIso);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+export interface CoachNudgeRecord {
+  athleteId: string;
+  coachName: string;
+  sentAtIso: string;
+  date: string;
+  messageEn: string;
+  messageEs: string;
+  dismissed?: boolean;
+}
+
+export function loadCoachNudges(): CoachNudgeRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(COACH_NUDGES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordCoachNudge(
+  athleteId: string,
+  coachName: string = "Coach Sarah"
+): CoachNudgeRecord {
+  const now = new Date();
+  const entry: CoachNudgeRecord = {
+    athleteId,
+    coachName,
+    sentAtIso: now.toISOString(),
+    date: now.toISOString().slice(0, 10),
+    messageEn: `${coachName}: Quick nudge — tired after training? Tap "Done as Planned" to log today's workout in 1 click!`,
+    messageEs: `${coachName}: Aviso amable — ¿cansado después de entrenar? Toca "Hecho Según Plan" para registrar en 1 clic.`,
+    dismissed: false,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      const existing = loadCoachNudges().filter((n) => n.athleteId !== athleteId);
+      const next = [entry, ...existing];
+      localStorage.setItem(COACH_NUDGES_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent("coachpro_nudge_updated", { detail: next }));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return entry;
+}
+
+export function dismissCoachNudgeForAthlete(athleteId: string): CoachNudgeRecord[] {
+  const next = loadCoachNudges().map((n) =>
+    n.athleteId === athleteId ? { ...n, dismissed: true } : n
+  );
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(COACH_NUDGES_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent("coachpro_nudge_updated", { detail: next }));
+    } catch {
+      // Ignore
+    }
+  }
+  return next;
+}

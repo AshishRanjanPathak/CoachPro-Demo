@@ -38,6 +38,7 @@ import {
   createInitialsAvatarDataUrl,
   loadAccountPreferences,
 } from "@/lib/accountSecurity";
+import { loadCoachNudges } from "@/lib/coachSchedule";
 import { useLanguage } from "@/lib/i18n";
 
 interface NavbarProps {
@@ -66,6 +67,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<AthleteReminderId[]>([]);
   const [bananaCount, setBananaCount] = useState<number>(2);
+  const [activeCoachNudgeName, setActiveCoachNudgeName] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>("unsupported");
   const bellRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -75,6 +77,11 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
     setBananaCount(loadCompanionState().bananaInventory || 0);
     setNotifPermission(canUseBrowserNotifications() ? Notification.permission : "unsupported");
     setTwoFactorEnabled(loadAccountPreferences(currentUser.id).twoFactorEnabled);
+    const today = new Date().toISOString().slice(0, 10);
+    const nudge = loadCoachNudges().find(
+      (n) => (n.athleteId === currentUser.id || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
+    );
+    setActiveCoachNudgeName(nudge ? nudge.coachName : null);
   }, [currentUser.id]);
 
   useEffect(() => {
@@ -121,15 +128,24 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
         setTwoFactorEnabled(Boolean(custom.detail.prefs.twoFactorEnabled));
       }
     };
+    const handleNudgeSync = () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const nudge = loadCoachNudges().find(
+        (n) => (n.athleteId === currentUser.id || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
+      );
+      setActiveCoachNudgeName(nudge ? nudge.coachName : null);
+    };
     window.addEventListener("coachpro_reminders_updated", handleDismissSync);
     window.addEventListener("coachpro_bonobo_updated", handleCompanionSync);
     window.addEventListener("coachpro_theme_changed", handleThemeSync);
     window.addEventListener("coachpro_prefs_updated", handlePrefsSync);
+    window.addEventListener("coachpro_nudge_updated", handleNudgeSync);
     return () => {
       window.removeEventListener("coachpro_reminders_updated", handleDismissSync);
       window.removeEventListener("coachpro_bonobo_updated", handleCompanionSync);
       window.removeEventListener("coachpro_theme_changed", handleThemeSync);
       window.removeEventListener("coachpro_prefs_updated", handlePrefsSync);
+      window.removeEventListener("coachpro_nudge_updated", handleNudgeSync);
     };
   }, [currentUser.id]);
 
@@ -183,6 +199,8 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
           sessionStatus: session.status,
           hasCheckedInToday,
           bananaInventory: bananaCount,
+          hasCoachNudgeToday: Boolean(activeCoachNudgeName),
+          nudgeCoachName: activeCoachNudgeName || "Coach Sarah",
           locale,
         })
       : [];

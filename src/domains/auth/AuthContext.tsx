@@ -2,10 +2,11 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { UserRole, User, WorkoutSet, CoachNote, CheckIn, Program, Message, AthleteProfile, AuditEvent } from "@/types";
-import { loadSavedState, saveState, CoachProState } from "@/lib/store";
+import { loadSavedState, saveState, CoachProState, resolveActiveSessionContext } from "@/lib/store";
 import { addCompanionXp, awardEarnedBananas } from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
 import { getSavedLocale } from "@/lib/i18n";
+import { recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
 
 interface AuthContextType {
   state: CoachProState;
@@ -19,10 +20,13 @@ interface AuthContextType {
   addWorkoutSets: (sets: Omit<WorkoutSet, "id" | "completedAt">[]) => string[];
   removeWorkoutSets: (setIds: string[]) => void;
   completeWorkoutSession: () => void;
+  completeWorkoutAsPrescribed: () => number;
   resetWorkoutSession: () => void;
   addCoachNote: (athleteId: string, content: string, isPrivate: boolean) => void;
   addCheckIn: (checkInData: Omit<CheckIn, "id" | "date" | "athleteId" | "athleteName">) => void;
   sendMessage: (recipientId: string, content: string) => void;
+  sendFriendlyNudge: (athleteId: string) => void;
+  sendBulkFriendlyNudge: (athleteIds: string[]) => number;
   adjustPrescription: (programId: string, dayId: string, rxId: string, updates: Partial<{ exerciseId: string; exerciseName: string; targetLoadKg: number; repTarget: string; sets: number; notes: string }>) => void;
   addProgram: (program: Program) => void;
   deleteProgram: (programId: string) => void;
@@ -183,6 +187,86 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const completeWorkoutAsPrescribed = (): number => {
+    const ctx = resolveActiveSessionContext(state);
+    const existingSets = ctx.session.sets;
+    const now = Date.now();
+    const generatedSets: WorkoutSet[] = [];
+
+    ctx.prescriptions.forEach((rx) => {
+      const doneCount = existingSets.filter((s) => s.exerciseId === rx.exerciseId).length;
+      const missingCount = Math.max(0, (rx.sets || 1) - doneCount);
+      const parsedReps = parseInt(String(rx.repTarget || "8"), 10);
+      const targetReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
+
+      for (let i = 0; i < missingCount; i++) {
+        generatedSets.push({
+          id: `set-rx-${now}-${rx.exerciseId}-${doneCount + i + 1}`,
+          exerciseId: rx.exerciseId,
+          exerciseName: rx.exerciseName,
+          setNumber: doneCount + i + 1,
+          prescribedWeightKg: rx.targetLoadKg,
+          prescribedReps: rx.repTarget,
+          completedWeightKg: rx.targetLoadKg ?? 0,
+          completedReps: targetReps,
+          rpe: rx.targetRpe,
+          isBodyweightOnly: !rx.targetLoadKg,
+          weightUnit: "kg",
+          completedAt: new Date(now + generatedSets.length * 250).toISOString(),
+        });
+      }
+    });
+
+    addCompanionXp(50, "Completed Workout As Planned");
+    awardEarnedBananas(2, "Completed Workout As Planned");
+    offlineSyncManager.enqueue("complete_session", {
+      mode: "prescribed",
+      setsAdded: generatedSets.length,
+      timestamp: now,
+    });
+    dismissCoachNudgeForAthlete(ctx.session.athleteId);
+
+    setState((prev) => {
+      const completedSession = {
+        ...prev.activeSession,
+        status: "completed" as const,
+        completedAt: new Date().toISOString(),
+        sets: [...prev.activeSession.sets, ...generatedSets],
+      };
+
+      const todayIso = new Date().toISOString().substring(0, 10);
+      const updatedAthletes = prev.athletes.map((ath) =>
+        ath.id === prev.activeSession.athleteId
+          ? {
+              ...ath,
+              totalWorkoutsCompleted: ath.totalWorkoutsCompleted + 1,
+              currentStreakDays: ath.currentStreakDays + 1,
+              lastWorkoutDate: todayIso,
+              adherencePercentage: Math.min(100, ath.adherencePercentage + 3),
+            }
+          : ath
+      );
+
+      const auditEvent: AuditEvent = {
+        id: `audit-rx-${Date.now()}`,
+        timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
+        actorName: `${currentUser.name} (Athlete)`,
+        action: `Quick-Completed Session as Planned (${generatedSets.length} sets filled)`,
+        target: prev.activeSession.dayName,
+        status: "success",
+      };
+
+      return {
+        ...prev,
+        activeSession: completedSession,
+        athletes: updatedAthletes,
+        auditLogs: [auditEvent, ...prev.auditLogs],
+      };
+    });
+
+    return generatedSets.length;
+  };
+
   const resetWorkoutSession = () => {
     setState(prev => ({
       ...prev,
@@ -338,6 +422,74 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }));
       }, 650);
     }
+  };
+
+  const buildNudgeMessage = (athlete: AthleteProfile): Message => {
+    const firstName = athlete.name.split(" ")[0];
+    const isEs = getSavedLocale() === "es";
+    const coachFirst = currentUser.name.split(" ")[0] || "Sarah";
+    return {
+      id: `msg-nudge-${Date.now()}-${athlete.id}`,
+      conversationId: `conv-${athlete.id}-${currentUser.id}`,
+      senderId: currentUser.id,
+      senderName: currentUser.name,
+      senderRole: currentUser.role,
+      recipientId: athlete.id,
+      content: isEs
+        ? `¡Hola ${firstName}! Aviso amable de ${coachFirst}: si terminaste el entreno y estás cansado, toca "Hecho Según Plan" para guardar tus series en 1 toque 💪🍌`
+        : `Hey ${firstName}! Quick nudge from Coach ${coachFirst} — tired after lifting? Just tap "Done as Planned" to log today's workout in 1 tap 💪🍌`,
+      timestamp: new Date().toISOString().replace("T", " ").substring(0, 16),
+      isRead: false,
+    };
+  };
+
+  const sendFriendlyNudge = (athleteId: string) => {
+    const targetAthlete = state.athletes.find((a) => a.id === athleteId);
+    if (!targetAthlete) return;
+    recordCoachNudge(athleteId, currentUser.name.split(",")[0]);
+    const nudgeMsg = buildNudgeMessage(targetAthlete);
+    const auditEvent: AuditEvent = {
+      id: `aud-nudge-${Date.now()}-${athleteId}`,
+      timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
+      actorName: `${currentUser.name} (${currentUser.role})`,
+      action: `Sent Friendly Workout Nudge to ${targetAthlete.name}`,
+      target: targetAthlete.name,
+      status: "success",
+    };
+
+    setState((prev) => ({
+      ...prev,
+      messages: [...prev.messages, nudgeMsg],
+      auditLogs: [auditEvent, ...prev.auditLogs],
+    }));
+  };
+
+  const sendBulkFriendlyNudge = (athleteIds: string[]): number => {
+    const targets = state.athletes.filter((a) => athleteIds.includes(a.id));
+    if (targets.length === 0) return 0;
+
+    const coachLabel = currentUser.name.split(",")[0];
+    const newMessages = targets.map((ath) => {
+      recordCoachNudge(ath.id, coachLabel);
+      return buildNudgeMessage(ath);
+    });
+
+    const auditEvent: AuditEvent = {
+      id: `aud-nudge-bulk-${Date.now()}`,
+      timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
+      actorName: `${currentUser.name} (${currentUser.role})`,
+      action: `Sent Friendly Workout Nudge to ${targets.length} Athletes`,
+      target: "Daily Pending Athletes",
+      status: "success",
+    };
+
+    setState((prev) => ({
+      ...prev,
+      messages: [...prev.messages, ...newMessages],
+      auditLogs: [auditEvent, ...prev.auditLogs],
+    }));
+
+    return targets.length;
   };
 
   const adjustPrescription = (
@@ -538,10 +690,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         addWorkoutSets,
         removeWorkoutSets,
         completeWorkoutSession,
+        completeWorkoutAsPrescribed,
         resetWorkoutSession,
         addCoachNote,
         addCheckIn,
         sendMessage,
+        sendFriendlyNudge,
+        sendBulkFriendlyNudge,
         adjustPrescription,
         addProgram,
         deleteProgram,
