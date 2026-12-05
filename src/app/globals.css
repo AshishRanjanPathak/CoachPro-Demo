@@ -458,6 +458,44 @@ button, a, input, select, textarea {
   animation: bonobo-evolve-burst 480ms var(--ease-out);
 }
 
+@keyframes pulse-halo {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.24;
+  }
+}
+
+.animate-halo {
+  animation: pulse-halo 2.1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes float-callout {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-callout {
+  animation: float-callout 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-halo,
+  .animate-callout,
+  .bonobo-breathe,
+  .bonobo-aura-pulse,
+  .bonobo-halo-spin {
+    animation: none !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

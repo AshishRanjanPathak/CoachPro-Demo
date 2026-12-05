@@ -1,8 +1,10 @@
 /**
  * Bonobo Companion State & Progression Engine.
- * Manages XP, leveling, moods, unlocked cosmetics, and sound triggers.
+ * Manages XP, leveling, moods, unlocked cosmetics, streak freezes, and sound triggers.
  * Persists state in localStorage and dispatches reactive events.
  */
+
+import { getTodayIsoDate } from "@/lib/coachSchedule";
 
 export type CompanionMood =
   | "happy"
@@ -107,6 +109,12 @@ export interface CompanionState {
   lastFedDate: string;
   waterStreakDays: number;
   hasHydratedToday: boolean;
+  dailyXpToday?: number;
+  dailyXpGoal?: number;
+  streakFreezeCount?: number;
+  claimedBonusChestWeek?: string;
+  completedWorkoutDates?: string[];
+  protectedRecoveryDates?: string[];
 }
 
 export function resolveDisplayStage(state: Pick<CompanionState, "level" | "selectedForm">): EvolutionStageNumber {
@@ -132,9 +140,14 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
   bananaInventory: 2,
   totalBananasEarned: 2,
   snacksFedToday: 0,
-  lastFedDate: new Date().toISOString().substring(0, 10),
+  lastFedDate: getTodayIsoDate(),
   waterStreakDays: 3,
   hasHydratedToday: false,
+  dailyXpToday: 25,
+  dailyXpGoal: 80,
+  streakFreezeCount: 1,
+  completedWorkoutDates: [],
+  protectedRecoveryDates: [],
 };
 
 const STORAGE_KEY = "coachpro_bonobo_state";
@@ -147,12 +160,13 @@ export function loadCompanionState(): CompanionState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return inMemoryCompanionState || DEFAULT_COMPANION_STATE;
     const parsed = JSON.parse(raw);
-    const today = new Date().toISOString().substring(0, 10);
+    const today = getTodayIsoDate();
 
     // Reset daily counters if date changed
     if (parsed.lastFedDate !== today) {
       parsed.snacksFedToday = 0;
       parsed.hasHydratedToday = false;
+      parsed.dailyXpToday = 0;
       parsed.lastFedDate = today;
     }
     return { ...DEFAULT_COMPANION_STATE, ...parsed };
@@ -226,7 +240,7 @@ export function feedBananaToCompanion(): FeedBananaResult {
     ...feedResult.state,
     bananaInventory: newInventory,
     snacksFedToday: (current.snacksFedToday || 0) + 1,
-    lastFedDate: new Date().toISOString().substring(0, 10),
+    lastFedDate: getTodayIsoDate(),
   };
 
   saveCompanionState(finalState);
@@ -306,6 +320,7 @@ export function addCompanionXp(amount: number, reason: string): FeedResult {
     xp,
     xpToNextLevel: xpToNext,
     totalXp: current.totalXp + amount,
+    dailyXpToday: (current.dailyXpToday || 0) + amount,
     mood: evolved ? "celebrating" : "pumped",
     unlockedHeadwear,
     unlockedProps,
@@ -340,4 +355,70 @@ export function addCompanionXp(amount: number, reason: string): FeedResult {
     previousStage,
     newStage,
   };
+}
+
+export function buyStreakFreezeWithBananas(cost: number = 3): {
+  success: boolean;
+  error?: string;
+  state: CompanionState;
+} {
+  const current = loadCompanionState();
+  if ((current.bananaInventory || 0) < cost) {
+    return {
+      success: false,
+      error: `Need ${cost} bananas for a Streak Freeze shield.`,
+      state: current,
+    };
+  }
+  const updated: CompanionState = {
+    ...current,
+    bananaInventory: current.bananaInventory - cost,
+    streakFreezeCount: (current.streakFreezeCount || 0) + 1,
+    mood: "happy",
+  };
+  saveCompanionState(updated);
+  return { success: true, state: updated };
+}
+
+export function recordCompletedWorkoutDate(isoDate: string = getTodayIsoDate()): CompanionState {
+  const current = loadCompanionState();
+  const prev = current.completedWorkoutDates || [];
+  if (prev.includes(isoDate)) return current;
+  const updated: CompanionState = {
+    ...current,
+    completedWorkoutDates: [...prev, isoDate].slice(-60),
+  };
+  saveCompanionState(updated);
+  return updated;
+}
+
+export function recordProtectedRecoveryDate(isoDate: string = getTodayIsoDate()): CompanionState {
+  const current = loadCompanionState();
+  const prev = current.protectedRecoveryDates || [];
+  if (prev.includes(isoDate)) return current;
+  const updated: CompanionState = {
+    ...current,
+    protectedRecoveryDates: [...prev, isoDate].slice(-60),
+  };
+  saveCompanionState(updated);
+  return updated;
+}
+
+export function claimBonusPathChest(
+  weekKey: string,
+  xpReward: number = 25,
+  bananaReward: number = 2
+): { claimed: boolean; state: CompanionState } {
+  const current = loadCompanionState();
+  if (current.claimedBonusChestWeek === weekKey) {
+    return { claimed: false, state: current };
+  }
+  awardEarnedBananas(bananaReward, "Weekly Bonus Path Chest");
+  const xpResult = addCompanionXp(xpReward, "Weekly Bonus Path Chest");
+  const updated: CompanionState = {
+    ...xpResult.state,
+    claimedBonusChestWeek: weekKey,
+  };
+  saveCompanionState(updated);
+  return { claimed: true, state: updated };
 }

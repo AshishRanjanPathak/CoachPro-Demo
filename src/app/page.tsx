@@ -5,10 +5,10 @@ import { AuthProvider, useAuth } from "@/domains/auth/AuthContext";
 import { Navbar } from "@/components/navigation/Navbar";
 import { MobileNav } from "@/components/navigation/MobileNav";
 import { LoginPage } from "@/components/auth/LoginPage";
-import { AthleteHomeDashboard } from "@/components/athlete/AthleteHomeDashboard";
-import { TrainingWorkspaceView } from "@/components/athlete/TrainingWorkspaceView";
-import { AthleteProgressView } from "@/components/athlete/AthleteProgressView";
-import { RecoveryInjuryCard } from "@/components/athlete/RecoveryInjuryCard";
+import { TrainingPathView } from "@/components/athlete/TrainingPathView";
+import { DailyQuestsView } from "@/components/athlete/DailyQuestsView";
+import { AthleteCoachHubView } from "@/components/athlete/AthleteCoachHubView";
+import { AthleteProfileHubView } from "@/components/athlete/AthleteProfileHubView";
 import { AthleteRoster } from "@/components/coach/AthleteRoster";
 import { AthleteProfileView } from "@/components/coach/AthleteProfileView";
 import { PrioritizedAttentionQueue } from "@/components/coach/PrioritizedAttentionQueue";
@@ -19,15 +19,11 @@ import { ExerciseLibraryView } from "@/components/coach/ExerciseLibraryView";
 import { MessagingView } from "@/components/shared/MessagingView";
 import { OrgOverview } from "@/components/admin/OrgOverview";
 import { PlatformOverview } from "@/components/admin/PlatformOverview";
-import { BonoboAssistantSheet } from "@/components/companion/BonoboAssistantSheet";
 import { AthleteProfile } from "@/types";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
 import {
-  Home as HomeIcon,
-  Dumbbell,
   TrendingUp,
-  HeartPulse,
   Users,
   BookOpen,
   Layers,
@@ -35,7 +31,9 @@ import {
   MessageSquare,
   AlertTriangle,
   Activity,
-  Sparkles
+  Route,
+  Trophy,
+  User as UserIcon
 } from "lucide-react";
 
 function AppContent() {
@@ -44,7 +42,7 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (currentRole === "coach") return "dashboard";
     if (currentRole === "org_admin" || currentRole === "platform_admin") return "overview";
-    return "home";
+    return "path";
   });
   const [targetedAthlete, setTargetedAthlete] = useState<AthleteProfile | null>(null);
   const [targetedRecipientId, setTargetedRecipientId] = useState<string | undefined>(undefined);
@@ -54,22 +52,10 @@ function AppContent() {
     switch (currentRole) {
       case "athlete":
         return [
-          { id: "home", label: tx("Today", "Hoy"), icon: <HomeIcon className="w-4 h-4" /> },
-          { id: "training", label: tx("Workout", "Entreno"), icon: <Dumbbell className="w-4 h-4" /> },
-          { id: "recovery", label: tx("Recovery", "Recuperación"), icon: <HeartPulse className="w-4 h-4" /> },
-          {
-            id: "bonobo",
-            label: tx("Bonobo AI", "Bonobo IA"),
-            icon: (
-              <img
-                src="/icon.png"
-                alt="Bonobo"
-                className="w-4 h-4 rounded-sm object-cover"
-              />
-            )
-          },
-          { id: "progress", label: tx("Progress", "Progreso"), icon: <TrendingUp className="w-4 h-4" /> },
-          { id: "messages", label: tx("Coach Chat", "Chat Coach"), icon: <MessageSquare className="w-4 h-4" /> }
+          { id: "path", label: tx("Path", "Ruta"), icon: <Route className="w-4 h-4" /> },
+          { id: "quests", label: tx("Quests & Bonobo", "Misiones y Bonobo"), icon: <Trophy className="w-4 h-4" /> },
+          { id: "coach", label: tx("Coach & Recovery", "Coach y Salud"), icon: <MessageSquare className="w-4 h-4" /> },
+          { id: "profile", label: tx("Profile & PRs", "Perfil y Récords"), icon: <UserIcon className="w-4 h-4" /> }
         ];
       case "coach":
         return [
@@ -100,10 +86,23 @@ function AppContent() {
   const [prevRole, setPrevRole] = useState(currentRole);
   if (prevRole !== currentRole) {
     setPrevRole(currentRole);
-    if (currentRole === "athlete") setActiveTab("home");
+    if (currentRole === "athlete") setActiveTab("path");
     else if (currentRole === "coach") setActiveTab("dashboard");
     else setActiveTab("overview");
   }
+
+  const normalizedDesktopTab =
+    currentRole === "athlete"
+      ? activeTab === "home" || activeTab === "today" || activeTab === "training"
+        ? "path"
+        : activeTab === "bonobo"
+          ? "quests"
+          : activeTab === "messages" || activeTab === "recovery"
+            ? "coach"
+            : activeTab === "progress"
+              ? "profile"
+              : activeTab
+      : activeTab;
 
   // When not authenticated, show login page by default
   if (!isAuthenticated) {
@@ -120,7 +119,7 @@ function AppContent() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex space-x-6 h-12 items-center" role="tablist" aria-label="Role Navigation Tabs">
             {tabs.map((tab) => {
-              const isActive = activeTab === tab.id;
+              const isActive = normalizedDesktopTab === tab.id;
               return (
                 <button
                   key={tab.id}
@@ -150,24 +149,24 @@ function AppContent() {
       {/* Main View Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
         <ErrorBoundary name="MainTabContent">
-          {/* ATHLETE INDEPENDENT INTERFACE */}
+          {/* ATHLETE INDEPENDENT INTERFACE (Duolingo Path Structure + Pro View Toggle) */}
           {currentRole === "athlete" && (
             <>
-              {(activeTab === "home" || activeTab === "today") && (
-                <AthleteHomeDashboard
-                  onGoToTraining={() => setActiveTab("training")}
-                  onOpenMessages={() => setActiveTab("messages")}
+              {(activeTab === "path" || activeTab === "home" || activeTab === "today" || activeTab === "training") && (
+                <TrainingPathView onNavigateTab={(t) => setActiveTab(t)} />
+              )}
+              {(activeTab === "quests" || activeTab === "bonobo") && (
+                <DailyQuestsView onNavigateTab={(t) => setActiveTab(t)} />
+              )}
+              {(activeTab === "coach" || activeTab === "messages" || activeTab === "recovery") && (
+                <AthleteCoachHubView
+                  key={activeTab === "recovery" ? "recovery" : "messages"}
+                  initialSection={activeTab === "recovery" ? "recovery" : "messages"}
                 />
               )}
-              {activeTab === "training" && <TrainingWorkspaceView />}
-              {activeTab === "recovery" && <RecoveryInjuryCard />}
-              {activeTab === "bonobo" && (
-                <div className="max-w-2xl mx-auto py-2">
-                  <BonoboAssistantSheet />
-                </div>
+              {(activeTab === "profile" || activeTab === "progress") && (
+                <AthleteProfileHubView />
               )}
-              {activeTab === "progress" && <AthleteProgressView />}
-              {activeTab === "messages" && <MessagingView initialRecipientId="usr-coach-1" />}
             </>
           )}
 

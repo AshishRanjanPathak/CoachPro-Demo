@@ -3,10 +3,10 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { UserRole, User, WorkoutSet, CoachNote, CheckIn, Program, Message, AthleteProfile, AuditEvent } from "@/types";
 import { loadSavedState, saveState, CoachProState, resolveActiveSessionContext } from "@/lib/store";
-import { addCompanionXp, awardEarnedBananas } from "@/lib/companion";
+import { addCompanionXp, awardEarnedBananas, recordCompletedWorkoutDate, recordProtectedRecoveryDate } from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
 import { getSavedLocale } from "@/lib/i18n";
-import { recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
+import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
 
 interface AuthContextType {
   state: CoachProState;
@@ -144,9 +144,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const completeWorkoutSession = () => {
+    const todayIso = getTodayIsoDate();
     // Award legitimate game rewards: +50 XP and +2 earned bananas
     addCompanionXp(50, "Completed Prescribed Workout");
     awardEarnedBananas(2, "Completed Prescribed Workout");
+    recordCompletedWorkoutDate(todayIso);
     offlineSyncManager.enqueue("complete_session", { timestamp: Date.now() });
 
     setState(prev => {
@@ -162,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ...ath,
             totalWorkoutsCompleted: ath.totalWorkoutsCompleted + 1,
             currentStreakDays: ath.currentStreakDays + 1,
-            lastWorkoutDate: new Date().toISOString().substring(0, 10),
+            lastWorkoutDate: todayIso,
             adherencePercentage: Math.min(100, ath.adherencePercentage + 2)
           };
         }
@@ -217,8 +219,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
+    const todayIso = getTodayIsoDate();
     addCompanionXp(50, "Completed Workout As Planned");
     awardEarnedBananas(2, "Completed Workout As Planned");
+    recordCompletedWorkoutDate(todayIso);
     offlineSyncManager.enqueue("complete_session", {
       mode: "prescribed",
       setsAdded: generatedSets.length,
@@ -234,7 +238,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sets: [...prev.activeSession.sets, ...generatedSets],
       };
 
-      const todayIso = new Date().toISOString().substring(0, 10);
       const updatedAthletes = prev.athletes.map((ath) =>
         ath.id === prev.activeSession.athleteId
           ? {
@@ -302,10 +305,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addCheckIn = (data: Omit<CheckIn, "id" | "date" | "athleteId" | "athleteName">) => {
+    const todayIso = getTodayIsoDate();
     // Award legitimate game rewards strictly for healthy check-ins (zero for injuries)
     if (!data.hasInjury) {
       addCompanionXp(25, "Daily Recovery Check-In");
       awardEarnedBananas(1, "Daily Recovery Check-In");
+    } else {
+      // Protect athlete's training streak ethically without granting XP when injured
+      recordProtectedRecoveryDate(todayIso);
     }
 
     const newCheckIn: CheckIn = {
@@ -313,7 +320,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       id: `chk-${Date.now()}`,
       athleteId: currentUser.id,
       athleteName: currentUser.name,
-      date: new Date().toISOString().substring(0, 10)
+      date: todayIso
     };
 
     setState(prev => {
@@ -333,7 +340,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   injuryLocation: data.injuryLocation || "General pain",
                   severity: data.injurySeverity || "moderate",
                   details: data.injuryNotes || "Reported during daily check-in",
-                  flaggedAt: new Date().toISOString().substring(0, 10)
+                  flaggedAt: todayIso
                 }
               : ath.injuryStatus
           };

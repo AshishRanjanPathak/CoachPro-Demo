@@ -16,7 +16,10 @@ import {
   CreditCard,
   AlertTriangle,
   Activity,
-  Sparkles
+  Sparkles,
+  Route,
+  Trophy,
+  User
 } from "lucide-react";
 
 interface MobileNavProps {
@@ -59,21 +62,10 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
 
   if (currentRole === "athlete") {
     navItems = [
-      { id: "home", label: tx("Today", "Hoy"), icon: <Home className="w-5 h-5" /> },
-      { id: "training", label: tx("Workout", "Entreno"), icon: <Dumbbell className="w-5 h-5" /> },
-      { id: "recovery", label: tx("Recovery", "Recup."), icon: <HeartPulse className="w-5 h-5" /> },
-      {
-        id: "bonobo",
-        label: tx("Bonobo AI", "Bonobo IA"),
-        icon: (
-          <img
-            src="/icon.png"
-            alt="Bonobo"
-            className="w-5 h-5 rounded-md object-cover border border-white/10 shadow-xs"
-          />
-        )
-      },
-      { id: "messages", label: tx("Chat", "Chat"), icon: <MessageSquare className="w-5 h-5" />, badge: unreadMessages },
+      { id: "path", label: tx("Path", "Ruta"), icon: <Route className="w-5 h-5" /> },
+      { id: "quests", label: tx("Quests", "Misiones"), icon: <Trophy className="w-5 h-5" /> },
+      { id: "coach", label: tx("Coach", "Coach"), icon: <MessageSquare className="w-5 h-5" />, badge: unreadMessages },
+      { id: "profile", label: tx("Profile", "Perfil"), icon: <User className="w-5 h-5" /> },
     ];
   } else if (currentRole === "coach") {
     navItems = [
@@ -96,6 +88,19 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
     ];
   }
 
+  const normalizedActiveTab =
+    currentRole === "athlete"
+      ? activeTab === "home" || activeTab === "today" || activeTab === "training"
+        ? "path"
+        : activeTab === "bonobo"
+          ? "quests"
+          : activeTab === "messages" || activeTab === "recovery"
+            ? "coach"
+            : activeTab === "progress"
+              ? "profile"
+              : activeTab
+      : activeTab;
+
   return (
     <nav 
       className={`fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border sm:hidden shadow-lg safe-area-pb transition-transform duration-200 ${
@@ -104,9 +109,10 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
       role="navigation"
       aria-label="Mobile Bottom Navigation"
     >
-      <div className="flex items-center justify-around h-15 px-1.5" role="tablist">
+      <div className="flex items-center justify-around h-16 px-1.5 gap-1" role="tablist">
         {navItems.map((item) => {
-          const isActive = activeTab === item.id;
+          const isActive = normalizedActiveTab === item.id;
+          const isAthletePill = currentRole === "athlete" && isActive;
           return (
             <button
               key={item.id}
@@ -118,14 +124,16 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
                 triggerHaptic();
                 onTabChange(item.id);
               }}
-              className={`relative flex flex-col items-center justify-center flex-1 min-w-0 h-full min-h-[48px] py-1 px-0.5 cursor-pointer transition-[color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] touch-manipulation ${
-                isActive 
-                  ? "text-brand font-semibold" 
-                  : "text-muted-foreground hover:text-foreground active:text-foreground"
+              className={`relative flex flex-col items-center justify-center flex-1 min-w-0 min-h-[48px] py-1 px-1 cursor-pointer transition-all duration-150 touch-manipulation rounded-xl ${
+                isAthletePill
+                  ? "bg-[#00b954] text-[#002109] font-extrabold border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0"
+                  : isActive
+                    ? "h-full text-brand font-semibold"
+                    : "h-full text-muted-foreground hover:text-foreground active:text-foreground"
               }`}
             >
-              {/* Active Tab Crisp Hairline Indicator */}
-              {isActive && (
+              {/* Active Tab Crisp Hairline Indicator (non-athlete roles) */}
+              {isActive && currentRole !== "athlete" && (
                 <span className="absolute top-0 w-7 h-0.5 rounded-full bg-brand" />
               )}
 
@@ -139,8 +147,12 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
                 )}
               </div>
 
-              <span className={`text-[10px] mt-1 font-mono tracking-tight leading-none truncate max-w-full ${
-                isActive ? "font-bold text-foreground" : "font-normal"
+              <span className={`text-[10px] mt-0.5 font-mono tracking-tight leading-none truncate max-w-full ${
+                isAthletePill
+                  ? "font-extrabold text-[#002109]"
+                  : isActive
+                    ? "font-bold text-foreground"
+                    : "font-normal"
               }`}>
                 {item.label}
               </span>

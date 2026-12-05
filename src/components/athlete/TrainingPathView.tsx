@@ -1,0 +1,897 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "@/domains/auth/AuthContext";
+import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import {
+  addCompanionXp,
+  claimBonusPathChest,
+  loadCompanionState,
+  recordProtectedRecoveryDate,
+  resolveDisplayStage,
+  saveCompanionState,
+} from "@/lib/companion";
+import {
+  CoachNudgeRecord,
+  dismissCoachNudgeForAthlete,
+  getCurrentWeekDates,
+  getTodayIsoDate,
+  getTodayWeekdayKey,
+  getWeekdayLabel,
+  loadCoachNudges,
+} from "@/lib/coachSchedule";
+import { buildTrainingPathNodes } from "@/lib/athleteQuests";
+import { soundController } from "@/lib/audio";
+import { triggerOptimizedConfetti } from "@/lib/performance";
+import { useLanguage } from "@/lib/i18n";
+import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
+import { AthleteHomeDashboard } from "@/components/athlete/AthleteHomeDashboard";
+import { WorkoutLessonRunner } from "@/components/athlete/WorkoutLessonRunner";
+import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
+import { RecoveryInjuryCard } from "@/components/athlete/RecoveryInjuryCard";
+import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
+import { BonoboAvatar } from "@/components/companion/BonoboAvatar";
+import { FlyingSnackOverlay } from "@/components/companion/FlyingSnackOverlay";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Clock,
+  Droplets,
+  Dumbbell,
+  Footprints,
+  Gift,
+  HeartPulse,
+  Play,
+  Scale,
+  Star,
+  Trophy,
+  X,
+  Zap,
+} from "lucide-react";
+
+interface TrainingPathViewProps {
+  onNavigateTab: (tab: "path" | "quests" | "coach" | "profile") => void;
+}
+
+export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
+  const {
+    state,
+    currentUser,
+    addCheckIn,
+    completeWorkoutAsPrescribed,
+    updateAthleteProfile,
+  } = useAuth();
+  const { locale, isEs, tx } = useLanguage();
+
+  const athlete = resolveActiveAthlete(state, currentUser?.id);
+  const { session, program, prescriptions, plannedSets } = resolveActiveSessionContext(state);
+
+  const [companion, setCompanion] = useState(loadCompanionState);
+  const [coachNudge, setCoachNudge] = useState<CoachNudgeRecord | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  const [lessonOpen, setLessonOpen] = useState(false);
+  const [lessonVictoryMode, setLessonVictoryMode] = useState(false);
+  const [loggerOpen, setLoggerOpen] = useState(false);
+  const [loggerExerciseId, setLoggerExerciseId] = useState<string | undefined>(undefined);
+  const [guidebookOpen, setGuidebookOpen] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [measureOpen, setMeasureOpen] = useState(false);
+  const [detailExercise, setDetailExercise] = useState<{ id: string; name: string } | null>(null);
+  const [restDayConfirmed, setRestDayConfirmed] = useState(false);
+
+  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 83.5);
+  const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm || 178);
+  const [measureSaved, setMeasureSaved] = useState(false);
+
+  const sessionCardRef = useRef<HTMLElement | null>(null);
+
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
+  const weekDates = useMemo(() => getCurrentWeekDates(new Date(), locale), [locale]);
+
+  useEffect(() => {
+    const syncCompanion = () => setCompanion(loadCompanionState());
+    const syncNudge = () => {
+      const today = getTodayIsoDate();
+      const athId = athlete?.id || currentUser?.id || "usr-athlete-1";
+      const match = loadCoachNudges().find(
+        (n) => (n.athleteId === athId || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
+      );
+      setCoachNudge(match || null);
+    };
+
+    syncCompanion();
+    syncNudge();
+    window.addEventListener("coachpro_bonobo_updated", syncCompanion);
+    window.addEventListener("coachpro_nudge_updated", syncNudge);
+    return () => {
+      window.removeEventListener("coachpro_bonobo_updated", syncCompanion);
+      window.removeEventListener("coachpro_nudge_updated", syncNudge);
+    };
+  }, [athlete?.id, currentUser?.id]);
+
+  const completedSets = session.sets.length;
+  const isCompleted =
+    session.status === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
+  const hasCheckedInToday = (state.checkIns || []).some(
+    (c) => (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") && c.date?.slice(0, 10) === todayIso
+  );
+
+  const pathNodes = useMemo(
+    () =>
+      buildTrainingPathNodes({
+        athlete,
+        program,
+        session,
+        plannedSets,
+        hasCheckedInToday,
+        companion,
+        weekDates,
+        todayWeekday,
+        locale,
+      }),
+    [athlete, program, session, plannedSets, hasCheckedInToday, companion, weekDates, todayWeekday, locale]
+  );
+
+  const flashBanner = (msg: string) => {
+    setStatusBanner(msg);
+    window.setTimeout(() => {
+      setStatusBanner((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  };
+
+  const handleToggleViewMode = () => {
+    const current = loadCompanionState();
+    const nextMode = current.mode === "gamified" ? "pro_minimalist" : "gamified";
+    const updated = { ...current, mode: nextMode as "gamified" | "pro_minimalist" };
+    saveCompanionState(updated);
+    setCompanion(updated);
+    soundController.playPop();
+  };
+
+  const handleDoneAsPlanned = () => {
+    completeWorkoutAsPrescribed();
+    setCompanion(loadCompanionState());
+    setCoachNudge(null);
+    soundController.playLevelUp();
+    triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
+    setLessonVictoryMode(true);
+    setLessonOpen(true);
+  };
+
+  const handleClaimChest = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const res = claimBonusPathChest(weekDates.mon.isoDate, 25, 2);
+    if (!res.claimed) {
+      flashBanner(tx("Bonus chest already claimed for this week!", "¡Cofre semanal ya reclamado!"));
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    window.dispatchEvent(
+      new CustomEvent("coachpro_fly_snack", {
+        detail: { startX: rect.x + rect.width / 2, startY: rect.y, emoji: "🍌" },
+      })
+    );
+    soundController.playLevelUp();
+    triggerOptimizedConfetti({ particleCount: 35, spread: 60, origin: { y: 0.65 } });
+    setCompanion(res.state);
+    flashBanner(tx("Bonus Chest opened! +25 XP and +2 Bananas collected.", "¡Cofre abierto! +25 XP y +2 Plátanos."));
+  };
+
+  const handleHydrate = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (companion.hasHydratedToday) return;
+    soundController.playChime();
+    const rect = e.currentTarget.getBoundingClientRect();
+    window.dispatchEvent(
+      new CustomEvent("coachpro_fly_snack", {
+        detail: { startX: rect.x + rect.width / 2, startY: rect.y, emoji: "💧" },
+      })
+    );
+    triggerOptimizedConfetti({ particleCount: 20, spread: 45, origin: { y: 0.8 } });
+    const updated = {
+      ...companion,
+      hasHydratedToday: true,
+      waterStreakDays: (companion.waterStreakDays || 0) + 1,
+    };
+    saveCompanionState(updated);
+    setCompanion(updated);
+    addCompanionXp(15, "Hydration Complete");
+    setCompanion(loadCompanionState());
+  };
+
+  const handleRestDay = () => {
+    if (restDayConfirmed) return;
+    soundController.playChime();
+    setRestDayConfirmed(true);
+    recordProtectedRecoveryDate(todayIso);
+    addCheckIn({
+      readinessScore: 9,
+      sorenessScore: 2,
+      sleepHours: 8,
+      fatigueLevel: "low",
+      hasInjury: false,
+      notes: "Active rest day logged from Training Path",
+    });
+    const updated = { ...loadCompanionState(), mood: "sleepy" as const };
+    saveCompanionState(updated);
+    setCompanion(updated);
+    flashBanner(tx("Active Rest Day saved & streak protected! (+25 XP)", "¡Día de descanso guardado y racha protegida!"));
+  };
+
+  const handleSaveMeasurements = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!athlete) return;
+    updateAthleteProfile(athlete.id, {
+      weightKg: tempWeight,
+      heightCm: tempHeight,
+      age: athlete.age,
+    });
+    setMeasureSaved(true);
+    window.setTimeout(() => {
+      setMeasureSaved(false);
+      setMeasureOpen(false);
+    }, 650);
+  };
+
+  const blockShortTitle = program?.title
+    ? program.title.split(" ").slice(0, 3).join(" ")
+    : tx("Block A • Week 2", "Bloque A • Sem 2");
+
+  // Clean fallback when athlete explicitly toggles Pro View
+  if (companion.mode === "pro_minimalist") {
+    return (
+      <div className="space-y-4 max-w-4xl mx-auto">
+        <AthleteStatusBar
+          blockTitle={blockShortTitle}
+          streakDays={athlete?.currentStreakDays || 5}
+          companion={companion}
+          todayCompleted={isCompleted}
+          onOpenGuidebook={() => setGuidebookOpen(true)}
+          onGoToQuests={() => onNavigateTab("quests")}
+          onGoToProfile={() => onNavigateTab("profile")}
+          onToggleViewMode={handleToggleViewMode}
+        />
+        <AthleteHomeDashboard
+          onGoToTraining={() => {
+            setLessonVictoryMode(false);
+            setLessonOpen(true);
+          }}
+          onOpenMessages={() => onNavigateTab("coach")}
+        />
+      </div>
+    );
+  }
+
+  const displayedStage = resolveDisplayStage(companion);
+  const weekRangeText = `${weekDates.mon.shortDateLabel} – ${weekDates.sun.shortDateLabel}`;
+  const estMinutes = Math.max(25, Math.min(75, (plannedSets || 12) * 3));
+
+  return (
+    <div className="mx-auto max-w-[460px] space-y-4 pb-6">
+      <FlyingSnackOverlay />
+
+      {/* Duolingo-Style Slim Status Strip */}
+      <AthleteStatusBar
+        blockTitle={blockShortTitle}
+        streakDays={athlete?.currentStreakDays || 5}
+        companion={companion}
+        todayCompleted={isCompleted}
+        onOpenGuidebook={() => setGuidebookOpen(true)}
+        onGoToQuests={() => onNavigateTab("quests")}
+        onGoToProfile={() => onNavigateTab("profile")}
+        onToggleViewMode={handleToggleViewMode}
+      />
+
+      {statusBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-4 py-3 rounded-xl bg-[#00b954]/15 border border-[#00b954]/40 text-emerald-500 dark:text-[#4ae176] text-xs font-bold flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{statusBanner}</span>
+        </div>
+      )}
+
+      {/* Coach Sarah's Friendly Nudge Card */}
+      {!isCompleted && coachNudge && (
+        <section className="relative bg-card rounded-2xl border border-border border-l-4 border-l-warning p-4 shadow-xs">
+          <button
+            type="button"
+            aria-label={tx("Dismiss nudge", "Ocultar aviso")}
+            onClick={() => dismissCoachNudgeForAthlete(coachNudge.athleteId)}
+            className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <div className="flex items-start gap-3 pr-6">
+            <div className="shrink-0">
+              <BonoboAvatar
+                size={46}
+                stage={displayedStage}
+                mood="caring"
+                headwear={companion.equippedHeadwear}
+                prop={companion.equippedProp}
+              />
+            </div>
+            <div className="space-y-2.5 flex-1 min-w-0">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-warning">
+                  {tx(`${coachNudge.coachName} via Barnaby`, `${coachNudge.coachName} con Barnaby`)}
+                </p>
+                <p className="text-xs sm:text-sm text-foreground mt-0.5 leading-snug">
+                  &ldquo;{isEs ? coachNudge.messageEs : coachNudge.messageEn}&rdquo;
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDoneAsPlanned}
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Sticky Unit Header Banner */}
+      <section className="sticky top-[58px] z-30 bg-card/95 backdrop-blur-xs border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
+        <div className="min-w-0">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#00b954] dark:text-[#4ae176]">
+            {tx("UNIT 1 • BLOCK A", "UNIDAD 1 • BLOQUE A")}
+          </p>
+          <h1 className="text-base sm:text-lg font-extrabold text-foreground truncate leading-tight">
+            {program?.title || tx("Apex Strength & Hypertrophy", "Fuerza e Hipertrofia")}
+          </h1>
+          <p className="text-[11px] text-muted-foreground font-mono">
+            {tx("Week", "Sem.")} {weekRangeText}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setGuidebookOpen(true)}
+          className="shrink-0 min-h-[44px] px-3 py-2 rounded-xl bg-secondary border border-border text-foreground hover:bg-secondary/80 active:translate-y-0.5 transition-all flex items-center gap-1.5 cursor-pointer"
+        >
+          <BookOpen className="w-4 h-4" aria-hidden="true" />
+          <span className="text-xs font-semibold">{tx("Guidebook", "Guía")}</span>
+        </button>
+      </section>
+
+      {/* Vertical Winding S-Curve Training Path */}
+      <section
+        aria-label={tx("Training Path", "Ruta de Entrenamiento")}
+        className="relative py-4 px-1 flex flex-col items-center space-y-8"
+      >
+        <div
+          aria-hidden="true"
+          className="absolute top-12 bottom-12 w-1 bg-border/80 rounded-full pointer-events-none"
+        />
+
+        {pathNodes.map((node) => {
+          if (node.kind === "completed") {
+            return (
+              <div key={node.id} className="relative z-10 flex items-center gap-3.5 self-start ml-3 sm:ml-6">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      flashBanner(
+                        tx(
+                          `${node.title}: Completed (${node.subtitle})`,
+                          `${node.title}: Completado (${node.subtitle})`
+                        )
+                      )
+                    }
+                    aria-label={`${node.title} ${node.eyebrow}`}
+                    className="w-[66px] h-[66px] rounded-full bg-[#00b954] text-[#002109] border-b-4 border-[#005321] active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer"
+                  >
+                    <Check className="w-8 h-8 stroke-[3]" aria-hidden="true" />
+                  </button>
+                  <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-warning text-[#2a1700] border-2 border-background flex items-center justify-center">
+                    <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  </div>
+                </div>
+                <div className="bg-card border border-border rounded-xl px-3 py-2 shadow-2xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 dark:text-[#4ae176]">
+                    {node.eyebrow}
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
+                </div>
+              </div>
+            );
+          }
+
+          if (node.kind === "active") {
+            return (
+              <div key={node.id} className="relative z-10 flex flex-col items-center my-1">
+                <div className="animate-callout mb-3 px-3.5 py-1 rounded-xl bg-warning text-[#2a1700] font-extrabold text-xs tracking-wider uppercase shadow-lg relative">
+                  {isCompleted ? tx("DONE ✓", "LISTO ✓") : tx("START", "EMPEZAR")}
+                  <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-warning rotate-45" />
+                </div>
+
+                <div className="relative flex items-center justify-center">
+                  {!isCompleted && (
+                    <div
+                      aria-hidden="true"
+                      className="animate-halo absolute w-24 h-24 rounded-full bg-warning/30 pointer-events-none"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isCompleted) {
+                        setLessonVictoryMode(true);
+                        setLessonOpen(true);
+                      } else {
+                        sessionCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }
+                    }}
+                    aria-label={`${node.eyebrow}: ${node.title}`}
+                    className={`relative w-[76px] h-[76px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer ${
+                      isCompleted
+                        ? "bg-[#00b954] text-[#002109] border-[#005321]"
+                        : "bg-warning text-[#2a1700] border-[#8d5900]"
+                    }`}
+                  >
+                    {isCompleted ? (
+                      <Check className="w-9 h-9 stroke-[3]" aria-hidden="true" />
+                    ) : (
+                      <Dumbbell className="w-8 h-8" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {/* Barnaby Companion Anchored Beside Today's Active Node */}
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("quests")}
+                    title={tx("Visit Barnaby in Quests & Closet", "Ver a Barnaby en Misiones")}
+                    className="ml-4 sm:ml-6 w-[72px] h-[72px] rounded-2xl border border-border bg-card flex items-center justify-center shadow-md hover:border-warning/60 transition-colors cursor-pointer shrink-0 overflow-hidden"
+                  >
+                    <BonoboAvatar
+                      size={66}
+                      stage={displayedStage}
+                      level={companion.level}
+                      mood={isCompleted ? "celebrating" : companion.mood}
+                      headwear={companion.equippedHeadwear}
+                      prop={companion.equippedProp}
+                    />
+                  </button>
+                </div>
+
+                <div className="mt-3 text-center bg-card border border-border rounded-xl px-4 py-2 shadow-2xs max-w-[320px]">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
+                    {node.eyebrow}
+                  </p>
+                  <p className="text-sm font-bold text-foreground leading-snug">{node.title}</p>
+                </div>
+              </div>
+            );
+          }
+
+          if (node.kind === "chest") {
+            return (
+              <div key={node.id} className="relative z-10 flex items-center gap-3.5 self-end mr-3 sm:mr-6">
+                <div className="bg-card border border-border rounded-xl px-3 py-2 text-right shadow-2xs max-w-[180px]">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
+                    {node.eyebrow}
+                  </p>
+                  <p className="text-xs font-medium text-muted-foreground">{node.title}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClaimChest}
+                  disabled={node.locked}
+                  aria-label={node.title}
+                  className={`w-[66px] h-[66px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center ${
+                    node.completed
+                      ? "bg-[#00b954]/20 text-emerald-400 border-[#00b954]/50 cursor-default"
+                      : node.locked
+                        ? "bg-secondary text-muted-foreground border-border opacity-75 cursor-not-allowed"
+                        : "bg-warning text-[#2a1700] border-[#8d5900] cursor-pointer animate-pulse"
+                  }`}
+                >
+                  <Gift className="w-7 h-7" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          }
+
+          if (node.kind === "recovery") {
+            return (
+              <div key={node.id} className="relative z-10 flex items-center gap-3.5 self-start ml-3 sm:ml-6">
+                <button
+                  type="button"
+                  onClick={() => setRecoveryOpen(true)}
+                  aria-label={node.title}
+                  className={`w-[66px] h-[66px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer ${
+                    node.completed
+                      ? "bg-[#00b954] text-[#002109] border-[#005321]"
+                      : athlete?.injuryStatus?.hasInjury
+                        ? "bg-destructive/20 text-destructive border-destructive/50"
+                        : "bg-secondary text-foreground border-border hover:bg-secondary/80"
+                  }`}
+                >
+                  <HeartPulse className="w-7 h-7" aria-hidden="true" />
+                </button>
+                <div className="bg-card border border-border rounded-xl px-3 py-2 shadow-2xs">
+                  <p
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
+                      node.completed ? "text-emerald-500 dark:text-[#4ae176]" : "text-muted-foreground"
+                    }`}
+                  >
+                    {node.eyebrow}
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
+                  <p className="text-[11px] text-muted-foreground">{node.subtitle}</p>
+                </div>
+              </div>
+            );
+          }
+
+          // Benchmark Trophy Node
+          return (
+            <div key={node.id} className="relative z-10 flex flex-col items-center">
+              <button
+                type="button"
+                onClick={() =>
+                  flashBanner(
+                    tx(
+                      `${node.title} scheduled for ${node.eyebrow}. Complete today's node first!`,
+                      `${node.title} programado para ${node.eyebrow}.`
+                    )
+                  )
+                }
+                aria-label={node.title}
+                className="w-[66px] h-[66px] rounded-full bg-secondary text-muted-foreground border border-border border-b-4 border-b-background active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer"
+              >
+                <Trophy className="w-7 h-7 text-warning/80" aria-hidden="true" />
+              </button>
+              <div className="mt-2 text-center bg-card border border-border rounded-xl px-3.5 py-1.5 shadow-2xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {node.eyebrow}
+                </p>
+                <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Today's Session Launch Card (Stitch Exact Structure + Full RepDB Details) */}
+      <section
+        ref={sessionCardRef}
+        className="bg-card border border-border rounded-2xl p-4 space-y-4 shadow-xs"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-warning">
+              {tx("TODAY'S SESSION", "SESIÓN DE HOY")}
+            </span>
+            <h2 className="text-base sm:text-lg font-extrabold text-foreground mt-0.5 leading-snug">
+              {session.dayName || tx("Lower Body Strength: Squat Focus", "Fuerza Tren Inferior")}
+            </h2>
+          </div>
+          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary border border-border shrink-0">
+            <Clock className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
+            <span className="text-xs font-mono text-foreground tabular-nums">~{estMinutes}m</span>
+          </div>
+        </div>
+
+        {/* Reward Strip */}
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-secondary/50 border border-border">
+          <div className="flex items-center gap-1.5">
+            <Zap className="w-4 h-4 text-warning fill-warning" aria-hidden="true" />
+            <span className="text-xs font-bold text-foreground tabular-nums">
+              +50 XP • +2 {tx("Bananas", "Plátanos")} 🍌
+            </span>
+          </div>
+          <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
+            {completedSets}/{plannedSets} {tx("sets", "series")}
+          </span>
+        </div>
+
+        {/* Prescribed Exercises Preview (Tap any exercise for 2-pose RepDB form guide!) */}
+        <div className="divide-y divide-border bg-secondary/30 rounded-xl border border-border overflow-hidden">
+          {prescriptions.map((rx, idx) => {
+            const doneCount = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+            const rxDone = doneCount >= rx.sets;
+            return (
+              <button
+                key={rx.id}
+                type="button"
+                onClick={() => setDetailExercise({ id: rx.exerciseId, name: rx.exerciseName })}
+                className="w-full px-3 py-2.5 flex items-center justify-between gap-2 min-h-[48px] text-left hover:bg-secondary/60 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {rxDone ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#00b954] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span className="text-xs font-mono text-muted-foreground w-4 text-center shrink-0">
+                      {idx + 1}.
+                    </span>
+                  )}
+                  <span className={`text-xs sm:text-sm font-medium truncate ${rxDone ? "text-emerald-400" : "text-foreground"}`}>
+                    {rx.exerciseName}
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
+                  {rx.sets} × {rx.repTarget}
+                  {rx.targetLoadKg ? ` · ${rx.targetLoadKg}kg` : ""}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Action CTAs */}
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setLessonVictoryMode(isCompleted);
+              setLessonOpen(true);
+            }}
+            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-primary text-primary-foreground font-extrabold text-sm border-b-4 border-neutral-400 dark:border-neutral-300 active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+            <span>
+              {isCompleted
+                ? tx("Review Completed Workout", "Ver Entreno Completado")
+                : completedSets > 0
+                  ? tx("Continue Guided Workout", "Seguir Entreno Guiado")
+                  : tx("Start Guided Workout", "Empezar Entreno Guiado")}
+            </span>
+          </button>
+
+          {!isCompleted && (
+            <button
+              type="button"
+              onClick={handleDoneAsPlanned}
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+              <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setLoggerExerciseId(undefined);
+              setLoggerOpen(true);
+            }}
+            className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-secondary border border-border text-foreground font-semibold text-xs hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer"
+          >
+            {tx("Quick Log Single Set (708 Exercises)", "Registro Rápido Individual (708 Ejercicios)")}
+          </button>
+        </div>
+      </section>
+
+      {/* Compact Daily Micro-Wins Strip */}
+      <section className="space-y-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground px-1">
+          {tx("Daily Micro-Wins", "Micro-Logros Diarios")}
+        </h3>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={handleHydrate}
+            disabled={companion.hasHydratedToday}
+            className={`min-h-[68px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center text-center gap-1 ${
+              companion.hasHydratedToday
+                ? "bg-[#00b954]/15 border-[#00b954]/40 cursor-default"
+                : "bg-card border-border hover:bg-secondary cursor-pointer active:translate-y-0.5"
+            }`}
+          >
+            <Droplets className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+            <span className="text-[11px] font-semibold text-foreground">{tx("Hydrate", "Hidratar")}</span>
+            <span className="text-[10px] font-mono text-emerald-400 tabular-nums">
+              {companion.hasHydratedToday ? tx("Claimed", "Listo ✓") : "+15 XP"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRestDay}
+            disabled={restDayConfirmed}
+            className={`min-h-[68px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center text-center gap-1 ${
+              restDayConfirmed
+                ? "bg-warning/15 border-warning/40 cursor-default"
+                : "bg-card border-border hover:bg-secondary cursor-pointer active:translate-y-0.5"
+            }`}
+          >
+            <Footprints className="w-4 h-4 text-warning" aria-hidden="true" />
+            <span className="text-[11px] font-semibold text-foreground">{tx("Active Rest", "Descanso")}</span>
+            <span className="text-[10px] font-mono text-warning tabular-nums">
+              {restDayConfirmed ? tx("Protected ✓", "Protegido ✓") : "+25 XP"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTempWeight(athlete?.weightKg || 83.5);
+              setTempHeight(athlete?.heightCm || 178);
+              setMeasureOpen(true);
+            }}
+            className="min-h-[68px] p-2.5 rounded-xl bg-card border border-border hover:bg-secondary active:translate-y-0.5 transition-all flex flex-col items-center justify-center text-center gap-1 cursor-pointer"
+          >
+            <Scale className="w-4 h-4 text-foreground" aria-hidden="true" />
+            <span className="text-[11px] font-semibold text-foreground">{tx("Body Weight", "Peso")}</span>
+            <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
+              {athlete?.weightKg || 83.5} kg
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Modals & Lesson Player */}
+      <WorkoutLessonRunner
+        open={lessonOpen}
+        onOpenChange={setLessonOpen}
+        startInVictory={lessonVictoryMode}
+        onOpenFullLogger={(exId) => {
+          setLoggerExerciseId(exId);
+          setLoggerOpen(true);
+        }}
+      />
+
+      <WorkoutLoggerModal
+        open={loggerOpen}
+        onOpenChange={setLoggerOpen}
+        initialExerciseId={loggerExerciseId}
+        initialMode={loggerExerciseId ? "quick_set" : "batch"}
+      />
+
+      <ExerciseDetailModal
+        exerciseId={detailExercise?.id || null}
+        exerciseName={detailExercise?.name}
+        open={Boolean(detailExercise)}
+        onOpenChange={(open) => !open && setDetailExercise(null)}
+        onLogExercise={(id) => {
+          setDetailExercise(null);
+          setLoggerExerciseId(id);
+          setLoggerOpen(true);
+        }}
+      />
+
+      {/* Block Guidebook Dialog */}
+      <Dialog open={guidebookOpen} onOpenChange={setGuidebookOpen}>
+        <DialogContent className="sm:max-w-md max-h-[85dvh] overflow-y-auto bg-card border-border rounded-2xl p-5 space-y-3">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-extrabold">
+              <BookOpen className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <span>{tx("Block Guidebook", "Guía del Bloque")}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {program?.description ||
+                tx(
+                  "Follow your coach's prescribed sets and RPE. Too tired after training? Tap Done as Planned to keep your streak alive.",
+                  "Sigue las series y RPE del coach. Si terminas cansado, usa Hecho Según Plan para cuidar tu racha."
+                )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {(program?.days || []).map((day) => (
+              <div key={day.id} className="rounded-xl border border-border bg-secondary/40 p-3 space-y-1">
+                <p className="text-xs font-bold text-foreground">{day.name}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {day.prescriptions.map((p) => `${p.exerciseName} (${p.sets}×${p.repTarget})`).join(" • ")}
+                </p>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button type="button" onClick={() => setGuidebookOpen(false)} className="w-full sm:w-auto">
+              {tx("Got It", "Entendido")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Recovery & Injury Check-In Dialog */}
+      <Dialog open={recoveryOpen} onOpenChange={setRecoveryOpen}>
+        <DialogContent className="sm:max-w-lg max-h-[88dvh] overflow-y-auto bg-card border-border rounded-2xl p-4 sm:p-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-extrabold flex items-center gap-2">
+              <HeartPulse className="w-4 h-4 text-warning" aria-hidden="true" />
+              <span>{tx("Recovery Checkpoint", "Chequeo de Recuperación")}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {tx(
+                "Reporting pain or soreness automatically protects your streak and alerts Coach Sarah.",
+                "Reportar dolor protege tu racha y avisa a Coach Sarah al instante."
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <RecoveryInjuryCard />
+        </DialogContent>
+      </Dialog>
+
+      {/* Body Measurements Dialog */}
+      <Dialog open={measureOpen} onOpenChange={setMeasureOpen}>
+        <DialogContent className="sm:max-w-md rounded-2xl p-5 bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">
+              {tx("Update Body Measurements", "Actualizar Medidas")}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {tx("Keep your current weight and height synced with your coach.", "Mantén tu peso y altura al día con tu entrenador.")}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveMeasurements} className="space-y-4">
+            <div className="space-y-2">
+              <label htmlFor="path-weight-input" className="text-xs font-bold uppercase text-muted-foreground flex justify-between">
+                <span>{tx("Body Weight (kg)", "Peso Corporal (kg)")}</span>
+                <span className="font-mono text-foreground tabular-nums">
+                  ~{Math.round(tempWeight * 2.20462)} lbs
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setTempWeight((w) => Math.max(30, Math.round((w - 0.5) * 10) / 10))}
+                  className="h-11 px-3 font-bold"
+                >
+                  -0.5
+                </Button>
+                <Input
+                  id="path-weight-input"
+                  type="number"
+                  step="0.1"
+                  inputMode="decimal"
+                  value={tempWeight}
+                  onChange={(e) => setTempWeight(parseFloat(e.target.value) || 0)}
+                  className="text-center font-bold text-lg h-11 tabular-nums"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setTempWeight((w) => Math.round((w + 0.5) * 10) / 10)}
+                  className="h-11 px-3 font-bold"
+                >
+                  +0.5
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="path-height-input" className="text-xs font-bold uppercase text-muted-foreground block">
+                {tx("Height (cm)", "Altura (cm)")}
+              </label>
+              <Input
+                id="path-height-input"
+                type="number"
+                inputMode="numeric"
+                value={tempHeight}
+                onChange={(e) => setTempHeight(parseInt(e.target.value, 10) || 0)}
+                className="text-center font-bold text-lg h-11 tabular-nums"
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="ghost" onClick={() => setMeasureOpen(false)}>
+                {tx("Cancel", "Cancelar")}
+              </Button>
+              <Button type="submit">
+                {measureSaved ? tx("Saved!", "¡Guardado!") : tx("Save Measurements", "Guardar")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

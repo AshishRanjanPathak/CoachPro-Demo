@@ -34,10 +34,18 @@ import {
   loadCompanionState,
   awardEarnedBananas,
   feedBananaToCompanion,
+  buyStreakFreezeWithBananas,
+  claimBonusPathChest,
+  recordProtectedRecoveryDate,
   getEvolutionStage,
   getNextEvolutionStage,
   resolveDisplayStage,
 } from "../lib/companion";
+import {
+  buildAthleteDailyQuests,
+  buildTrainingPathNodes,
+  buildStreakCalendarWeek,
+} from "../lib/athleteQuests";
 import { getAthleteReminders } from "../lib/athleteReminders";
 import {
   getWeeklyScheduleCounts,
@@ -919,6 +927,60 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       hipThrustHits.some((e) => e.name.toLowerCase().includes("hip thrust")) &&
       muscleTokenHits[0]?.id === "ex-2",
     "Merged exercise catalog searches full 708 RepDB library without duplicates and prioritizes trained lifts"
+  );
+
+  // Test Q: Duolingo Training Path, Daily Quests, Streak Calendar & Freeze Shop
+  const preFreezeState = { ...loadCompanionState(), mode: "gamified" as const, bananaInventory: 4, streakFreezeCount: 1, claimedBonusChestWeek: undefined };
+  saveCompanionState(preFreezeState);
+  const freezeRes = buyStreakFreezeWithBananas(3);
+  const failFreezeRes = buyStreakFreezeWithBananas(3);
+  const firstChest = claimBonusPathChest("2026-11-30", 25, 2);
+  const repeatChest = claimBonusPathChest("2026-11-30", 25, 2);
+  recordProtectedRecoveryDate("2026-12-01");
+  const latestComp = loadCompanionState();
+
+  const questsList = buildAthleteDailyQuests({
+    completedSets: 4,
+    plannedSets: 8,
+    sessionStatus: "in_progress",
+    hasCheckedInToday: true,
+    hasHydratedToday: false,
+    locale: "en",
+  });
+  const pathNodesDec1 = buildTrainingPathNodes({
+    athlete: INITIAL_ATHLETES[0],
+    program: INITIAL_PROGRAMS[0],
+    session: INITIAL_WORKOUT_SESSION,
+    plannedSets: 8,
+    hasCheckedInToday: true,
+    companion: latestComp,
+    weekDates: weekDatesDec1,
+    todayWeekday: "tue",
+    locale: "en",
+  });
+  const streakCalendar = buildStreakCalendarWeek({
+    athlete: INITIAL_ATHLETES[0],
+    companion: latestComp,
+    weekDates: weekDatesDec1,
+    todayWeekday: "tue",
+    todayWorkoutDone: false,
+    hasCheckedInToday: true,
+    locale: "en",
+  });
+
+  assert(
+    freezeRes.success &&
+      !failFreezeRes.success &&
+      freezeRes.state.streakFreezeCount === 2 &&
+      firstChest.claimed &&
+      !repeatChest.claimed &&
+      questsList.length === 3 &&
+      questsList[0].completed &&
+      !questsList[1].completed &&
+      pathNodesDec1.length === 5 &&
+      pathNodesDec1.some((n) => n.kind === "active" && n.eyebrow.includes("DEC 1")) &&
+      streakCalendar.some((d) => d.weekday === "tue" && d.status === "protected"),
+    "Duolingo path nodes, daily quests, weekly bonus chest, streak freezes, and protected recovery streak work accurately"
   );
 
   return { passed, failed, results };
