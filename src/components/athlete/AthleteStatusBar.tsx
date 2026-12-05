@@ -89,31 +89,43 @@ export function AthleteStatusBar({
         </span>
       </button>
 
-      {/* (d) Daily XP Progress + Path / Pro View Toggle */}
+      {/* (d) Daily XP Donut Ring + Path / Pro View Toggle */}
       <button
         type="button"
         onClick={onToggleViewMode}
-        className="shrink-0 ml-auto flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[36px]"
+        className="shrink-0 ml-auto flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[38px]"
         title={
           isProView
             ? tx("Switch to Duolingo Training Path view", "Cambiar a Ruta de Entreno")
             : tx("Switch to compact Pro View", "Cambiar a Vista Pro")
         }
       >
-        <span
-          className="text-[10px] font-mono font-semibold text-muted-foreground tabular-nums hidden min-[390px]:inline"
-        >
-          {dailyXp}/{dailyGoal} XP
-        </span>
-        <span
-          className="w-3.5 h-3.5 rounded-full border-2 border-emerald-500 flex items-center justify-center shrink-0"
-          aria-hidden="true"
-        >
-          <span
-            className="w-1.5 h-1.5 rounded-full bg-emerald-400"
-            style={{ opacity: xpPct >= 100 ? 1 : 0.7 }}
-          />
-        </span>
+        <div className="relative w-7 h-7 flex items-center justify-center shrink-0" aria-hidden="true">
+          <svg className="w-7 h-7 -rotate-90" viewBox="0 0 36 36">
+            <circle
+              className="stroke-border"
+              cx="18"
+              cy="18"
+              fill="none"
+              r="14"
+              strokeWidth="4"
+            />
+            <circle
+              className="stroke-[#4ae176] transition-all duration-300"
+              cx="18"
+              cy="18"
+              fill="none"
+              r="14"
+              strokeDasharray="87.96"
+              strokeDashoffset={Math.max(0, 87.96 - (87.96 * xpPct) / 100)}
+              strokeLinecap="round"
+              strokeWidth="4"
+            />
+          </svg>
+          <span className="absolute text-[9px] font-bold font-mono text-foreground tabular-nums">
+            {dailyXp}
+          </span>
+        </div>
         <span className="text-[11px] font-bold text-emerald-500 dark:text-[#4ae176] whitespace-nowrap flex items-center gap-1">
           {!isProView && <Sparkles className="w-3 h-3" aria-hidden="true" />}
           {isProView ? tx("Pro View", "Vista Pro") : tx("Path View", "Vista Ruta")}

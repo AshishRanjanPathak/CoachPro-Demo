@@ -486,9 +486,25 @@ button, a, input, select, textarea {
   animation: float-callout 2.2s ease-in-out infinite;
 }
 
+@keyframes pulse-ring {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-halo,
   .animate-callout,
+  .animate-pulse-ring,
   .bonobo-breathe,
   .bonobo-aura-pulse,
   .bonobo-halo-spin {

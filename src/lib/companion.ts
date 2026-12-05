@@ -102,6 +102,7 @@ export interface CompanionState {
   equippedProp: CompanionProp;
   unlockedHeadwear: CompanionHeadwear[];
   unlockedProps: CompanionProp[];
+  unlockedThemes?: CompanionTheme[];
   selectedForm?: EvolutionStageNumber | "auto";
   bananaInventory: number;
   totalBananasEarned: number;
@@ -136,6 +137,7 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
   equippedProp: "tiny_dumbbell",
   unlockedHeadwear: ["none", "red_headband"],
   unlockedProps: ["none", "banana", "tiny_dumbbell"],
+  unlockedThemes: ["obsidian", "jungle"],
   selectedForm: "auto",
   bananaInventory: 2,
   totalBananasEarned: 2,
@@ -421,4 +423,57 @@ export function claimBonusPathChest(
   };
   saveCompanionState(updated);
   return { claimed: true, state: updated };
+}
+
+export function unlockCosmeticWithBananas(
+  kind: "headwear" | "prop" | "theme",
+  itemId: string,
+  cost: number
+): { success: boolean; error?: string; state: CompanionState } {
+  const current = loadCompanionState();
+  const safeThemes = current.unlockedThemes || ["obsidian", "jungle"];
+
+  const alreadyUnlocked =
+    kind === "headwear"
+      ? current.unlockedHeadwear.includes(itemId as CompanionHeadwear)
+      : kind === "prop"
+        ? current.unlockedProps.includes(itemId as CompanionProp)
+        : safeThemes.includes(itemId as CompanionTheme);
+
+  if (!alreadyUnlocked && (current.bananaInventory || 0) < cost) {
+    return {
+      success: false,
+      error: `Need ${cost} bananas to unlock! Complete workouts or daily check-ins to earn more.`,
+      state: current,
+    };
+  }
+
+  const nextBananas = alreadyUnlocked
+    ? current.bananaInventory || 0
+    : (current.bananaInventory || 0) - cost;
+
+  const updated: CompanionState = {
+    ...current,
+    bananaInventory: nextBananas,
+    equippedHeadwear:
+      kind === "headwear" ? (itemId as CompanionHeadwear) : current.equippedHeadwear,
+    equippedProp: kind === "prop" ? (itemId as CompanionProp) : current.equippedProp,
+    theme: kind === "theme" ? (itemId as CompanionTheme) : current.theme,
+    unlockedHeadwear:
+      kind === "headwear" && !alreadyUnlocked
+        ? [...current.unlockedHeadwear, itemId as CompanionHeadwear]
+        : current.unlockedHeadwear,
+    unlockedProps:
+      kind === "prop" && !alreadyUnlocked
+        ? [...current.unlockedProps, itemId as CompanionProp]
+        : current.unlockedProps,
+    unlockedThemes:
+      kind === "theme" && !alreadyUnlocked
+        ? [...safeThemes, itemId as CompanionTheme]
+        : safeThemes,
+    mood: "happy",
+  };
+
+  saveCompanionState(updated);
+  return { success: true, state: updated };
 }

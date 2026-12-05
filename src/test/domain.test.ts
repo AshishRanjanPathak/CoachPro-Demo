@@ -37,6 +37,7 @@ import {
   buyStreakFreezeWithBananas,
   claimBonusPathChest,
   recordProtectedRecoveryDate,
+  unlockCosmeticWithBananas,
   getEvolutionStage,
   getNextEvolutionStage,
   resolveDisplayStage,
@@ -981,6 +982,25 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       pathNodesDec1.some((n) => n.kind === "active" && n.eyebrow.includes("DEC 1")) &&
       streakCalendar.some((d) => d.weekday === "tue" && d.status === "protected"),
     "Duolingo path nodes, daily quests, weekly bonus chest, streak freezes, and protected recovery streak work accurately"
+  );
+
+  saveCompanionState({
+    ...loadCompanionState(),
+    bananaInventory: 5,
+    unlockedHeadwear: ["none", "red_headband"],
+    unlockedThemes: ["obsidian", "jungle"],
+  });
+  const lockedFail = unlockCosmeticWithBananas("headwear", "gold_crown", 8);
+  const unlockBeanie = unlockCosmeticWithBananas("headwear", "beanie", 2);
+  const freeReequip = unlockCosmeticWithBananas("headwear", "beanie", 2);
+  assert(
+    !lockedFail.success &&
+      unlockBeanie.success &&
+      unlockBeanie.state.bananaInventory === 3 &&
+      unlockBeanie.state.equippedHeadwear === "beanie" &&
+      freeReequip.success &&
+      freeReequip.state.bananaInventory === 3,
+    "Banana closet enforces finite bananas to unlock headwear and re-equips unlocked items at zero cost"
   );
 
   return { passed, failed, results };
