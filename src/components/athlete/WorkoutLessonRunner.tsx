@@ -18,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
+  ArrowRight,
+  Award,
   Check,
   CheckCircle2,
   Clock,
@@ -28,8 +30,8 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
-  Trophy,
   X,
+  Zap,
 } from "lucide-react";
 
 interface WorkoutLessonRunnerProps {
@@ -320,9 +322,18 @@ export function WorkoutLessonRunner({
         className="w-full max-w-lg max-h-[94dvh] overflow-y-auto bg-background border-border p-0 rounded-2xl shadow-2xl gap-0"
       >
         {showVictory ? (
-          /* SCREEN C: DUOLINGO WORKOUT VICTORY CELEBRATION SCREEN */
-          <div className="p-5 sm:p-6 flex flex-col items-center text-center space-y-5">
-            <div className="w-full flex items-center justify-end">
+          /* SCREEN C: STITCH DUOLINGO WORKOUT VICTORY CELEBRATION SCREEN */
+          <div className="p-5 sm:p-6 flex flex-col items-center text-center relative overflow-hidden">
+            {/* Subtle Confetti Spark Accents */}
+            <div aria-hidden="true" className="absolute inset-x-0 top-0 h-56 pointer-events-none overflow-hidden">
+              <span className="absolute top-6 left-10 w-2 h-2 rounded-full bg-[#4ae176] opacity-80" />
+              <span className="absolute top-12 right-12 w-2.5 h-2.5 rounded-sm bg-warning rotate-45 opacity-85" />
+              <span className="absolute top-24 left-6 w-1.5 h-3 rounded-full bg-warning -rotate-12 opacity-75" />
+              <span className="absolute top-8 right-24 w-2 h-2 rounded-full bg-primary opacity-60" />
+              <span className="absolute top-32 right-8 w-2 h-2 rounded-sm bg-[#4ae176] rotate-12 opacity-80" />
+            </div>
+
+            <div className="w-full flex items-center justify-end relative z-10">
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
@@ -333,74 +344,104 @@ export function WorkoutLessonRunner({
               </button>
             </div>
 
-            <div className="relative">
-              <BonoboAvatar
-                size={128}
-                stage={displayedStage}
-                level={companion.level}
-                mood="celebrating"
-                headwear={companion.equippedHeadwear}
-                prop={companion.equippedProp}
-                evolveBurst
-              />
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#00b954] text-[#002109] font-extrabold text-[11px] uppercase tracking-wider shadow-sm whitespace-nowrap">
-                {tx("Level", "Nivel")} {companion.level}
-              </span>
+            {/* Celebratory Floating Barnaby + Golden Energy Aura */}
+            <div className="relative w-44 h-44 flex items-center justify-center mb-3 z-10">
+              <div className="absolute inset-2 rounded-full bg-warning/25 blur-2xl animate-aura pointer-events-none" />
+              <div className="relative w-38 h-38 rounded-full border border-warning/40 bg-card/80 p-1.5 overflow-hidden animate-float flex items-center justify-center">
+                <BonoboAvatar
+                  size={134}
+                  stage={displayedStage}
+                  level={companion.level}
+                  mood="celebrating"
+                  headwear={companion.equippedHeadwear}
+                  prop={companion.equippedProp}
+                  evolveBurst
+                />
+              </div>
+              <div className="absolute -bottom-1 px-3 py-1 rounded-full bg-secondary border border-border flex items-center gap-1.5 shadow-sm">
+                <Award className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
+                <span className="text-[10px] font-extrabold text-foreground tracking-wide uppercase whitespace-nowrap">
+                  {tx(`${companion.name} BOOSTED`, `${companion.name} POTENCIADO`)}
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-1">
-              <h2 className="text-2xl font-extrabold text-foreground tracking-tight flex items-center justify-center gap-2">
-                <Trophy className="w-6 h-6 text-warning" aria-hidden="true" />
-                <span>{tx("Workout Complete!", "¡Entreno Completado!")}</span>
+            {/* Headline & Subtitle */}
+            <div className="space-y-1 relative z-10 mt-1">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
+                {tx("Workout Complete!", "¡Entreno Completado!")}
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground">
-                {session.dayName || tx("Today's Strength Session", "Sesión de Hoy")}
+                {session.dayName || tx("Lower Body Strength: Squat Focus", "Sesión de Hoy")}
               </p>
             </div>
 
-            {/* 3 Duolingo Summary Stat Cards */}
-            <div className="grid grid-cols-3 gap-2.5 w-full">
-              <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase text-warning">
-                  {tx("Total XP", "XP Ganado")}
-                </p>
-                <p className="text-lg sm:text-xl font-extrabold font-mono text-foreground tabular-nums">
+            {/* 3 Bold Duolingo Summary Stat Pills */}
+            <div
+              aria-label={tx("Workout Summary Stats", "Resumen del entreno")}
+              className="grid grid-cols-3 gap-2.5 w-full my-5 relative z-10"
+            >
+              <div className="bg-card/80 border border-[#4ae176]/40 rounded-xl p-3 flex flex-col items-center justify-center text-center">
+                <div className="w-8 h-8 rounded-full bg-[#4ae176]/15 flex items-center justify-center mb-1.5">
+                  <Zap className="w-4 h-4 text-[#4ae176] fill-[#4ae176]" aria-hidden="true" />
+                </div>
+                <span className="text-lg font-extrabold text-[#4ae176] tabular-nums leading-tight">
                   +{displayedVictoryXp}
-                </p>
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
+                  {tx("XP Earned", "XP Ganado")}
+                </span>
               </div>
-              <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase text-warning">
+
+              <div className="bg-card/80 border border-warning/40 rounded-xl p-3 flex flex-col items-center justify-center text-center">
+                <div className="w-8 h-8 rounded-full bg-warning/15 flex items-center justify-center mb-1.5 text-sm">
+                  🍌
+                </div>
+                <span className="text-lg font-extrabold text-warning tabular-nums leading-tight">
+                  +{displayedVictoryBananas}
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
                   {tx("Bananas", "Plátanos")}
-                </p>
-                <p className="text-lg sm:text-xl font-extrabold font-mono text-foreground tabular-nums">
-                  +{displayedVictoryBananas} 🍌
-                </p>
+                </span>
               </div>
-              <div className="rounded-xl border border-[#00b954]/40 bg-[#00b954]/10 p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase text-emerald-400">
-                  {tx("Streak", "Racha")}
-                </p>
-                <p className="text-lg sm:text-xl font-extrabold font-mono text-foreground tabular-nums flex items-center justify-center gap-1">
-                  <span>{athlete?.currentStreakDays || 1}d</span>
+
+              <div className="bg-card/80 border border-warning/40 rounded-xl p-3 flex flex-col items-center justify-center text-center">
+                <div className="w-8 h-8 rounded-full bg-warning/15 flex items-center justify-center mb-1.5">
                   <Flame className="w-4 h-4 text-warning fill-warning" aria-hidden="true" />
-                </p>
+                </div>
+                <span className="text-lg font-extrabold text-warning tabular-nums leading-tight">
+                  {athlete?.currentStreakDays || 1}{tx("-Day", "d")}
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
+                  {tx("Streak 🔥", "Racha 🔥")}
+                </span>
               </div>
             </div>
 
-            {/* 1-Tap Coach Effort Rating */}
-            <div className="w-full rounded-xl border border-border bg-card p-3.5 space-y-2.5 text-left">
+            {/* Quick 1-Tap Session Effort Feedback Card for Coach Sarah */}
+            <div className="w-full rounded-xl border border-border bg-card/80 p-4 mb-5 text-left space-y-3 relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-foreground">
-                  {tx("How tough was today's session?", "¿Qué tan duro fue hoy?")}
-                </span>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
+                    {tx("COACH SARAH", "ENTRENADORA SARAH")}
+                  </p>
+                  <h3 className="text-sm font-bold text-foreground mt-0.5">
+                    {tx("How tough was today?", "¿Qué tan duro fue hoy?")}
+                  </h3>
+                </div>
                 <span className="text-[10px] font-mono text-muted-foreground">
-                  {tx("Sent to Coach Sarah", "Para Sarah")}
+                  {effortSent ? tx("Sent ✓", "Enviado ✓") : tx("1-tap note", "1 toque")}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+
+              <div
+                role="radiogroup"
+                aria-label={tx("Session Effort Feedback", "Valoración de esfuerzo")}
+                className="grid grid-cols-3 gap-2"
+              >
                 {(
                   [
-                    { id: "easy", emoji: "😌", en: "Easy", es: "Fácil" },
+                    { id: "easy", emoji: "😊", en: "Easy", es: "Fácil" },
                     { id: "solid", emoji: "💪", en: "Solid", es: "Sólido" },
                     { id: "brutal", emoji: "🔥", en: "Brutal", es: "Duro" },
                   ] as const
@@ -410,42 +451,54 @@ export function WorkoutLessonRunner({
                     <button
                       key={item.id}
                       type="button"
+                      role="radio"
+                      aria-checked={selected}
                       onClick={() => handleSendEffortFeedback(item.id)}
-                      className={`min-h-[48px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`min-h-[48px] px-2 py-2 rounded-xl border border-b-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer ${
                         selected
-                          ? "bg-[#00b954] text-[#002109] border-[#005321]"
-                          : "bg-secondary/70 border-border text-foreground hover:bg-secondary"
+                          ? "bg-[#00b954] border-[#4ae176] border-b-[#005321] text-[#002109]"
+                          : "bg-secondary border-border border-b-background text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      <span>{item.emoji}</span>
                       <span>{tx(item.en, item.es)}</span>
+                      <span>{item.emoji}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="w-full flex flex-col sm:flex-row gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  resetWorkoutSession();
-                  setShowVictory(false);
-                }}
-                className="min-h-[48px] sm:w-auto px-4 rounded-xl text-xs font-semibold gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{tx("Reset Session", "Reiniciar")}</span>
-              </Button>
+            {/* Bottom Action Cluster */}
+            <div className="w-full flex flex-col items-center gap-2.5 relative z-10">
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="flex-1 min-h-[48px] px-5 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="w-full min-h-[48px] py-3.5 px-6 rounded-xl bg-primary text-primary-foreground font-extrabold text-sm tracking-wide border-b-4 border-neutral-400 active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                <span>{tx("Finish & Collect Rewards", "Terminar y Cobrar")}</span>
+                <span>{tx("FINISH & COLLECT BANANAS", "TERMINAR Y COBRAR PLÁTANOS")}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
+
+              <div className="flex items-center justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowVictory(false)}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                >
+                  {tx("Review Sets", "Revisar Series")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetWorkoutSession();
+                    setShowVictory(false);
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>{tx("Reset Session", "Reiniciar Sesión")}</span>
+                </button>
+              </div>
             </div>
           </div>
         ) : (
