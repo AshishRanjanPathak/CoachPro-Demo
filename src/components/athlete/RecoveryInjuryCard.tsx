@@ -1,247 +1,420 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveAthlete } from "@/lib/store";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import { HeartPulse, AlertTriangle, Moon, CheckCircle2, ShieldAlert } from "lucide-react";
+import {
+  AnatomyHotspot,
+  findAnatomyHotspot,
+} from "@/lib/anatomyHotspots";
+import { getTodayIsoDate } from "@/lib/coachSchedule";
 import { useLanguage } from "@/lib/i18n";
+import { soundController } from "@/lib/audio";
+import { AnatomyPainSelector } from "@/components/athlete/AnatomyPainSelector";
+import { Switch } from "@/components/ui/switch";
+import {
+  AlertTriangle,
+  CheckCheck,
+  CheckCircle2,
+  HeartPulse,
+  Shield,
+} from "lucide-react";
 
-export function RecoveryInjuryCard() {
+interface RecoveryInjuryCardProps {
+  onSubmitted?: () => void;
+}
+
+export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}) {
   const { state, addCheckIn, currentUser } = useAuth();
-  const { tx } = useLanguage();
+  const { isEs, tx } = useLanguage();
   const currentAthlete = resolveActiveAthlete(state, currentUser?.id);
 
-  const [soreness, setSoreness] = useState(2);
-  const [fatigue, setFatigue] = useState<"low" | "moderate" | "high" | "severe">(currentAthlete?.fatigueLevel || "low");
-  const [sleep, setSleep] = useState(8);
-  const [hasInjury, setHasInjury] = useState(currentAthlete?.injuryStatus?.hasInjury || false);
-  const [injuryLocation, setInjuryLocation] = useState(currentAthlete?.injuryStatus?.injuryLocation || "Right Knee / Patellar");
-  const [injurySeverity, setInjurySeverity] = useState<"mild" | "moderate" | "severe">("moderate");
-  const [injuryNotes, setInjuryNotes] = useState(currentAthlete?.injuryStatus?.details || "");
-  const [notes, setNotes] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const initialHotspot = useMemo(
+    () => findAnatomyHotspot(currentAthlete?.injuryStatus?.injuryLocation),
+    [currentAthlete?.injuryStatus?.injuryLocation]
+  );
+
+  const [soreness, setSoreness] = useState<number>(3);
+  const [fatigue, setFatigue] = useState<"low" | "moderate" | "high" | "severe">(
+    currentAthlete?.fatigueLevel || "moderate"
+  );
+  const [sleep, setSleep] = useState<number>(7.5);
+  const [hasInjury, setHasInjury] = useState<boolean>(
+    currentAthlete?.injuryStatus?.hasInjury || false
+  );
+  const [selectedHotspot, setSelectedHotspot] = useState<AnatomyHotspot>(initialHotspot);
+  const [injurySeverity, setInjurySeverity] = useState<"mild" | "moderate" | "severe">(
+    currentAthlete?.injuryStatus?.severity || "mild"
+  );
+  const [notes, setNotes] = useState<string>(
+    currentAthlete?.injuryStatus?.details || ""
+  );
+  const [submitted, setSubmitted] = useState<boolean>(false);
+
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const hasCheckedInToday = (state.checkIns || []).some(
+    (c) =>
+      (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") &&
+      c.date?.slice(0, 10) === todayIso
+  );
+
+  const handleSelectHotspot = (spot: AnatomyHotspot) => {
+    setSelectedHotspot(spot);
+    soundController.playPop();
+  };
+
+  const adjustSleep = (delta: number) => {
+    setSleep((prev) => {
+      const next = Math.round((prev + delta) * 2) / 2;
+      return Math.max(3, Math.min(12, next));
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const fatiguePenalty =
+      fatigue === "severe" ? 3 : fatigue === "high" ? 2 : fatigue === "moderate" ? 1 : 0;
+    const injuryPenalty = hasInjury && injurySeverity === "severe" ? 2 : hasInjury ? 1 : 0;
+    const computedReadiness = Math.max(1, Math.min(10, 10 - soreness - fatiguePenalty - injuryPenalty));
+
+    const cleanNotes = notes.trim();
     addCheckIn({
-      readinessScore: currentAthlete?.readinessScore || 8,
+      readinessScore: computedReadiness,
       sorenessScore: soreness,
       fatigueLevel: fatigue,
       sleepHours: sleep,
       hasInjury,
-      injuryLocation: hasInjury ? injuryLocation : undefined,
+      injuryLocation: hasInjury ? selectedHotspot.label : undefined,
       injurySeverity: hasInjury ? injurySeverity : undefined,
-      injuryNotes: hasInjury ? injuryNotes : undefined,
-      notes
+      injuryNotes: hasInjury
+        ? cleanNotes || `Pain reported at ${selectedHotspot.label}`
+        : undefined,
+      notes: cleanNotes || "Daily readiness check-in completed",
     });
 
+    soundController.playChime();
     setSubmitted(true);
-    setTimeout(() => {
+    onSubmitted?.();
+    window.setTimeout(() => {
       setSubmitted(false);
-    }, 2500);
+    }, 3200);
   };
 
+  const displayPartName = isEs ? selectedHotspot.labelEs : selectedHotspot.label;
+  const surroundingText = (isEs
+    ? selectedHotspot.surroundingEs
+    : selectedHotspot.surrounding
+  ).join(", ");
+
   return (
-    <div className="space-y-6">
-      {/* Current Active Status Alert Banner */}
+    <div className="space-y-4">
+      {/* Existing Coach-Flagged Active Injury Notice */}
       {currentAthlete?.injuryStatus?.hasInjury && (
-        <div className="p-4 rounded-xl border border-warning/40 bg-warning/10 flex items-start gap-3" role="alert">
-          <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-xs">
+        <div
+          className="p-3.5 rounded-xl border border-[#ffb95f]/40 bg-[#ffb95f]/10 flex items-start gap-3"
+          role="alert"
+        >
+          <AlertTriangle className="w-5 h-5 text-[#ffb95f] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-xs min-w-0">
             <span className="font-bold text-foreground block">
-              {tx("Active Injury Flagged with Coach Sarah:", "Molestia Activa Reportada a Coach Sarah:")}
+              {tx(
+                "Active Injury Flagged with Coach Sarah",
+                "Molestia Activa Reportada a Coach Sarah"
+              )}
             </span>
-            <span className="text-muted-foreground mt-0.5 block">
-              {currentAthlete.injuryStatus.injuryLocation} ({currentAthlete.injuryStatus.severity}) — “{currentAthlete.injuryStatus.details}”
+            <span className="text-muted-foreground mt-0.5 block break-words">
+              {currentAthlete.injuryStatus.injuryLocation} ({currentAthlete.injuryStatus.severity})
+              {currentAthlete.injuryStatus.details
+                ? ` — "${currentAthlete.injuryStatus.details}"`
+                : ""}
             </span>
-            <span className="text-warning font-semibold text-[11px] mt-1 block">
-              {tx("Coach has prioritized your profile in the Attention Queue.", "Tu entrenador ha priorizado tu perfil.")}
+            <span className="text-[#ffb95f] font-semibold text-[11px] mt-1 block">
+              {tx(
+                "Coach has prioritized your profile in the Attention Queue.",
+                "Tu entrenadora ha priorizado tu perfil en los avisos."
+              )}
             </span>
           </div>
         </div>
       )}
 
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="heading-tight">{tx("Recovery & Check-In", "Recuperación y Chequeo")}</CardTitle>
-          <CardDescription>
-            {tx("Log fatigue, sleep, soreness, or injury status.", "Registra fatiga, sueño, agujetas o molestias.")}
-          </CardDescription>
-        </CardHeader>
+      {/* Morning Readiness Card (Stitch Screen 5) */}
+      <section
+        aria-labelledby="morning-readiness-heading"
+        className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-md space-y-6"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2
+              id="morning-readiness-heading"
+              className="text-lg font-extrabold tracking-tight text-foreground"
+            >
+              {tx("Morning Readiness", "Chequeo Matutino")}
+            </h2>
+            <p className="text-xs font-medium text-muted-foreground mt-0.5">
+              {tx("Pre-session calibration", "Calibración pre-sesión")}
+            </p>
+          </div>
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 border ${
+              hasCheckedInToday
+                ? "bg-[#4ae176]/15 text-[#4ae176] border-[#4ae176]/30"
+                : "bg-secondary text-muted-foreground border-border"
+            }`}
+          >
+            {hasCheckedInToday ? tx("Logged Today", "Registrado Hoy") : tx("Today", "Hoy")}
+          </span>
+        </div>
 
-        <form onSubmit={handleSubmit}>
-          <CardContent className="space-y-6">
-            <div className="space-y-2" role="group" aria-label={tx("Accumulated fatigue level", "Nivel de fatiga acumulada")}>
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-                {tx("Accumulated Fatigue Level", "Nivel de Fatiga")}
-              </span>
-              <div className="grid grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: "low", en: "Low", es: "Baja" },
-                    { id: "moderate", en: "Moderate", es: "Media" },
-                    { id: "high", en: "High", es: "Alta" },
-                    { id: "severe", en: "Severe", es: "Severa" },
-                  ] as const
-                ).map((lvl) => (
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Fatigue Level 4-Pill Selector */}
+          <div className="space-y-2" role="group" aria-label={tx("Fatigue Level", "Nivel de Fatiga")}>
+            <span className="block text-xs font-semibold text-muted-foreground">
+              {tx("Fatigue Level", "Nivel de Fatiga")}
+            </span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: "low", en: "Low", es: "Baja" },
+                  { id: "moderate", en: "Moderate", es: "Media" },
+                  { id: "high", en: "High", es: "Alta" },
+                  { id: "severe", en: "Severe", es: "Severa" },
+                ] as const
+              ).map((lvl) => {
+                const isSelected = fatigue === lvl.id;
+                return (
                   <button
                     key={lvl.id}
                     type="button"
-                    aria-pressed={fatigue === lvl.id}
+                    aria-pressed={isSelected}
                     onClick={() => setFatigue(lvl.id)}
-                    className={`py-2 px-3 rounded-lg text-xs font-semibold border min-h-[44px] cursor-pointer focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none transition-colors ${
-                      fatigue === lvl.id
-                        ? "border-brand bg-brand/10 text-brand font-bold shadow-xs"
-                        : "border-border bg-card text-muted-foreground hover:bg-secondary"
+                    className={`min-h-[48px] py-2 px-1.5 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-[#4ae176] focus-visible:outline-none ${
+                      isSelected
+                        ? "bg-[#4ae176] text-[#003915] font-bold shadow-sm"
+                        : "bg-secondary text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {tx(lvl.en, lvl.es)}
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label htmlFor="sleep-hours-input" className="text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer">
-                  <Moon className="w-4 h-4 text-brand" aria-hidden="true" /> {tx("Sleep Duration (Hours)", "Horas de Sueño")}
-                </label>
-                <Input
-                  id="sleep-hours-input"
-                  name="sleepHours"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="24"
-                  value={sleep}
-                  onChange={(e) => setSleep(parseFloat(e.target.value) || 0)}
-                  className="tabular-nums font-semibold min-h-[44px]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="soreness-select" className="text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer">
-                  <HeartPulse className="w-4 h-4 text-destructive" aria-hidden="true" /> {tx("Muscle Soreness (1–5)", "Agujetas / Dolor (1–5)")}
-                </label>
-                <select
-                  id="soreness-select"
-                  name="sorenessRating"
-                  value={soreness}
-                  onChange={(e) => setSoreness(parseInt(e.target.value))}
-                  className="w-full text-xs bg-card border border-border rounded-md px-3 py-2.5 text-foreground font-semibold h-11 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+          {/* Sleep Duration Stepper + Muscle Soreness 1-5 Selector */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Sleep Duration Stepper */}
+            <div className="bg-background/60 border border-border rounded-xl p-3 space-y-2">
+              <span className="block text-[11px] font-semibold text-muted-foreground">
+                {tx("Sleep Duration", "Horas de Sueño")}
+              </span>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => adjustSleep(-0.5)}
+                  disabled={sleep <= 3}
+                  aria-label={tx("Decrease sleep duration by 0.5 hours", "Reducir sueño 0.5 horas")}
+                  className="min-h-[48px] w-12 rounded-lg bg-secondary border border-border text-foreground text-xs font-bold flex items-center justify-center active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
                 >
-                  <option value={1}>{tx("1 — Fresh / Zero Soreness", "1 — Fresco / Cero dolor")}</option>
-                  <option value={2}>{tx("2 — Mild Stiffness", "2 — Leve rigidez")}</option>
-                  <option value={3}>{tx("3 — Moderate Soreness", "3 — Dolor moderado")}</option>
-                  <option value={4}>{tx("4 — Heavy Fatigue", "4 — Fatiga alta")}</option>
-                  <option value={5}>{tx("5 — Severely Sore / Impaired", "5 — Muy dolorido")}</option>
-                </select>
+                  -0.5
+                </button>
+                <div className="text-center">
+                  <span className="text-lg font-extrabold text-foreground tabular-nums">
+                    {sleep.toFixed(1)}
+                  </span>
+                  <span className="text-[11px] font-semibold text-muted-foreground ml-1">
+                    {tx("hrs", "h")}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => adjustSleep(0.5)}
+                  disabled={sleep >= 12}
+                  aria-label={tx("Increase sleep duration by 0.5 hours", "Aumentar sueño 0.5 horas")}
+                  className="min-h-[48px] w-12 rounded-lg bg-secondary border border-border text-foreground text-xs font-bold flex items-center justify-center active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+                >
+                  +0.5
+                </button>
               </div>
             </div>
 
-            <div className="p-4 rounded-xl border border-border bg-secondary/40 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="w-5 h-5 text-destructive" aria-hidden="true" />
-                  <div>
-                    <h4 className="text-sm font-bold text-foreground">{tx("Report Injury or Pain Flare-Up", "Reportar Lesión o Molestia")}</h4>
-                    <p className="text-xs text-muted-foreground">{tx("Flags profile for immediate coach intervention", "Avisa a tu entrenador para ajustar el plan")}</p>
-                  </div>
-                </div>
+            {/* Muscle Soreness 1-5 Selector */}
+            <div
+              className="bg-background/60 border border-border rounded-xl p-3 space-y-2"
+              role="group"
+              aria-label={tx("Muscle Soreness 1 to 5", "Agujetas musculares de 1 a 5")}
+            >
+              <span className="block text-[11px] font-semibold text-muted-foreground">
+                {tx("Muscle Soreness", "Agujetas / Dolor Muscular")}
+              </span>
+              <div className="flex items-center justify-between gap-1">
+                {[1, 2, 3, 4, 5].map((num) => {
+                  const isSelected = soreness === num;
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => setSoreness(num)}
+                      className={`flex-1 min-h-[48px] rounded-lg text-xs font-bold tabular-nums transition-all cursor-pointer ${
+                        isSelected
+                          ? "bg-[#4ae176] text-[#003915] shadow-sm"
+                          : "bg-secondary text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {num}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
 
-                <Switch
-                  aria-label={tx("Report injury or pain flare-up", "Reportar lesión o dolor")}
-                  checked={hasInjury}
-                  onCheckedChange={setHasInjury}
-                />
+          {/* Injury / Pain Flare-Up Toggle + 3D Anatomy Body Selector */}
+          <div className="bg-background/60 rounded-xl p-3.5 space-y-3.5 border border-border">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <HeartPulse className="w-5 h-5 text-[#ffb95f] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="block text-sm font-bold text-foreground">
+                    {tx("Injury / Pain Flare-Up", "Lesión o Dolor Muscular")}
+                  </span>
+                  <span className="block text-[11px] font-medium text-muted-foreground">
+                    {tx("Tap where it hurts", "Toca donde te molesta")}
+                  </span>
+                </div>
               </div>
 
-              {hasInjury && (
-                <div className="space-y-3 pt-3 border-t border-border animate-in fade-in duration-200">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label htmlFor="injury-location-select" className="text-xs font-semibold text-muted-foreground">{tx("Pain / Injury Location", "Zona del Dolor")}</label>
-                      <select
-                        id="injury-location-select"
-                        name="injuryLocation"
-                        value={injuryLocation}
-                        onChange={(e) => setInjuryLocation(e.target.value)}
-                        className="w-full text-xs bg-card border border-border rounded-md px-3 py-2 text-foreground font-semibold h-11 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                      >
-                        <option value="Right Knee / Patellar Tendon">{tx("Right Knee / Patellar Tendon", "Rodilla Derecha / Rotuliano")}</option>
-                        <option value="Left Knee / Meniscus">{tx("Left Knee / Meniscus", "Rodilla Izquierda / Menisco")}</option>
-                        <option value="Lower Back / Lumbar Spine">{tx("Lower Back / Lumbar Spine", "Zona Lumbar")}</option>
-                        <option value="Shoulder / Rotator Cuff">{tx("Shoulder / Rotator Cuff", "Hombro / Manguito")}</option>
-                        <option value="Hip Flexor / Adductor">{tx("Hip Flexor / Adductor", "Cadera / Aductor")}</option>
-                        <option value="Hamstring Strain">{tx("Hamstring Strain", "Isquiotibiales")}</option>
-                        <option value="Wrist / Forearm">{tx("Wrist / Forearm", "Muñeca / Antebrazo")}</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="injury-severity-select" className="text-xs font-semibold text-muted-foreground">{tx("Severity Level", "Nivel de Severidad")}</label>
-                      <select
-                        id="injury-severity-select"
-                        name="injurySeverity"
-                        value={injurySeverity}
-                        onChange={(e) => setInjurySeverity(e.target.value as any)}
-                        className="w-full text-xs bg-card border border-border rounded-md px-3 py-2 text-foreground font-semibold h-11 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                      >
-                        <option value="mild">{tx("Mild (Slight ache, movable)", "Leve (Molestia menor)")}</option>
-                        <option value="moderate">{tx("Moderate (Pain under load, modify exercises)", "Moderada (Ajustar cargas)")}</option>
-                        <option value="severe">{tx("Severe (Sharp pain, stop all affected lifts)", "Severa (Parar ejercicio)")}</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label htmlFor="injury-notes-input" className="text-xs font-semibold text-muted-foreground">{tx("Specific Pain Symptoms & Trigger Cues", "Síntomas y Cuándo Duele")}</label>
-                    <Input
-                      id="injury-notes-input"
-                      name="injuryNotes"
-                      type="text"
-                      placeholder={tx("e.g. Sharp pain when hitting bottom of squat at >100kg…", "Ej. Pinchazo abajo en la sentadilla con >100kg…")}
-                      value={injuryNotes}
-                      onChange={(e) => setInjuryNotes(e.target.value)}
-                      className="text-xs min-h-[44px]"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="general-notes-input" className="text-xs font-semibold text-foreground">{tx("General Notes for Coach", "Notas Generales para Coach")}</label>
-              <Input
-                id="general-notes-input"
-                name="generalNotes"
-                type="text"
-                placeholder={tx("Nutrition, travel fatigue, or training feedback…", "Comida, descanso o sensaciones del entreno…")}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="text-xs min-h-[44px]"
+              <Switch
+                aria-label={tx("Toggle injury or pain flare-up map", "Activar mapa de dolor")}
+                checked={hasInjury}
+                onCheckedChange={(checked) => setHasInjury(checked)}
               />
             </div>
-          </CardContent>
 
-          <CardFooter className="bg-card border-t border-border flex justify-end p-4">
-            <Button type="submit" variant="default" disabled={submitted} className="min-h-[44px] gap-2 font-semibold">
-              {submitted ? (
-                <span className="flex items-center gap-1.5" role="status" aria-live="polite">
-                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> {tx("Sent to Coach", "Enviado al Coach")}
-                </span>
-              ) : (
-                tx("Submit Check-In", "Enviar Chequeo")
-              )}
-            </Button>
-          </CardFooter>
+            {hasInjury && (
+              <div className="space-y-3.5 animate-in fade-in duration-200">
+                <AnatomyPainSelector
+                  selectedHotspotId={selectedHotspot.id}
+                  onSelectHotspot={handleSelectHotspot}
+                />
+
+                {/* High-Contrast Pain Notification Banner */}
+                <div className="bg-[#93000a]/30 border border-[#ffb4ab]/45 rounded-xl p-3.5 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      className="w-5 h-5 text-[#ffb95f] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-foreground leading-snug">
+                        {tx("Pain Reported:", "Dolor Reportado:")}{" "}
+                        <span className="text-[#ffb95f] font-bold">{displayPartName}</span>
+                      </p>
+                      {surroundingText && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                          {tx("Surrounding area:", "Zonas cercanas:")} {surroundingText}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3-Pill Severity Selector */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      {tx("How does it feel?", "¿Cómo se siente?")}
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: "mild", en: "Mild", es: "Leve" },
+                          { id: "moderate", en: "Moderate", es: "Moderado" },
+                          { id: "severe", en: "Severe", es: "Severo" },
+                        ] as const
+                      ).map((sev) => {
+                        const isSelected = injurySeverity === sev.id;
+                        return (
+                          <button
+                            key={sev.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => setInjurySeverity(sev.id)}
+                            className={`min-h-[44px] px-2 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-[#ffb95f] text-[#2a1700] font-bold shadow-sm"
+                                : "bg-secondary text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {tx(sev.en, sev.es)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Ethical Safety Badge: 0 exploit XP, Streak Shield Automatic */}
+                <div className="rounded-xl border border-sky-400/25 bg-sky-400/10 px-3 py-2 flex items-center gap-2 text-[11px] text-foreground">
+                  <Shield className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                  <span>
+                    {tx(
+                      "Protected Recovery active: your streak stays safe automatically (0 exploit XP).",
+                      "Recuperación Protegida activa: tu racha queda a salvo automáticamente (0 XP extra)."
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Simple Optional Notes */}
+            <div className="pt-1">
+              <label
+                htmlFor="readiness-optional-notes"
+                className="block text-[11px] font-semibold text-muted-foreground mb-1"
+              >
+                {tx("Optional Notes", "Notas Opcionales")}
+              </label>
+              <input
+                id="readiness-optional-notes"
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={
+                  hasInjury
+                    ? tx(
+                        "e.g. Slight tightness at bottom of squat (optional)…",
+                        "Ej. Pinchazo leve abajo en la sentadilla (opcional)…"
+                      )
+                    : tx(
+                        "Add a quick note for Coach Sarah (optional)…",
+                        "Añade una nota rápida para Coach Sarah (opcional)…"
+                      )
+                }
+                className="w-full min-h-[44px] bg-secondary/70 text-foreground placeholder:text-muted-foreground text-sm sm:text-xs rounded-lg px-3 py-2 border border-border focus:border-[#4ae176] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Primary Tactile 3D Submit CTA */}
+          <button
+            type="submit"
+            disabled={submitted}
+            className="w-full min-h-[52px] py-3.5 px-4 rounded-xl bg-[#4ae176] hover:bg-[#5ce885] text-[#003915] font-bold text-sm sm:text-base shadow-[0_4px_0_0_#005321] active:translate-y-0.5 active:shadow-[0_2px_0_0_#005321] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-95"
+          >
+            {submitted ? (
+              <span className="flex items-center gap-2" role="status" aria-live="polite">
+                <span>{tx("Synced with Coach Sarah", "Sincronizado con Coach Sarah")}</span>
+                <CheckCheck className="w-5 h-5" aria-hidden="true" />
+              </span>
+            ) : (
+              <>
+                <span>{tx("Submit Check-In", "Enviar Chequeo")}</span>
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+              </>
+            )}
+          </button>
         </form>
-      </Card>
+      </section>
     </div>
   );
 }

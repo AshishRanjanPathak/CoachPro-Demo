@@ -160,8 +160,9 @@ function AppContent() {
               )}
               {(activeTab === "coach" || activeTab === "messages" || activeTab === "recovery") && (
                 <AthleteCoachHubView
-                  key={activeTab === "recovery" ? "recovery" : "messages"}
-                  initialSection={activeTab === "recovery" ? "recovery" : "messages"}
+                  key={activeTab === "messages" ? "messages" : "recovery"}
+                  initialSection={activeTab === "messages" ? "messages" : "recovery"}
+                  onNavigateTab={(t) => setActiveTab(t)}
                 />
               )}
               {(activeTab === "profile" || activeTab === "progress") && (

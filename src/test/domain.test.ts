@@ -47,6 +47,13 @@ import {
   buildTrainingPathNodes,
   buildStreakCalendarWeek,
 } from "../lib/athleteQuests";
+import {
+  ANATOMY_HOTSPOTS,
+  getAnatomyViewFromAngle,
+  getHotspotsByView,
+  findAnatomyHotspot,
+  isSurroundingHotspot,
+} from "../lib/anatomyHotspots";
 import { getAthleteReminders } from "../lib/athleteReminders";
 import {
   getWeeklyScheduleCounts,
@@ -1001,6 +1008,29 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       freeReequip.success &&
       freeReequip.state.bananaInventory === 3,
     "Banana closet enforces finite bananas to unlock headwear and re-equips unlocked items at zero cost"
+  );
+
+  // Anatomy 3D pain selector checks
+  const frontSpots = getHotspotsByView("front");
+  const sideSpots = getHotspotsByView("side");
+  const backSpots = getHotspotsByView("back");
+  const matchedKnee = findAnatomyHotspot("Right Knee / Patellar Tendon");
+  const rightQuad = frontSpots.find((s) => s.id === "front-right-quad")!;
+  const leftQuad = frontSpots.find((s) => s.id === "front-left-quad")!;
+  assert(
+    ANATOMY_HOTSPOTS.length === 48 &&
+      frontSpots.length === 20 &&
+      backSpots.length === 16 &&
+      sideSpots.length === 12 &&
+      getAnatomyViewFromAngle(0) === "front" &&
+      getAnatomyViewFromAngle(90) === "side" &&
+      getAnatomyViewFromAngle(180) === "back" &&
+      getAnatomyViewFromAngle(-15) === "front" &&
+      getAnatomyViewFromAngle(220) === "back" &&
+      matchedKnee.id === "right-knee" &&
+      isSurroundingHotspot(rightQuad, matchedKnee) &&
+      !isSurroundingHotspot(leftQuad, matchedKnee),
+    "3D anatomy hotspot catalog, angle mapping, injury lookup, and surrounding highlights work across all 48 body zones"
   );
 
   return { passed, failed, results };
