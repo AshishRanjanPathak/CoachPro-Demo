@@ -347,8 +347,8 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         </section>
       )}
 
-      {/* Sticky Unit Header Banner */}
-      <section className="sticky top-[58px] z-30 bg-card/95 backdrop-blur-xs border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
+      {/* Unit Header Banner (Non-sticky so top status bar never gets covered while scrolling) */}
+      <section className="bg-card/95 border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold text-muted-foreground">
             {tx("Week", "Sem.")} {weekRangeText}
@@ -367,20 +367,20 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         </button>
       </section>
 
-      {/* Vertical Winding S-Curve Training Path */}
+      {/* Centered Vertical Duolingo Training Path (Aligned cleanly along spine) */}
       <section
         aria-label={tx("Training Path", "Ruta de Entrenamiento")}
-        className="relative py-4 px-1 flex flex-col items-center space-y-8"
+        className="relative py-4 px-1 flex flex-col items-center space-y-7"
       >
         <div
           aria-hidden="true"
-          className="absolute top-12 bottom-12 w-1 bg-border/80 rounded-full pointer-events-none"
+          className="absolute top-12 bottom-12 left-1/2 -translate-x-1/2 w-0.5 bg-border/60 rounded-full pointer-events-none"
         />
 
         {pathNodes.map((node) => {
           if (node.kind === "completed") {
             return (
-              <div key={node.id} className="relative z-10 flex items-center gap-3.5 self-start ml-3 sm:ml-6">
+              <div key={node.id} className="relative z-10 flex flex-col items-center gap-2">
                 <div className="relative">
                   <button
                     type="button"
@@ -393,19 +393,19 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                       )
                     }
                     aria-label={`${node.title} ${node.eyebrow}`}
-                    className="w-[66px] h-[66px] rounded-full bg-[#00b954] text-[#002109] border-b-4 border-[#005321] active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer"
+                    className="w-[62px] h-[62px] rounded-full bg-[#00b954] text-[#002109] border-b-4 border-[#005321] active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer shadow-sm"
                   >
-                    <Check className="w-8 h-8 stroke-[3]" aria-hidden="true" />
+                    <Check className="w-7 h-7 stroke-[3]" aria-hidden="true" />
                   </button>
                   <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-warning text-[#2a1700] border-2 border-background flex items-center justify-center">
                     <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="bg-card border border-border rounded-xl px-3 py-2 shadow-2xs">
+                <div className="bg-card border border-border rounded-xl px-3 py-1.5 text-center shadow-2xs">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 dark:text-[#4ae176]">
                     {node.eyebrow}
                   </p>
-                  <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
+                  <p className="text-xs font-bold text-foreground">{node.title}</p>
                 </div>
               </div>
             );
@@ -413,13 +413,15 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
 
           if (node.kind === "active") {
             return (
-              <div key={node.id} className="relative z-10 flex flex-col items-center my-1">
+              <div key={node.id} className="relative z-10 w-full flex flex-col items-center my-1">
+                {/* START Callout pointing dead center onto the Dumbbell circle */}
                 <div className="mb-3 px-3.5 py-1 rounded-xl bg-warning text-[#2a1700] font-extrabold text-xs tracking-wider uppercase shadow-sm relative">
                   {isCompleted ? tx("DONE ✓", "LISTO ✓") : tx("START", "EMPEZAR")}
                   <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-warning rotate-45" />
                 </div>
 
-                <div className="flex items-center justify-center gap-4 sm:gap-5">
+                {/* Centered Active Node with Circular 3D Barnaby floating beside without offsetting center */}
+                <div className="relative flex items-center justify-center w-full">
                   <button
                     type="button"
                     onClick={() => {
@@ -444,15 +446,15 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                     )}
                   </button>
 
-                  {/* Barnaby Companion Anchored Beside Today's Active Node */}
+                  {/* Circular 3D Studio Barnaby Anchored Cleanly to the Right */}
                   <button
                     type="button"
                     onClick={() => onNavigateTab("quests")}
                     title={tx("Open Bonobo & Quests", "Ver Bonobo y Misiones")}
-                    className="w-[72px] h-[72px] rounded-2xl border border-border bg-card flex items-center justify-center shadow-md hover:border-warning/60 transition-colors cursor-pointer shrink-0 overflow-hidden"
+                    className="absolute left-[calc(50%+54px)] top-1/2 -translate-y-1/2 rounded-full transition-transform hover:scale-105 active:scale-95 cursor-pointer"
                   >
                     <BonoboAvatar
-                      size={66}
+                      size={64}
                       stage={displayedStage}
                       level={companion.level}
                       mood={isCompleted ? "celebrating" : companion.mood}
@@ -462,7 +464,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   </button>
                 </div>
 
-                <div className="mt-3 text-center bg-card border border-border rounded-xl px-4 py-2 shadow-2xs max-w-[320px]">
+                <div className="mt-3 text-center bg-card border border-border rounded-xl px-4 py-2 shadow-2xs max-w-[310px]">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
                     {node.eyebrow}
                   </p>
@@ -474,40 +476,40 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
 
           if (node.kind === "chest") {
             return (
-              <div key={node.id} className="relative z-10 flex items-center gap-3.5 self-end mr-3 sm:mr-6">
-                <div className="bg-card border border-border rounded-xl px-3 py-2 text-right shadow-2xs max-w-[180px]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
-                    {node.eyebrow}
-                  </p>
-                  <p className="text-xs font-medium text-muted-foreground">{node.title}</p>
-                </div>
+              <div key={node.id} className="relative z-10 flex flex-col items-center gap-2">
                 <button
                   type="button"
                   onClick={handleClaimChest}
                   disabled={node.locked}
                   aria-label={node.title}
-                  className={`w-[66px] h-[66px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center ${
+                  className={`w-[62px] h-[62px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center ${
                     node.completed
                       ? "bg-[#00b954]/20 text-emerald-400 border-[#00b954]/50 cursor-default"
                       : node.locked
-                        ? "bg-secondary text-muted-foreground border-border opacity-75 cursor-not-allowed"
+                        ? "bg-secondary text-muted-foreground border-border opacity-85 cursor-not-allowed"
                         : "bg-warning text-[#2a1700] border-[#8d5900] cursor-pointer ring-4 ring-warning/20"
                   }`}
                 >
                   <Gift className="w-7 h-7" aria-hidden="true" />
                 </button>
+                <div className="bg-card border border-border rounded-xl px-3 py-1.5 text-center shadow-2xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
+                    {node.eyebrow}
+                  </p>
+                  <p className="text-xs font-medium text-muted-foreground">{node.title}</p>
+                </div>
               </div>
             );
           }
 
           if (node.kind === "recovery") {
             return (
-              <div key={node.id} className="relative z-10 flex items-center gap-3.5 self-start ml-3 sm:ml-6">
+              <div key={node.id} className="relative z-10 flex flex-col items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setRecoveryOpen(true)}
                   aria-label={node.title}
-                  className={`w-[66px] h-[66px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer ${
+                  className={`w-[62px] h-[62px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer ${
                     node.completed
                       ? "bg-[#00b954] text-[#002109] border-[#005321]"
                       : athlete?.injuryStatus?.hasInjury
@@ -517,7 +519,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                 >
                   <HeartPulse className="w-7 h-7" aria-hidden="true" />
                 </button>
-                <div className="bg-card border border-border rounded-xl px-3 py-2 shadow-2xs">
+                <div className="bg-card border border-border rounded-xl px-3 py-1.5 text-center shadow-2xs">
                   <p
                     className={`text-[10px] font-bold uppercase tracking-wider ${
                       node.completed ? "text-emerald-500 dark:text-[#4ae176]" : "text-muted-foreground"
@@ -525,7 +527,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   >
                     {node.eyebrow}
                   </p>
-                  <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
+                  <p className="text-xs font-bold text-foreground">{node.title}</p>
                 </div>
               </div>
             );
@@ -533,7 +535,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
 
           // Benchmark Trophy Node
           return (
-            <div key={node.id} className="relative z-10 flex flex-col items-center">
+            <div key={node.id} className="relative z-10 flex flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={() =>
@@ -545,15 +547,15 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   )
                 }
                 aria-label={node.title}
-                className="w-[66px] h-[66px] rounded-full bg-secondary text-muted-foreground border border-border border-b-4 border-b-background active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer"
+                className="w-[62px] h-[62px] rounded-full bg-secondary text-muted-foreground border border-border border-b-4 border-b-background active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer"
               >
                 <Trophy className="w-7 h-7 text-warning/80" aria-hidden="true" />
               </button>
-              <div className="mt-2 text-center bg-card border border-border rounded-xl px-3.5 py-1.5 shadow-2xs">
+              <div className="bg-card border border-border rounded-xl px-3.5 py-1.5 text-center shadow-2xs">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   {node.eyebrow}
                 </p>
-                <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
+                <p className="text-xs font-bold text-foreground">{node.title}</p>
               </div>
             </div>
           );

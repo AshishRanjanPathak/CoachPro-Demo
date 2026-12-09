@@ -1017,8 +1017,12 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   const matchedKnee = findAnatomyHotspot("Right Knee / Patellar Tendon");
   const rightQuad = frontSpots.find((s) => s.id === "front-right-quad")!;
   const leftQuad = frontSpots.find((s) => s.id === "front-left-quad")!;
+  const anatomyDir = path.join(process.cwd(), "public", "anatomy");
   assert(
-    ANATOMY_HOTSPOTS.length === 48 &&
+    fs.existsSync(path.join(anatomyDir, "front.jpg")) &&
+      fs.existsSync(path.join(anatomyDir, "side.jpg")) &&
+      fs.existsSync(path.join(anatomyDir, "back.jpg")) &&
+      ANATOMY_HOTSPOTS.length === 48 &&
       frontSpots.length === 20 &&
       backSpots.length === 16 &&
       sideSpots.length === 12 &&
@@ -1030,7 +1034,7 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       matchedKnee.id === "right-knee" &&
       isSurroundingHotspot(rightQuad, matchedKnee) &&
       !isSurroundingHotspot(leftQuad, matchedKnee),
-    "3D anatomy hotspot catalog, angle mapping, injury lookup, and surrounding highlights work across all 48 body zones"
+    "3D anatomy studio renders and 48 hotspots, angle mapping, injury lookup, and surrounding highlights work cleanly"
   );
 
   return { passed, failed, results };
