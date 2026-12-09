@@ -42,6 +42,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
   const [hasInjury, setHasInjury] = useState<boolean>(
     currentAthlete?.injuryStatus?.hasInjury || false
   );
+  const [showBodyMap, setShowBodyMap] = useState<boolean>(true);
   const [selectedHotspot, setSelectedHotspot] = useState<AnatomyHotspot>(initialHotspot);
   const [injurySeverity, setInjurySeverity] = useState<"mild" | "moderate" | "severe">(
     currentAthlete?.injuryStatus?.severity || "mild"
@@ -60,6 +61,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
 
   const handleSelectHotspot = (spot: AnatomyHotspot) => {
     setSelectedHotspot(spot);
+    setHasInjury(true);
     soundController.playPop();
   };
 
@@ -270,7 +272,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
             </div>
           </div>
 
-          {/* Injury / Pain Flare-Up Toggle + 3D Anatomy Body Selector */}
+          {/* Injury / Pain Flare-Up Toggle + Always-Accessible 3D Anatomy Body Selector */}
           <div className="bg-background/60 rounded-xl p-3.5 space-y-3.5 border border-border">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -280,43 +282,76 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                     {tx("Injury / Pain Flare-Up", "Lesión o Dolor Muscular")}
                   </span>
                   <span className="block text-[11px] font-medium text-muted-foreground">
-                    {tx("Tap where it hurts", "Toca donde te molesta")}
+                    {hasInjury
+                      ? tx(
+                          `Marked: ${displayPartName}`,
+                          `Marcado: ${displayPartName}`
+                        )
+                      : tx(
+                          "Tap any muscle below if something hurts",
+                          "Toca cualquier músculo abajo si algo duele"
+                        )}
                   </span>
                 </div>
               </div>
 
-              <Switch
-                aria-label={tx("Toggle injury or pain flare-up map", "Activar mapa de dolor")}
-                checked={hasInjury}
-                onCheckedChange={(checked) => setHasInjury(checked)}
-              />
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowBodyMap((prev) => !prev)}
+                  className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  {showBodyMap
+                    ? tx("Hide Map", "Ocultar")
+                    : tx("3D Body", "Cuerpo 3D")}
+                </button>
+                <Switch
+                  aria-label={tx("Toggle injury or pain flare-up status", "Activar reporte de dolor")}
+                  checked={hasInjury}
+                  onCheckedChange={(checked) => {
+                    setHasInjury(checked);
+                    if (checked) setShowBodyMap(true);
+                  }}
+                />
+              </div>
             </div>
+
+            {showBodyMap && (
+              <AnatomyPainSelector
+                selectedHotspotId={hasInjury ? selectedHotspot.id : ""}
+                onSelectHotspot={handleSelectHotspot}
+              />
+            )}
 
             {hasInjury && (
               <div className="space-y-3.5 animate-in fade-in duration-200">
-                <AnatomyPainSelector
-                  selectedHotspotId={selectedHotspot.id}
-                  onSelectHotspot={handleSelectHotspot}
-                />
-
                 {/* High-Contrast Pain Notification Banner */}
                 <div className="bg-[#93000a]/30 border border-[#ffb4ab]/45 rounded-xl p-3.5 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle
-                      className="w-5 h-5 text-[#ffb95f] shrink-0 mt-0.5"
-                      aria-hidden="true"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-foreground leading-snug">
-                        {tx("Pain Reported:", "Dolor Reportado:")}{" "}
-                        <span className="text-[#ffb95f] font-bold">{displayPartName}</span>
-                      </p>
-                      {surroundingText && (
-                        <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
-                          {tx("Surrounding area:", "Zonas cercanas:")} {surroundingText}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle
+                        className="w-5 h-5 text-[#ffb95f] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-foreground leading-snug">
+                          {tx("Pain Reported:", "Dolor Reportado:")}{" "}
+                          <span className="text-[#ffb95f] font-bold">{displayPartName}</span>
                         </p>
-                      )}
+                        {surroundingText && (
+                          <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                            {tx("Surrounding area:", "Zonas cercanas:")} {surroundingText}
+                          </p>
+                        )}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setHasInjury(false)}
+                      className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-secondary/90 border border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      {tx("Clear", "Quitar")}
+                    </button>
                   </div>
 
                   {/* 3-Pill Severity Selector */}

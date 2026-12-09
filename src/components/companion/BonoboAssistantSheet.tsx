@@ -73,11 +73,17 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
       timestamp: tx("Just now", "Ahora")
     }
   ]);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const prevMessageCountRef = useRef<number>(messages.length);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    if (messages.length > prevMessageCountRef.current) {
+      container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+    }
+    prevMessageCountRef.current = messages.length;
+  }, [messages.length]);
 
   // Keep usage refreshed
   useEffect(() => {
@@ -500,7 +506,10 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
       )}
 
       {/* Chat Messages Stream */}
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3 no-scrollbar">
+      <div
+        ref={messagesContainerRef}
+        className="flex-1 overflow-y-auto overscroll-y-contain p-4 space-y-3 no-scrollbar"
+      >
         {messages.map(msg => (
           <div
             key={msg.id}
@@ -682,7 +691,6 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
             <span className="text-[10px] text-muted-foreground px-1 mt-0.5">{msg.timestamp}</span>
           </div>
         ))}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* 1-Tap Quick Action Prompt Chips */}

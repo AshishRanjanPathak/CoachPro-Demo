@@ -50,10 +50,19 @@ export function useKeyboardViewport(): KeyboardViewportState {
         `${effectiveKeyboardHeight}px`
       );
 
-      setState({
-        isKeyboardVisible: isVisible,
-        keyboardHeight: effectiveKeyboardHeight,
-        viewportHeight: currentVisualHeight,
+      setState((prev) => {
+        if (
+          prev.isKeyboardVisible === isVisible &&
+          prev.keyboardHeight === effectiveKeyboardHeight &&
+          (!isVisible || prev.viewportHeight === currentVisualHeight)
+        ) {
+          return prev;
+        }
+        return {
+          isKeyboardVisible: isVisible,
+          keyboardHeight: effectiveKeyboardHeight,
+          viewportHeight: currentVisualHeight,
+        };
       });
     };
 
@@ -61,11 +70,9 @@ export function useKeyboardViewport(): KeyboardViewportState {
     handleResizeOrScroll();
 
     vv.addEventListener("resize", handleResizeOrScroll);
-    vv.addEventListener("scroll", handleResizeOrScroll);
 
     return () => {
       vv.removeEventListener("resize", handleResizeOrScroll);
-      vv.removeEventListener("scroll", handleResizeOrScroll);
       document.documentElement.style.setProperty("--keyboard-height", "0px");
       document.documentElement.style.setProperty("--keyboard-inset-bottom", "0px");
     };

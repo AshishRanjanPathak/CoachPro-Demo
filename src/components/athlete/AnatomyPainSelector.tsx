@@ -35,7 +35,7 @@ export function AnatomyPainSelector({
 
   const activeView: AnatomyView = useMemo(() => getAnatomyViewFromAngle(angle), [angle]);
   const activeSpot = useMemo(
-    () => ANATOMY_HOTSPOTS.find((h) => h.id === selectedHotspotId) || ANATOMY_HOTSPOTS[14],
+    () => (selectedHotspotId ? ANATOMY_HOTSPOTS.find((h) => h.id === selectedHotspotId) : undefined),
     [selectedHotspotId]
   );
 
@@ -188,7 +188,7 @@ export function AnatomyPainSelector({
             {/* Touch-Friendly 44px+ Muscle/Joint Hotspots */}
             <div className="absolute inset-0 z-10">
               {visibleHotspots.map((spot) => {
-                const isPrimary = spot.id === activeSpot.id;
+                const isPrimary = Boolean(activeSpot && spot.id === activeSpot.id);
                 const isSurrounding = isSurroundingHotspot(spot, activeSpot);
                 const spotLabel = isEs ? spot.labelEs : spot.label;
 

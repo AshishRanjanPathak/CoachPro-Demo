@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -50,18 +50,45 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
     : state.users.find(u => u.id === "usr-coach-1") || state.users[1] || state.users[0];
 
   const { isKeyboardVisible, keyboardHeight } = useKeyboardViewport();
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const prevCountRef = useRef<number>(0);
+  const prevRecipientRef = useRef<string>(activeRecipientId);
 
   // Filter messages between currentUser and activeRecipient
-  const conversationMessages = (state.messages || []).filter(
-    (m) =>
-      (m.senderId === currentUser?.id && m.recipientId === activeRecipientId) ||
-      (m.senderId === activeRecipientId && m.recipientId === currentUser?.id)
+  const conversationMessages = useMemo(
+    () =>
+      (state.messages || []).filter(
+        (m) =>
+          (m.senderId === currentUser?.id && m.recipientId === activeRecipientId) ||
+          (m.senderId === activeRecipientId && m.recipientId === currentUser?.id)
+      ),
+    [state.messages, currentUser?.id, activeRecipientId]
   );
 
+  // Scroll only the inner chat container when opening a thread or receiving/sending a new message.
+  // Never use document-level scrollIntoView or run on scroll/viewport jitter, so scrolling up stays put.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversationMessages, isKeyboardVisible]);
+    const container = messagesContainerRef.current;
+    if (!container) return;
+
+    const recipientChanged = prevRecipientRef.current !== activeRecipientId;
+    const messageCountIncreased = conversationMessages.length > prevCountRef.current;
+    const lastMessage = conversationMessages[conversationMessages.length - 1];
+    const sentByMe = lastMessage?.senderId === currentUser?.id;
+
+    if (recipientChanged || prevCountRef.current === 0) {
+      container.scrollTop = container.scrollHeight;
+    } else if (messageCountIncreased) {
+      const distanceFromBottom =
+        container.scrollHeight - container.scrollTop - container.clientHeight;
+      if (sentByMe || distanceFromBottom < 140) {
+        container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+      }
+    }
+
+    prevRecipientRef.current = activeRecipientId;
+    prevCountRef.current = conversationMessages.length;
+  }, [activeRecipientId, conversationMessages.length, conversationMessages, currentUser?.id]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +196,10 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
         </div>
 
         {/* Message History */}
-        <CardContent className="flex-1 overflow-y-auto p-4 space-y-3 bg-secondary/15">
+        <CardContent
+          ref={messagesContainerRef}
+          className="flex-1 overflow-y-auto overscroll-y-contain p-4 space-y-3 bg-secondary/15"
+        >
           {conversationMessages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-muted-foreground space-y-2">
               <MessageSquare className="w-8 h-8 opacity-40" />
@@ -209,7 +239,6 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
               );
             })
           )}
-          <div ref={messagesEndRef} />
         </CardContent>
 
         {/* Input Bar pinned cleanly above mobile keyboard */}
