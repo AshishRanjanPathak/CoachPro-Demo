@@ -1,13 +1,10 @@
 "use client";
 
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveAthlete } from "@/lib/store";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
-import { Trophy, TrendingUp, Flame, CheckCircle, Dumbbell } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { ChevronDown, TrendingUp, Trophy } from "lucide-react";
 
 interface HistoryPoint {
   date: string;
@@ -22,7 +19,7 @@ const EXERCISE_HISTORIES: Record<string, { "1M": HistoryPoint[]; "3M": HistoryPo
       { date: "Oct 05", weight: 130.0, reps: 5, est1rm: 151.6 },
       { date: "Oct 12", weight: 135.0, reps: 5, est1rm: 157.5 },
       { date: "Oct 19", weight: 137.5, reps: 5, est1rm: 160.4 },
-      { date: "Oct 26", weight: 142.5, reps: 5, est1rm: 166.2 }
+      { date: "Oct 26", weight: 142.5, reps: 5, est1rm: 166.2 },
     ],
     "3M": [
       { date: "Sep 07", weight: 122.5, reps: 5, est1rm: 142.9 },
@@ -32,15 +29,15 @@ const EXERCISE_HISTORIES: Record<string, { "1M": HistoryPoint[]; "3M": HistoryPo
       { date: "Oct 05", weight: 130.0, reps: 5, est1rm: 151.6 },
       { date: "Oct 12", weight: 135.0, reps: 5, est1rm: 157.5 },
       { date: "Oct 19", weight: 137.5, reps: 5, est1rm: 160.4 },
-      { date: "Oct 26", weight: 142.5, reps: 5, est1rm: 166.2 }
-    ]
+      { date: "Oct 26", weight: 142.5, reps: 5, est1rm: 166.2 },
+    ],
   },
   "Barbell Bench Press": {
     "1M": [
       { date: "Oct 03", weight: 97.5, reps: 6, est1rm: 116.9 },
       { date: "Oct 10", weight: 100.0, reps: 6, est1rm: 119.9 },
       { date: "Oct 17", weight: 102.5, reps: 6, est1rm: 122.9 },
-      { date: "Oct 24", weight: 105.0, reps: 6, est1rm: 125.9 }
+      { date: "Oct 24", weight: 105.0, reps: 6, est1rm: 125.9 },
     ],
     "3M": [
       { date: "Sep 05", weight: 90.0, reps: 6, est1rm: 107.9 },
@@ -50,15 +47,15 @@ const EXERCISE_HISTORIES: Record<string, { "1M": HistoryPoint[]; "3M": HistoryPo
       { date: "Oct 03", weight: 97.5, reps: 6, est1rm: 116.9 },
       { date: "Oct 10", weight: 100.0, reps: 6, est1rm: 119.9 },
       { date: "Oct 17", weight: 102.5, reps: 6, est1rm: 122.9 },
-      { date: "Oct 24", weight: 105.0, reps: 6, est1rm: 125.9 }
-    ]
+      { date: "Oct 24", weight: 105.0, reps: 6, est1rm: 125.9 },
+    ],
   },
   "Conventional Deadlift": {
     "1M": [
       { date: "Oct 01", weight: 170.0, reps: 3, est1rm: 186.9 },
       { date: "Oct 08", weight: 175.0, reps: 3, est1rm: 192.4 },
       { date: "Oct 15", weight: 180.0, reps: 3, est1rm: 197.9 },
-      { date: "Oct 20", weight: 185.0, reps: 3, est1rm: 203.4 }
+      { date: "Oct 20", weight: 185.0, reps: 3, est1rm: 203.4 },
     ],
     "3M": [
       { date: "Sep 03", weight: 160.0, reps: 3, est1rm: 175.9 },
@@ -68,15 +65,15 @@ const EXERCISE_HISTORIES: Record<string, { "1M": HistoryPoint[]; "3M": HistoryPo
       { date: "Oct 01", weight: 170.0, reps: 3, est1rm: 186.9 },
       { date: "Oct 08", weight: 175.0, reps: 3, est1rm: 192.4 },
       { date: "Oct 15", weight: 180.0, reps: 3, est1rm: 197.9 },
-      { date: "Oct 20", weight: 185.0, reps: 3, est1rm: 203.4 }
-    ]
+      { date: "Oct 20", weight: 185.0, reps: 3, est1rm: 203.4 },
+    ],
   },
   "Overhead Press": {
     "1M": [
       { date: "Oct 02", weight: 60.0, reps: 5, est1rm: 70.0 },
       { date: "Oct 09", weight: 62.5, reps: 5, est1rm: 72.9 },
       { date: "Oct 14", weight: 65.0, reps: 5, est1rm: 75.8 },
-      { date: "Oct 18", weight: 67.5, reps: 5, est1rm: 78.7 }
+      { date: "Oct 18", weight: 67.5, reps: 5, est1rm: 78.7 },
     ],
     "3M": [
       { date: "Sep 04", weight: 55.0, reps: 5, est1rm: 64.1 },
@@ -86,15 +83,15 @@ const EXERCISE_HISTORIES: Record<string, { "1M": HistoryPoint[]; "3M": HistoryPo
       { date: "Oct 02", weight: 60.0, reps: 5, est1rm: 70.0 },
       { date: "Oct 09", weight: 62.5, reps: 5, est1rm: 72.9 },
       { date: "Oct 14", weight: 65.0, reps: 5, est1rm: 75.8 },
-      { date: "Oct 18", weight: 67.5, reps: 5, est1rm: 78.7 }
-    ]
+      { date: "Oct 18", weight: 67.5, reps: 5, est1rm: 78.7 },
+    ],
   },
   "Weighted Pull-Up": {
     "1M": [
       { date: "Sep 28", weight: 10.0, reps: 5, est1rm: 11.6 },
       { date: "Oct 05", weight: 12.5, reps: 5, est1rm: 14.6 },
       { date: "Oct 11", weight: 15.0, reps: 5, est1rm: 17.5 },
-      { date: "Oct 15", weight: 20.0, reps: 5, est1rm: 23.3 }
+      { date: "Oct 15", weight: 20.0, reps: 5, est1rm: 23.3 },
     ],
     "3M": [
       { date: "Sep 02", weight: 5.0, reps: 5, est1rm: 5.8 },
@@ -104,9 +101,9 @@ const EXERCISE_HISTORIES: Record<string, { "1M": HistoryPoint[]; "3M": HistoryPo
       { date: "Sep 28", weight: 10.0, reps: 5, est1rm: 11.6 },
       { date: "Oct 05", weight: 12.5, reps: 5, est1rm: 14.6 },
       { date: "Oct 11", weight: 15.0, reps: 5, est1rm: 17.5 },
-      { date: "Oct 15", weight: 20.0, reps: 5, est1rm: 23.3 }
-    ]
-  }
+      { date: "Oct 15", weight: 20.0, reps: 5, est1rm: 23.3 },
+    ],
+  },
 };
 
 function generateBezierPath(points: { x: number; y: number }[]): string {
@@ -137,11 +134,11 @@ export function AthleteProgressView() {
 
   const personalRecords = useMemo(
     () => [
-      { exercise: "Barbell Back Squat", weight: 142.5, reps: 5, date: "2026-10-26", est1Rm: 166.2 },
-      { exercise: "Barbell Bench Press", weight: 105.0, reps: 6, date: "2026-10-24", est1Rm: 125.9 },
-      { exercise: "Conventional Deadlift", weight: 185.0, reps: 3, date: "2026-10-20", est1Rm: 203.4 },
-      { exercise: "Overhead Press", weight: 67.5, reps: 5, date: "2026-10-18", est1Rm: 78.7 },
-      { exercise: "Weighted Pull-Up", weight: 20.0, reps: 5, date: "2026-10-15", est1Rm: 23.3 }
+      { exercise: "Barbell Back Squat", shortName: "Back Squat", weight: 142.5, reps: 5, date: "Oct 26", est1Rm: 166.2 },
+      { exercise: "Barbell Bench Press", shortName: "Bench Press", weight: 105.0, reps: 6, date: "Oct 24", est1Rm: 125.9 },
+      { exercise: "Conventional Deadlift", shortName: "Deadlift", weight: 185.0, reps: 3, date: "Oct 20", est1Rm: 203.4 },
+      { exercise: "Overhead Press", shortName: "OHP", weight: 67.5, reps: 5, date: "Oct 18", est1Rm: 78.7 },
+      { exercise: "Weighted Pull-Up", shortName: "Pull-Up", weight: 20.0, reps: 5, date: "Oct 15", est1Rm: 23.3 },
     ],
     []
   );
@@ -150,398 +147,283 @@ export function AthleteProgressView() {
   const [timeRange, setTimeRange] = useState<"1M" | "3M">("1M");
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
 
-  // Minimalist progression updates — chart plots instantly on mount/filter change (remove-animations)
-  const pathRef = useRef<SVGPathElement | null>(null);
-  const areaRef = useRef<SVGPolygonElement | null>(null);
-  const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const overloadNumRef = useRef<HTMLSpanElement | null>(null);
-  const prCountRef = useRef<HTMLDivElement | null>(null);
-  const adherenceRef = useRef<HTMLDivElement | null>(null);
-  const streakRef = useRef<HTMLDivElement | null>(null);
-
-  // Compute active dataset
   const historyData = useMemo(() => {
-    const exerciseHistory = EXERCISE_HISTORIES[selectedExercise] || EXERCISE_HISTORIES["Barbell Back Squat"];
+    const exerciseHistory =
+      EXERCISE_HISTORIES[selectedExercise] || EXERCISE_HISTORIES["Barbell Back Squat"];
     return exerciseHistory[timeRange] || exerciseHistory["1M"];
   }, [selectedExercise, timeRange]);
 
-  const { minWeight, maxWeight, overloadDelta, overloadPct, coordinates, pathD, areaPoints } = useMemo(() => {
-    const weights = historyData.map((d) => d.weight);
-    const rawMin = Math.min(...weights);
-    const rawMax = Math.max(...weights);
+  const {
+    overloadDelta,
+    coordinates,
+    pathD,
+    areaPathD,
+    latestEst1Rm,
+  } = useMemo(() => {
+    const estValues = historyData.map((d) => d.est1rm);
+    const rawMin = Math.min(...estValues);
+    const rawMax = Math.max(...estValues);
     const range = rawMax - rawMin || 10;
     const pad = Math.max(range * 0.25, 2.5);
 
     const min = Math.max(0, Math.floor((rawMin - pad) / 2.5) * 2.5);
     const max = Math.ceil((rawMax + pad) / 2.5) * 2.5;
 
-    const width = 500;
-    const height = 160;
-    const leftPad = 48;
-    const rightPad = 24;
-    const topPad = 24;
-    const bottomPad = 32;
-
-    const plotWidth = width - leftPad - rightPad;
-    const plotHeight = height - topPad - bottomPad;
+    const width = 340;
+    const topPad = 14;
+    const plotHeight = 76;
 
     const coords = historyData.map((d, i) => {
-      const x = historyData.length === 1 ? width / 2 : leftPad + (i / (historyData.length - 1)) * plotWidth;
-      const normalizedY = (d.weight - min) / (max - min || 1);
+      const x = historyData.length === 1 ? width / 2 : (i / (historyData.length - 1)) * width;
+      const normalizedY = (d.est1rm - min) / (max - min || 1);
       const y = topPad + plotHeight - normalizedY * plotHeight;
       return { x, y, data: d };
     });
 
     const bezier = generateBezierPath(coords);
+    const areaD = `${bezier} L340,104 L0,104 Z`;
 
-    // Area polygon points: from bottom-left to each point, down to bottom-right
-    const area = [
-      `${coords[0]?.x || leftPad},${topPad + plotHeight}`,
-      ...coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`),
-      `${coords[coords.length - 1]?.x || width - rightPad},${topPad + plotHeight}`
-    ].join(" ");
-
-    const first = historyData[0]?.weight || 0;
-    const last = historyData[historyData.length - 1]?.weight || 0;
+    const first = historyData[0]?.est1rm || 0;
+    const last = historyData[historyData.length - 1]?.est1rm || 0;
     const delta = Math.round((last - first) * 10) / 10;
-    const pct = first > 0 ? Math.round((delta / first) * 1000) / 10 : 0;
 
     return {
-      minWeight: min,
-      maxWeight: max,
       overloadDelta: delta,
-      overloadPct: pct,
       coordinates: coords,
       pathD: bezier,
-      areaPoints: area
+      areaPathD: areaD,
+      latestEst1Rm: last,
     };
   }, [historyData]);
 
   const activePoint = activePointIndex !== null ? coordinates[activePointIndex] : null;
+  const lastCoord = coordinates[coordinates.length - 1];
 
   return (
-    <div className="space-y-6">
-      {/* Top Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-4 bg-card border-border shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-brand/10 text-brand">
-              <Trophy className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                {tx("Recent All-Time PRs", "Récords Personales")}
-              </div>
-              <div className="text-2xl font-bold text-foreground tabular-nums mt-0.5 flex items-baseline gap-1">
-                <span ref={prCountRef}>{athlete?.recentPrCount ?? 0}</span>
-                <span className="text-sm font-normal text-muted-foreground">{tx("Records", "Récords")}</span>
-              </div>
-            </div>
+    <section className="space-y-3">
+      {/* 3 Stitch KPI Tiles */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="bg-card/80 border border-border rounded-2xl p-3 flex flex-col justify-between">
+          <span className="text-[11px] font-semibold text-muted-foreground leading-tight">
+            {tx("Recent All-Time PRs", "Récords")}
+          </span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-xl font-extrabold text-foreground tabular-nums">
+              {athlete?.recentPrCount ?? 4}
+            </span>
+            <span className="text-[11px] font-bold text-[#4ae176] tabular-nums">+2</span>
           </div>
-        </Card>
+        </div>
 
-        <Card className="p-4 bg-card border-border shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-success/10 text-success">
-              <CheckCircle className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                {tx("Workout Adherence", "Cumplimiento")}
-              </div>
-              <div className="text-2xl font-bold text-foreground tabular-nums mt-0.5 flex items-baseline gap-0.5">
-                <span ref={adherenceRef}>{athlete?.adherencePercentage ?? 0}</span>
-                <span>%</span>
-              </div>
-            </div>
+        <div className="bg-card/80 border border-border rounded-2xl p-3 flex flex-col justify-between">
+          <span className="text-[11px] font-semibold text-muted-foreground leading-tight">
+            {tx("Workout Adherence", "Constancia")}
+          </span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-xl font-extrabold text-[#4ae176] tabular-nums">
+              {athlete?.adherencePercentage ?? 94}%
+            </span>
           </div>
-        </Card>
+        </div>
 
-        <Card className="p-4 bg-card border-border shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-warning/10 text-warning">
-              <Flame className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                {tx("Current Training Streak", "Racha Actual")}
-              </div>
-              <div className="text-2xl font-bold text-foreground tabular-nums mt-0.5 flex items-baseline gap-1">
-                <span ref={streakRef}>{athlete?.currentStreakDays ?? 0}</span>
-                <span className="text-sm font-normal text-muted-foreground">{tx("Days", "Días")}</span>
-              </div>
-            </div>
+        <div className="bg-card/80 border border-border rounded-2xl p-3 flex flex-col justify-between">
+          <span className="text-[11px] font-semibold text-muted-foreground leading-tight">
+            {tx("Current Streak", "Racha")}
+          </span>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-xl font-extrabold text-warning tabular-nums">
+              {athlete?.currentStreakDays ?? 5} {tx("Days", "Días")}
+            </span>
           </div>
-        </Card>
+        </div>
       </div>
 
-      {/* Strength Progression Chart */}
-      <Card className="border-border shadow-xs overflow-hidden">
-        <CardHeader className="pb-3 border-b border-border/40 bg-secondary/20">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Dumbbell className="w-4 h-4 text-brand" />
-                <CardTitle className="text-base font-bold">{selectedExercise} — {tx("Progression", "Progresión")}</CardTitle>
-              </div>
-              <CardDescription className="text-xs mt-0.5">
-                {tx(
-                  `Top set working load across verified ${timeRange === "1M" ? "4-week" : "12-week"} training history`,
-                  `Carga máxima en tus últimas ${timeRange === "1M" ? "4 semanas" : "12 semanas"}`
-                )}
-              </CardDescription>
-            </div>
+      {/* Interactive Smooth Emerald Area Progression Chart */}
+      <div className="bg-card/80 border border-border rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-0">
+            <select
+              aria-label={tx("Select Exercise", "Seleccionar Ejercicio")}
+              value={selectedExercise}
+              onChange={(e) => {
+                setSelectedExercise(e.target.value);
+                setActivePointIndex(null);
+              }}
+              className="w-full bg-secondary border border-border rounded-xl pl-3 pr-8 py-2 text-foreground font-semibold text-base sm:text-xs appearance-none truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {personalRecords.map((pr) => (
+                <option key={pr.exercise} value={pr.exercise}>
+                  {pr.exercise}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="w-4 h-4 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+          </div>
 
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              {/* Exercise Selector Pills for Quick Switching */}
-              <select
-                aria-label="Select exercise progression"
-                value={selectedExercise}
-                onChange={(e) => setSelectedExercise(e.target.value)}
-                className="text-xs font-semibold bg-background border border-border rounded-lg px-2.5 py-1.5 text-foreground h-8 cursor-pointer focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+          <div className="flex bg-secondary rounded-xl p-1 border border-border shrink-0" role="tablist">
+            {(["1M", "3M"] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="tab"
+                aria-selected={timeRange === r}
+                onClick={() => {
+                  setTimeRange(r);
+                  setActivePointIndex(null);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  timeRange === r
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
-                {personalRecords.map((pr) => (
-                  <option key={pr.exercise} value={pr.exercise}>
-                    {pr.exercise}
-                  </option>
-                ))}
-              </select>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
 
-              {/* Time Range Filter */}
-              <div className="flex items-center bg-secondary p-0.5 rounded-lg border border-border text-xs" role="tablist">
-                {(["1M", "3M"] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    role="tab"
-                    aria-selected={timeRange === r}
-                    onClick={() => setTimeRange(r)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition-[background-color,color] duration-150 ease-[var(--ease-out)] min-h-[28px] cursor-pointer ${
-                      timeRange === r
-                        ? "bg-brand text-brand-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-
-              {/* Overload Delta Badge */}
-              <Badge variant="secondary" className="font-mono text-xs tabular-nums whitespace-nowrap">
-                <span ref={overloadNumRef}>+{overloadDelta.toFixed(1)}</span>
-                &nbsp;kg Overload
-              </Badge>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] font-semibold text-muted-foreground block">
+              {activePoint
+                ? `${activePoint.data.date} • ${activePoint.data.weight}kg × ${activePoint.data.reps}`
+                : tx("Est. 1RM Progression", "Progreso 1RM Est.")}
+            </span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-foreground tabular-nums">
+              {activePoint ? activePoint.data.est1rm : latestEst1Rm} kg
             </div>
           </div>
-        </CardHeader>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00b954]/20 border border-[#4ae176]/40 text-[#4ae176] text-xs font-bold tabular-nums">
+            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+            +{overloadDelta} kg {tx("Overload", "Mejora")}
+          </span>
+        </div>
 
-        <CardContent className="pt-4">
-          {/* Active Hover Telemetry Bar */}
-          <div className="flex items-center justify-between text-xs pb-2 border-b border-border/40 mb-2 font-mono">
-            <span className="text-muted-foreground">
-              {activePoint ? (
-                <>
-                  <span className="text-foreground font-bold">{activePoint.data.date}</span>:{" "}
-                  <span className="text-brand font-bold">{activePoint.data.weight} kg</span> × {activePoint.data.reps} reps (Est. 1RM:{" "}
-                  <span className="text-foreground font-semibold">{activePoint.data.est1rm} kg</span>)
-                </>
-              ) : (
-                "Hover or tap any data dot to inspect session load & calculated 1RM"
-              )}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              Peak: <strong className="text-foreground">{Math.max(...historyData.map((d) => d.weight))} kg</strong> (+{overloadPct}%)
-            </span>
-          </div>
+        {/* Smooth Emerald Area SVG Chart */}
+        <div className="w-full h-36 pt-1">
+          <svg className="w-full h-full overflow-visible" viewBox="0 0 340 110">
+            <defs>
+              <linearGradient id="emeraldAreaGrad" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="#4ae176" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#4ae176" stopOpacity="0.0" />
+              </linearGradient>
+            </defs>
 
-          <div ref={chartContainerRef} className="h-56 w-full pt-2 relative">
-            <svg viewBox="0 0 500 160" className="w-full h-full overflow-visible">
-              <defs>
-                <linearGradient id="athleteChartGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--foreground)" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="var(--foreground)" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
+            <line stroke="var(--border)" strokeDasharray="3 3" strokeOpacity="0.5" x1="0" x2="340" y1="20" y2="20" />
+            <line stroke="var(--border)" strokeDasharray="3 3" strokeOpacity="0.5" x1="0" x2="340" y1="55" y2="55" />
+            <line stroke="var(--border)" strokeDasharray="3 3" strokeOpacity="0.5" x1="0" x2="340" y1="90" y2="90" />
 
-              {/* Grid lines */}
-              <line x1="48" y1="24" x2="476" y2="24" stroke="var(--border)" strokeDasharray="3 3" opacity={0.6} />
-              <line x1="48" y1="76" x2="476" y2="76" stroke="var(--border)" strokeDasharray="3 3" opacity={0.6} />
-              <line x1="48" y1="128" x2="476" y2="128" stroke="var(--border)" strokeDasharray="3 3" opacity={0.6} />
+            <path d={areaPathD} fill="url(#emeraldAreaGrad)" />
+            <path
+              d={pathD}
+              fill="none"
+              stroke="#4ae176"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="3"
+            />
 
-              {/* Y-axis labels */}
-              <text x="40" y="27" textAnchor="end" fontSize="10" fill="var(--muted-foreground)" fontFamily="monospace">
-                {maxWeight}kg
-              </text>
-              <text x="40" y="79" textAnchor="end" fontSize="10" fill="var(--muted-foreground)" fontFamily="monospace">
-                {((maxWeight + minWeight) / 2).toFixed(0)}kg
-              </text>
-              <text x="40" y="131" textAnchor="end" fontSize="10" fill="var(--muted-foreground)" fontFamily="monospace">
-                {minWeight}kg
-              </text>
-
-              {/* Polygon Area Fill */}
-              <polygon ref={areaRef} points={areaPoints} fill="url(#athleteChartGrad)" />
-
-              {/* Smooth Bezier Path */}
-              <path
-                ref={pathRef}
-                d={pathD}
-                fill="none"
-                stroke="var(--foreground)"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {/* Data Points */}
-              {coordinates.map((item, i) => {
-                const isSelected = activePointIndex === i;
-                const isLatest = i === coordinates.length - 1;
-                return (
-                  <g
-                    key={`${item.data.date}-${item.data.weight}`}
-                    className="athlete-chart-dot cursor-pointer"
-                    onMouseEnter={() => setActivePointIndex(i)}
-                    onMouseLeave={() => setActivePointIndex(null)}
-                    onClick={() => setActivePointIndex(i)}
-                  >
-                    {/* Invisible hit target for easy tapping on mobile */}
-                    <circle cx={item.x} cy={item.y} r="18" fill="transparent" />
-
-                    {/* Outer glow ring for latest point or hovered point */}
-                    {(isSelected || isLatest) && (
-                      <circle
-                        cx={item.x}
-                        cy={item.y}
-                        r="9"
-                        fill="none"
-                        stroke="var(--foreground)"
-                        strokeWidth="1.5"
-                        opacity={isSelected ? 0.85 : 0.35}
-                      />
-                    )}
-
-                    {/* Core Point Dot */}
+            {coordinates.map((pt, i) => {
+              const isSelected = activePointIndex === i;
+              const isLast = i === coordinates.length - 1;
+              return (
+                <g
+                  key={`${pt.data.date}-${i}`}
+                  className="cursor-pointer"
+                  onMouseEnter={() => setActivePointIndex(i)}
+                  onClick={() => setActivePointIndex(i)}
+                >
+                  <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
+                  {(isSelected || (activePointIndex === null && isLast)) && (
                     <circle
-                      cx={item.x}
-                      cy={item.y}
-                      r={isSelected ? "6" : "4.5"}
-                      fill="var(--card)"
-                      stroke="var(--foreground)"
-                      strokeWidth="2.5"
+                      cx={pt.x}
+                      cy={pt.y}
+                      r="5"
+                      fill="#4ae176"
+                      stroke="var(--background)"
+                      strokeWidth="2"
                     />
+                  )}
+                </g>
+              );
+            })}
 
-                    {/* Weight Label on Top */}
-                    <text
-                      x={item.x}
-                      y={item.y - 10}
-                      textAnchor="middle"
-                      fontSize={isSelected ? "12" : "11"}
-                      fontWeight="bold"
-                      fill="var(--foreground)"
-                      fontFamily="monospace"
-                    >
-                      {item.data.weight}kg
-                    </text>
+            {lastCoord && activePointIndex === null && (
+              <text
+                x={Math.max(24, lastCoord.x - 4)}
+                y={Math.max(11, lastCoord.y - 8)}
+                textAnchor="end"
+                fontSize="10"
+                fontFamily="monospace"
+                fill="#4ae176"
+                fontWeight="bold"
+              >
+                {lastCoord.data.est1rm}kg
+              </text>
+            )}
+          </svg>
+        </div>
+      </div>
 
-                    {/* Date Label on Bottom */}
-                    <text
-                      x={item.x}
-                      y="150"
-                      textAnchor="middle"
-                      fontSize="10"
-                      fill={isSelected ? "var(--foreground)" : "var(--muted-foreground)"}
-                      fontWeight={isSelected ? "bold" : "normal"}
-                    >
-                      {item.data.date}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+      {/* Personal Records Trophy Table (Compact 12-Col Responsive Grid) */}
+      <div className="bg-card/80 border border-border rounded-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-warning" aria-hidden="true" />
+            <h2 className="text-sm sm:text-base font-extrabold text-foreground">
+              {tx("Personal Records", "Récords Personales")}
+            </h2>
           </div>
-        </CardContent>
-      </Card>
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            {tx("All-Time", "Histórico")}
+          </span>
+        </div>
 
-      {/* Personal Records Table */}
-      <Card className="border-border shadow-xs">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{tx("Verified Personal Records", "Récords Personales")}</CardTitle>
-              <CardDescription>
-                {tx("Tap any exercise row below to load its progressive overload curve", "Toca cualquier ejercicio abajo para ver su gráfica de progreso")}
-              </CardDescription>
-            </div>
-            <Badge variant="outline" className="text-xs font-mono">
-              5 {tx("Tracked Movements", "Ejercicios")}
-            </Badge>
+        <div className="divide-y divide-border/70">
+          <div className="grid grid-cols-12 px-4 py-2 bg-secondary/40 text-muted-foreground text-[11px] font-semibold">
+            <div className="col-span-5">{tx("Exercise", "Ejercicio")}</div>
+            <div className="col-span-3 text-right">{tx("Best Set", "Marca")}</div>
+            <div className="col-span-2 text-right">1RM</div>
+            <div className="col-span-2 text-right">{tx("Date", "Fecha")}</div>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{tx("Exercise", "Ejercicio")}</TableHead>
-                <TableHead>{tx("Best Performed", "Mejor Marca")}</TableHead>
-                <TableHead>{tx("Estimated 1RM", "1RM Estimado")}</TableHead>
-                <TableHead>{tx("Date Achieved", "Fecha")}</TableHead>
-                <TableHead className="text-right">{tx("Action", "Acción")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {personalRecords.map((pr) => {
-                const isActive = selectedExercise === pr.exercise;
-                return (
-                  <TableRow
-                    key={pr.exercise}
-                    onClick={() => setSelectedExercise(pr.exercise)}
-                    className={`cursor-pointer transition-colors ${
-                      isActive ? "bg-brand/10 hover:bg-brand/15 border-l-4 border-l-brand" : "hover:bg-muted/50"
-                    }`}
-                  >
-                    <TableCell className="font-semibold text-foreground flex items-center gap-2">
-                      <TrendingUp className={`w-4 h-4 ${isActive ? "text-brand" : "text-muted-foreground"}`} />
-                      <span>{pr.exercise}</span>
-                      {isActive && (
-                        <Badge variant="default" className="text-[10px] py-0 ml-1">
-                          Viewing Chart
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="font-bold tabular-nums text-brand">
-                      {pr.weight} kg × {pr.reps} reps
-                    </TableCell>
-                    <TableCell className="font-mono tabular-nums text-foreground">
-                      ~{pr.est1Rm} kg
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-xs">
-                      {pr.date}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedExercise(pr.exercise);
-                        }}
-                        className={`text-xs px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-brand text-brand-foreground"
-                            : "bg-secondary text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {isActive ? "Selected" : "View Trend"}
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-    </div>
+
+          {personalRecords.map((pr) => {
+            const isSelected = selectedExercise === pr.exercise;
+            return (
+              <button
+                key={pr.exercise}
+                type="button"
+                onClick={() => {
+                  setSelectedExercise(pr.exercise);
+                  setActivePointIndex(null);
+                }}
+                className={`w-full grid grid-cols-12 px-4 py-3 items-center text-left transition-colors cursor-pointer ${
+                  isSelected
+                    ? "bg-[#00b954]/10 border-l-2 border-l-[#4ae176]"
+                    : "hover:bg-secondary/50"
+                }`}
+              >
+                <div className="col-span-5 text-xs sm:text-sm font-semibold text-foreground truncate pr-1">
+                  {pr.shortName}
+                </div>
+                <div className="col-span-3 text-right text-xs sm:text-sm text-foreground font-mono tabular-nums">
+                  {pr.weight}×{pr.reps}
+                </div>
+                <div className="col-span-2 text-right text-xs font-bold text-[#4ae176] font-mono tabular-nums">
+                  {pr.est1Rm}
+                </div>
+                <div className="col-span-2 text-right text-[11px] text-muted-foreground font-mono">
+                  {pr.date}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
   );
 }

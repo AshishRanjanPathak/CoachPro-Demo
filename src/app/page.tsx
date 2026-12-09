@@ -165,7 +165,7 @@ function AppContent() {
                 />
               )}
               {(activeTab === "profile" || activeTab === "progress") && (
-                <AthleteProfileHubView />
+                <AthleteProfileHubView onNavigateTab={(t) => setActiveTab(t)} />
               )}
             </>
           )}
