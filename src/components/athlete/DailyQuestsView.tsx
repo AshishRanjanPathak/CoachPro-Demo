@@ -552,7 +552,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
         {/* Circular Pulse Avatar + Quote Bubble + Sound Toggle */}
         <div className="bg-secondary/40 rounded-xl p-3.5 border border-border flex items-center gap-3.5">
           <div className="relative shrink-0">
-            <div className="w-24 h-24 rounded-full p-1 bg-secondary border-2 border-warning animate-pulse-ring flex items-center justify-center overflow-hidden">
+            <div className="w-24 h-24 rounded-full p-1 bg-secondary border-2 border-warning flex items-center justify-center overflow-hidden">
               <BonoboAvatar
                 size={84}
                 stage={displayedStage}

@@ -350,20 +350,17 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
       {/* Sticky Unit Header Banner */}
       <section className="sticky top-[58px] z-30 bg-card/95 backdrop-blur-xs border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
         <div className="min-w-0">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#00b954] dark:text-[#4ae176]">
-            {tx("UNIT 1 • BLOCK A", "UNIDAD 1 • BLOQUE A")}
-          </p>
-          <h1 className="text-base sm:text-lg font-extrabold text-foreground truncate leading-tight">
-            {program?.title || tx("Apex Strength & Hypertrophy", "Fuerza e Hipertrofia")}
-          </h1>
-          <p className="text-[11px] text-muted-foreground font-mono">
+          <p className="text-[11px] font-semibold text-muted-foreground">
             {tx("Week", "Sem.")} {weekRangeText}
           </p>
+          <h1 className="text-sm sm:text-base font-extrabold text-foreground leading-snug">
+            {program?.title || tx("Apex Strength & Hypertrophy", "Fuerza e Hipertrofia")}
+          </h1>
         </div>
         <button
           type="button"
           onClick={() => setGuidebookOpen(true)}
-          className="shrink-0 min-h-[44px] px-3 py-2 rounded-xl bg-secondary border border-border text-foreground hover:bg-secondary/80 active:translate-y-0.5 transition-all flex items-center gap-1.5 cursor-pointer"
+          className="shrink-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-secondary border border-border text-foreground hover:bg-secondary/80 active:translate-y-0.5 transition-all flex items-center gap-1.5 cursor-pointer"
         >
           <BookOpen className="w-4 h-4" aria-hidden="true" />
           <span className="text-xs font-semibold">{tx("Guidebook", "Guía")}</span>
@@ -417,18 +414,12 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
           if (node.kind === "active") {
             return (
               <div key={node.id} className="relative z-10 flex flex-col items-center my-1">
-                <div className="animate-callout mb-3 px-3.5 py-1 rounded-xl bg-warning text-[#2a1700] font-extrabold text-xs tracking-wider uppercase shadow-lg relative">
+                <div className="mb-3 px-3.5 py-1 rounded-xl bg-warning text-[#2a1700] font-extrabold text-xs tracking-wider uppercase shadow-sm relative">
                   {isCompleted ? tx("DONE ✓", "LISTO ✓") : tx("START", "EMPEZAR")}
                   <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-warning rotate-45" />
                 </div>
 
-                <div className="relative flex items-center justify-center">
-                  {!isCompleted && (
-                    <div
-                      aria-hidden="true"
-                      className="animate-halo absolute w-24 h-24 rounded-full bg-warning/30 pointer-events-none"
-                    />
-                  )}
+                <div className="flex items-center justify-center gap-4 sm:gap-5">
                   <button
                     type="button"
                     onClick={() => {
@@ -443,7 +434,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                     className={`relative w-[76px] h-[76px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer ${
                       isCompleted
                         ? "bg-[#00b954] text-[#002109] border-[#005321]"
-                        : "bg-warning text-[#2a1700] border-[#8d5900]"
+                        : "bg-warning text-[#2a1700] border-[#8d5900] ring-4 ring-warning/20"
                     }`}
                   >
                     {isCompleted ? (
@@ -457,8 +448,8 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   <button
                     type="button"
                     onClick={() => onNavigateTab("quests")}
-                    title={tx("Visit Barnaby in Quests & Closet", "Ver a Barnaby en Misiones")}
-                    className="ml-4 sm:ml-6 w-[72px] h-[72px] rounded-2xl border border-border bg-card flex items-center justify-center shadow-md hover:border-warning/60 transition-colors cursor-pointer shrink-0 overflow-hidden"
+                    title={tx("Open Bonobo & Quests", "Ver Bonobo y Misiones")}
+                    className="w-[72px] h-[72px] rounded-2xl border border-border bg-card flex items-center justify-center shadow-md hover:border-warning/60 transition-colors cursor-pointer shrink-0 overflow-hidden"
                   >
                     <BonoboAvatar
                       size={66}
@@ -500,7 +491,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                       ? "bg-[#00b954]/20 text-emerald-400 border-[#00b954]/50 cursor-default"
                       : node.locked
                         ? "bg-secondary text-muted-foreground border-border opacity-75 cursor-not-allowed"
-                        : "bg-warning text-[#2a1700] border-[#8d5900] cursor-pointer animate-pulse"
+                        : "bg-warning text-[#2a1700] border-[#8d5900] cursor-pointer ring-4 ring-warning/20"
                   }`}
                 >
                   <Gift className="w-7 h-7" aria-hidden="true" />
@@ -535,7 +526,6 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                     {node.eyebrow}
                   </p>
                   <p className="text-xs sm:text-sm font-bold text-foreground">{node.title}</p>
-                  <p className="text-[11px] text-muted-foreground">{node.subtitle}</p>
                 </div>
               </div>
             );
@@ -675,7 +665,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
             }}
             className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-secondary border border-border text-foreground font-semibold text-xs hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer"
           >
-            {tx("Quick Log Single Set (708 Exercises)", "Registro Rápido Individual (708 Ejercicios)")}
+            {tx("Log Another Exercise", "Registrar Otro Ejercicio")}
           </button>
         </div>
       </section>

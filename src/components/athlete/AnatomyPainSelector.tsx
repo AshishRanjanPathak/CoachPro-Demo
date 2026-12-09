@@ -131,7 +131,7 @@ export function AnatomyPainSelector({
       <div className="body-stage relative rounded-xl bg-[#131313] border border-border/80 p-3 overflow-hidden select-none">
         <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-400 mb-1 relative z-20">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#4ae176] animate-pulse" aria-hidden="true" />
+            <span className="w-2 h-2 rounded-full bg-[#4ae176]" aria-hidden="true" />
             <span>
               {tx("Drag or swipe to rotate • Tap any muscle", "Arrastra para girar • Toca un músculo")}
             </span>

@@ -24,8 +24,6 @@ import {
   Check,
   ChevronRight,
   Lock,
-  Mail,
-  Moon,
   RefreshCw,
   Scale,
   Settings,
@@ -33,7 +31,6 @@ import {
   ShieldCheck,
   Smile,
   Volume2,
-  Zap,
 } from "lucide-react";
 
 interface AthleteProfileHubViewProps {
@@ -52,14 +49,6 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<ProfileSettingsTab>("profile");
   const [sfxMuted, setSfxMuted] = useState(() => soundController.getMuted());
-  const [isDarkTheme, setIsDarkTheme] = useState(() => {
-    if (typeof window === "undefined") return true;
-    try {
-      return localStorage.getItem("coachpro_theme") !== "light";
-    } catch {
-      return true;
-    }
-  });
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
   const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
@@ -68,21 +57,13 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
   useEffect(() => {
     const syncComp = () => setCompanion(loadCompanionState());
     const syncPrefs = () => setPrefs(loadAccountPreferences(currentUser.id));
-    const syncTheme = (e: Event) => {
-      const custom = e as CustomEvent<{ isDark: boolean }>;
-      if (typeof custom.detail?.isDark === "boolean") {
-        setIsDarkTheme(custom.detail.isDark);
-      }
-    };
     syncComp();
     syncPrefs();
     window.addEventListener("coachpro_bonobo_updated", syncComp);
     window.addEventListener("coachpro_prefs_updated", syncPrefs);
-    window.addEventListener("coachpro_theme_changed", syncTheme);
     return () => {
       window.removeEventListener("coachpro_bonobo_updated", syncComp);
       window.removeEventListener("coachpro_prefs_updated", syncPrefs);
-      window.removeEventListener("coachpro_theme_changed", syncTheme);
     };
   }, [currentUser.id]);
 
@@ -118,20 +99,6 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
     soundController.playPop();
   };
 
-  const handleToggleDarkTheme = () => {
-    const next = !isDarkTheme;
-    setIsDarkTheme(next);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem("coachpro_theme", next ? "dark" : "light");
-      } catch {
-        // Ignore storage restriction
-      }
-      window.dispatchEvent(new CustomEvent("coachpro_theme_changed", { detail: { isDark: next } }));
-    }
-    soundController.playPop();
-  };
-
   const handleToggleSound = () => {
     const nextMuted = soundController.toggleMute();
     setSfxMuted(nextMuted);
@@ -150,15 +117,6 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
     const next = saveAccountPreferences(currentUser.id, {
       ...prefs,
       twoFactorEnabled: !prefs.twoFactorEnabled,
-    });
-    setPrefs(next);
-    soundController.playPop();
-  };
-
-  const handleToggleWeeklyEmail = () => {
-    const next = saveAccountPreferences(currentUser.id, {
-      ...prefs,
-      emailNotifications: !prefs.emailNotifications,
     });
     setPrefs(next);
     soundController.playPop();
@@ -415,30 +373,6 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
             </div>
           </div>
 
-          {/* Dark Mode Switch */}
-          <div className="px-4 py-3 min-h-[48px] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Moon className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-              <span className="text-xs sm:text-sm font-medium text-foreground">
-                {tx("Dark Mode", "Modo Oscuro")}
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isDarkTheme}
-              aria-label={tx("Toggle Dark Mode", "Alternar Modo Oscuro")}
-              onClick={handleToggleDarkTheme}
-              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer ${
-                isDarkTheme
-                  ? "bg-[#00b954] justify-end"
-                  : "bg-secondary border border-border justify-start"
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-primary shadow" />
-            </button>
-          </div>
-
           {/* Sound Effects Switch */}
           <div className="px-4 py-3 min-h-[48px] flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -455,54 +389,6 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               onClick={handleToggleSound}
               className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer ${
                 !sfxMuted
-                  ? "bg-[#00b954] justify-end"
-                  : "bg-secondary border border-border justify-start"
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-primary shadow" />
-            </button>
-          </div>
-
-          {/* Pro View Switch */}
-          <div className="px-4 py-3 min-h-[48px] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Zap className="w-4 h-4 text-warning" aria-hidden="true" />
-              <span className="text-xs sm:text-sm font-medium text-foreground">
-                {tx("Pro View (Minimalist)", "Vista Pro (Minimalista)")}
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={companion.mode === "pro_minimalist"}
-              aria-label={tx("Toggle Pro View", "Alternar Vista Pro")}
-              onClick={handleToggleProView}
-              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer ${
-                companion.mode === "pro_minimalist"
-                  ? "bg-[#00b954] justify-end"
-                  : "bg-secondary border border-border justify-start"
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-primary shadow" />
-            </button>
-          </div>
-
-          {/* Weekly Summary Email Switch */}
-          <div className="px-4 py-3 min-h-[48px] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Mail className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-              <span className="text-xs sm:text-sm font-medium text-foreground">
-                {tx("Weekly Summary Email", "Resumen Semanal por Correo")}
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs.emailNotifications}
-              aria-label={tx("Toggle Weekly Summary Email", "Alternar Resumen Semanal")}
-              onClick={handleToggleWeeklyEmail}
-              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer ${
-                prefs.emailNotifications
                   ? "bg-[#00b954] justify-end"
                   : "bg-secondary border border-border justify-start"
               }`}
