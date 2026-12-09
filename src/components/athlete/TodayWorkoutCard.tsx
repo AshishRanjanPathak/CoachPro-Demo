@@ -103,7 +103,7 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
             {session.dayName || "Strength & Conditioning Session"}
           </h2>
           <p className="text-muted-foreground text-xs sm:text-sm mt-1">
-            {session.programTitle || program?.title || "Strength Program"} • Coach {program?.coachName || "Sarah Jenkins, CSCS"}
+            {session.programTitle || program?.title || "Strength Program"} • Coach {program?.coachName || "Emilio Pazos"}
           </p>
         </div>
 

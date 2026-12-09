@@ -200,7 +200,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
           hasCheckedInToday,
           bananaInventory: bananaCount,
           hasCoachNudgeToday: Boolean(activeCoachNudgeName),
-          nudgeCoachName: activeCoachNudgeName || "Coach Sarah",
+          nudgeCoachName: activeCoachNudgeName || "Emilio Pazos",
           locale,
         })
       : [];

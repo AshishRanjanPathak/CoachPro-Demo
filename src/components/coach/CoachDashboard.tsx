@@ -84,18 +84,18 @@ export function CoachDashboard({
           <div className="flex items-center gap-3.5">
             <div className="relative">
               <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center text-brand text-base font-bold font-mono border border-border">
-                SJ
+                EP
               </div>
               <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-success ring-2 ring-card"></span>
             </div>
             <div className="flex flex-col">
               <span className="text-base sm:text-lg font-bold text-foreground tracking-tight">
-                Sarah Jenkins, CSCS
+                Emilio Pazos
               </span>
               <div className="flex items-center gap-2 text-muted-foreground text-xs mt-0.5">
                 <span className="font-mono">{athletes.length} {tx("Athletes", "Atletas")}</span>
                 <span>•</span>
-                <span className="font-mono">3 {tx("Programs", "Programas")}</span>
+                <span className="font-mono">RcTraining / Verin FC</span>
               </div>
             </div>
           </div>
@@ -193,7 +193,7 @@ export function CoachDashboard({
               <span>{injuredCount} {tx("Urgent", "Urgentes")}</span>
               <span className="text-sm font-normal text-muted-foreground">/ {highFatigueCount} {tx("Fatigue", "Fatiga")}</span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate">Maya Patel • {tx("Patellar Tendon", "Tendón Rotuliano")}</p>
+            <p className="text-xs text-muted-foreground mt-0.5 truncate">Miguel Gandara • {tx("Left Quad & Traps", "Cuádriceps Izq. / Trapecio")}</p>
           </div>
         </div>
 
@@ -213,9 +213,9 @@ export function CoachDashboard({
             </p>
           </div>
           <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden flex">
-            <div className="bg-destructive h-full" style={{ width: "25%" }} title="Maya (5.5h)"></div>
-            <div className="bg-warning h-full" style={{ width: "35%" }} title="Jordan (7.2h)"></div>
-            <div className="bg-success h-full" style={{ width: "40%" }} title="Alex (8.2h)"></div>
+            <div className="bg-destructive h-full" style={{ width: "25%" }} title="Miguel Gandara (5.5h)"></div>
+            <div className="bg-warning h-full" style={{ width: "35%" }} title="Iago (6.0h)"></div>
+            <div className="bg-success h-full" style={{ width: "40%" }} title="Pablo Pazos (8.0h)"></div>
           </div>
         </div>
 

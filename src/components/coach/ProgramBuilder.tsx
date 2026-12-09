@@ -794,7 +794,7 @@ export function ProgramBuilder() {
                   id="program-title-input"
                   name="programTitle"
                   type="text"
-                  placeholder="e.g. Apex Hypertrophy Mesocycle B"
+                  placeholder="e.g. Verin FC — Fuerza Block B"
                   value={title}
                   onChange={e => setTitle(e.target.value)}
                   required
@@ -882,7 +882,7 @@ export function ProgramBuilder() {
                     const athId = e.target.value;
                     setTargetAthleteId(athId);
                     const ath = state.athletes.find(a => a.id === athId);
-                    if (ath && (!title || title.startsWith("Apex") || title === "")) {
+                    if (ath && (!title || title.startsWith("Verin") || title.startsWith("RcTraining") || title === "")) {
                       setTitle(`${ath.name} - Personalized Block`);
                     }
                   }}

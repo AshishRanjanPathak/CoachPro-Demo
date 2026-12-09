@@ -105,6 +105,14 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   assert(roles.includes("org_admin"), "User role org_admin exists");
   assert(roles.includes("platform_admin"), "User role platform_admin exists");
 
+  const coaches = INITIAL_USERS.filter(u => u.role === "coach");
+  assert(
+    coaches.length === 1 &&
+      coaches[0].name === "Emilio Pazos" &&
+      coaches[0].email === "pazosseoaneemilio@gmail.com",
+    "Exactly one coach exists and is Emilio Pazos"
+  );
+
   // 4. Exercise catalog integrity
   assert(INITIAL_EXERCISES.length >= 8, "Exercise library has at least 8 foundational movements");
   const hasSquat = INITIAL_EXERCISES.some(e => e.name.includes("Squat"));
@@ -113,16 +121,18 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   assert(hasSquat && hasBench && hasDeadlift, "Big 3 compound lifts present in library");
 
   // 5. Athlete Profile validation
-  assert(INITIAL_ATHLETES.length >= 20, "Athlete roster contains full active roster (>= 20 athletes)");
-  const allHavePrograms = INITIAL_ATHLETES.every(a => !!a.assignedProgramId && !!a.assignedCoachId);
-  assert(allHavePrograms, "All athletes have valid coach and program relationships");
+  assert(INITIAL_ATHLETES.length === 30, "Athlete roster contains exact 30 cleaned athletes from SQL");
+  const allHavePrograms = INITIAL_ATHLETES.every(
+    a => !!a.assignedProgramId && a.assignedCoachId === "usr-coach-1" && a.assignedCoachName === "Emilio Pazos"
+  );
+  assert(allHavePrograms, "All athletes are assigned solely to Coach Emilio Pazos");
 
-  const alex = INITIAL_ATHLETES.find(a => a.id === "usr-athlete-1");
-  assert(!!alex, "Active athlete Alex Chen exists in store");
-  assert(typeof alex?.age === "number" && alex.age > 0, "Athlete profile contains valid age");
-  assert(typeof alex?.heightCm === "number" && alex.heightCm > 0, "Athlete profile contains valid height (cm)");
-  assert(typeof alex?.weightKg === "number" && alex.weightKg > 0, "Athlete profile contains valid weight (kg)");
-  assert(!!alex?.experienceLevel, "Athlete profile contains experience level");
+  const pablo = INITIAL_ATHLETES.find(a => a.id === "usr-athlete-1");
+  assert(!!pablo && pablo.name === "Pablo Pazos", "Primary active athlete Pablo Pazos exists in store");
+  assert(typeof pablo?.age === "number" && pablo.age > 0, "Athlete profile contains valid age");
+  assert(typeof pablo?.heightCm === "number" && pablo.heightCm > 0, "Athlete profile contains valid height (cm)");
+  assert(typeof pablo?.weightKg === "number" && pablo.weightKg > 0, "Athlete profile contains valid weight (kg)");
+  assert(!!pablo?.experienceLevel, "Athlete profile contains experience level");
 
   // 6. Program structure validation
   assert(INITIAL_PROGRAMS.length >= 1, "At least 1 periodized program template is published");
@@ -445,10 +455,10 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   // 35. Program Builder & Athlete Assignment Logic
   const sampleProgram: Program = {
     id: "prog-hypertrophy-99",
-    title: "Apex Hypertrophy Block C",
+    title: "Verin FC — Fuerza Block C",
     description: "High volume mesocycle",
     coachId: "usr-coach-1",
-    coachName: "Coach Marcus",
+    coachName: "Emilio Pazos",
     targetWeeks: 8,
     level: "advanced",
     days: [
@@ -817,9 +827,9 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Changing password stores salted hash, rejects old password, and validates new password"
   );
 
-  const initialsUri = createInitialsAvatarDataUrl("Sarah Jenkins");
+  const initialsUri = createInitialsAvatarDataUrl("Emilio Pazos");
   assert(
-    initialsUri.startsWith("data:image/svg+xml") && initialsUri.includes("SJ"),
+    initialsUri.startsWith("data:image/svg+xml") && initialsUri.includes("EP"),
     "Initials avatar generator builds clean monogram SVG URI"
   );
 
@@ -904,7 +914,7 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     hasCheckedInToday: false,
     bananaInventory: 0,
     hasCoachNudgeToday: true,
-    nudgeCoachName: "Coach Sarah",
+    nudgeCoachName: "Emilio Pazos",
     locale: "en",
   });
   assert(

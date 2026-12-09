@@ -92,7 +92,7 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {tx("Coach:", "Entrenadora:")} <span className="font-medium text-foreground">{athlete?.assignedCoachName || "Sarah Jenkins, CSCS"}</span>
+                  {tx("Coach:", "Entrenador:")} <span className="font-medium text-foreground">{athlete?.assignedCoachName || "Emilio Pazos"}</span>
                   {athlete?.squad && (
                     <span className="hidden sm:inline"> • {tx("Squad:", "Grupo:")} <span className="font-medium text-foreground">{athlete.squad}</span></span>
                   )}

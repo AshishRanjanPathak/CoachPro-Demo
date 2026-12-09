@@ -911,7 +911,7 @@ export function ProfileSettingsDialog({
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="text-xs font-semibold text-foreground">{tx("Share Soreness Notes with Coach", "Compartir Notas de Molestias")}</p>
-                        <p className="text-[11px] text-muted-foreground">{tx("Let Coach Sarah see daily check-in notes", "Permite que Sarah vea tus notas diarias")}</p>
+                        <p className="text-[11px] text-muted-foreground">{tx("Let Emilio Pazos see daily check-in notes", "Permite que Emilio vea tus notas diarias")}</p>
                       </div>
                       <Switch
                         checked={prefs.shareRecoveryWithCoach}

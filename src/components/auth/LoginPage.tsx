@@ -21,7 +21,7 @@ export function LoginPage() {
   const { login, state } = useAuth();
   const { tx } = useLanguage();
   const [selectedRole, setSelectedRole] = useState<"athlete" | "coach" | "admin">("coach");
-  const [email, setEmail] = useState("sarah@apexperformance.com");
+  const [email, setEmail] = useState("pazosseoaneemilio@gmail.com");
   const [password, setPassword] = useState("password123");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function LoginPage() {
         "Accede a tus entrenamientos, registra tu recuperación y sigue tu progreso."
       ),
       btnText: tx("Sign in to Athlete Space", "Entrar al Espacio Atleta"),
-      defaultEmail: "alex.chen@example.com",
+      defaultEmail: "p.pablopazos@gmail.com",
       icon: <Dumbbell className="w-4 h-4" />
     },
     coach: {
@@ -48,18 +48,18 @@ export function LoginPage() {
         "Gestiona tus atletas, avisos prioritarios, programas e informes."
       ),
       btnText: tx("Sign in to Coach Console", "Entrar a Consola Coach"),
-      defaultEmail: "sarah@apexperformance.com",
+      defaultEmail: "pazosseoaneemilio@gmail.com",
       icon: <Activity className="w-4 h-4" />
     },
     admin: {
       actualRole: "platform_admin" as UserRole,
       title: tx("Admin", "Admin"),
       copy: tx(
-        "Manage your organization, team seats, billing, and SaaS infrastructure.",
-        "Administra tu organización, miembros, facturación y auditoría."
+        "Manage your organization, team seats, and access security logs.",
+        "Administra tu organización, accesos de atletas y registros de seguridad."
       ),
       btnText: tx("Sign in to Platform Admin", "Entrar a Panel Admin"),
-      defaultEmail: "elena@coachpro.io",
+      defaultEmail: "director@coachpro.com",
       icon: <Shield className="w-4 h-4" />
     }
   };

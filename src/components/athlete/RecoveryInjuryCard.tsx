@@ -120,8 +120,8 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
           <div className="text-xs min-w-0">
             <span className="font-bold text-foreground block">
               {tx(
-                "Active Injury Flagged with Coach Sarah",
-                "Molestia Activa Reportada a Coach Sarah"
+                "Active Injury Flagged with Coach Emilio Pazos",
+                "Molestia Activa Reportada a Emilio Pazos"
               )}
             </span>
             <span className="text-muted-foreground mt-0.5 block break-words">
@@ -421,8 +421,8 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                         "Ej. Pinchazo leve abajo en la sentadilla (opcional)…"
                       )
                     : tx(
-                        "Add a quick note for Coach Sarah (optional)…",
-                        "Añade una nota rápida para Coach Sarah (opcional)…"
+                        "Add a quick note for Emilio Pazos (optional)…",
+                        "Añade una nota rápida para Emilio Pazos (opcional)…"
                       )
                 }
                 className="w-full min-h-[44px] bg-secondary/70 text-foreground placeholder:text-muted-foreground text-sm sm:text-xs rounded-lg px-3 py-2 border border-border focus:border-[#4ae176] focus:outline-none"
@@ -438,7 +438,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
           >
             {submitted ? (
               <span className="flex items-center gap-2" role="status" aria-live="polite">
-                <span>{tx("Synced with Coach Sarah", "Sincronizado con Coach Sarah")}</span>
+                <span>{tx("Synced with Emilio Pazos", "Sincronizado con Emilio Pazos")}</span>
                 <CheckCheck className="w-5 h-5" aria-hidden="true" />
               </span>
             ) : (

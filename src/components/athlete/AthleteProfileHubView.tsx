@@ -163,7 +163,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 truncate">
-                {program?.title || tx("Apex Strength & Hypertrophy", "Fuerza e Hipertrofia")}
+                {program?.title || tx("Verin FC & RcTraining — Fuerza", "Verin FC & RcTraining — Fuerza")}
               </p>
             </div>
           </div>

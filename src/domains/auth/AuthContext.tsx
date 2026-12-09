@@ -277,7 +277,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         id: `session-${Date.now()}`,
         athleteId: "usr-athlete-1",
         programId: "prog-1",
-        programTitle: "Apex Strength & Hypertrophy Block A",
+        programTitle: "Verin FC & RcTraining — Fuerza Block A",
         dayName: "Day 1: Lower Body Strength (Squat Focus)",
         dayNumber: 1,
         status: "in_progress",
@@ -384,7 +384,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       messages: [...prev.messages, newMsg]
     }));
 
-    // Friendly instant Coach Sarah reply when athlete sends a quick chat in demo mode
+    // Friendly instant Coach Emilio reply when athlete sends a quick chat in demo mode
     if (currentUser.role === "athlete" && recipientId === "usr-coach-1") {
       const lower = content.toLowerCase();
       const isEs = getSavedLocale() === "es";
@@ -416,7 +416,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           id: `msg-reply-${Date.now()}`,
           conversationId: `conv-${senderId}-usr-coach-1`,
           senderId: "usr-coach-1",
-          senderName: "Sarah Jenkins, CSCS",
+          senderName: "Emilio Pazos",
           senderRole: "coach",
           recipientId: senderId,
           content: coachReply,
@@ -434,7 +434,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const buildNudgeMessage = (athlete: AthleteProfile): Message => {
     const firstName = athlete.name.split(" ")[0];
     const isEs = getSavedLocale() === "es";
-    const coachFirst = currentUser.name.split(" ")[0] || "Sarah";
+    const coachFirst = currentUser.name.split(" ")[0] || "Emilio";
     return {
       id: `msg-nudge-${Date.now()}-${athlete.id}`,
       conversationId: `conv-${athlete.id}-${currentUser.id}`,

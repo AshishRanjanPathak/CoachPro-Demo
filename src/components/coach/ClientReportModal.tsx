@@ -71,7 +71,7 @@ export function ClientReportModal({ open, onOpenChange, athlete, program }: Clie
             <div>
               <span className="text-muted-foreground uppercase tracking-wider block font-medium">Head Coach</span>
               <span className="font-bold text-foreground text-sm mt-0.5 block">{athlete.assignedCoachName}</span>
-              <span className="text-muted-foreground">Apex Performance</span>
+              <span className="text-muted-foreground">RcTraining • Verin FC</span>
             </div>
             <div>
               <span className="text-muted-foreground uppercase tracking-wider block font-medium">Active Block</span>

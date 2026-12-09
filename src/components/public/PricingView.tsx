@@ -58,7 +58,7 @@ export function PricingView() {
       monthlyPrice: 499,
       annualPrice: 399,
       features: [
-        tx("Unlimited athlete seats & coaches", "Atletas y entrenadores ilimitados"),
+        tx("Unlimited athlete seats & head coach access", "Atletas ilimitados y acceso de entrenador principal"),
         tx("Multi-tenant permissions & team isolation", "Permisos multiequipo aislados"),
         tx("Audit trail & compliance export", "Historial de auditoría y exportación"),
         tx("Custom API & gym data export", "API personalizada y exportación de datos"),

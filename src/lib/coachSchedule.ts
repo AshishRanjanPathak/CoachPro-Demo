@@ -368,7 +368,7 @@ export function loadCoachNudges(): CoachNudgeRecord[] {
 
 export function recordCoachNudge(
   athleteId: string,
-  coachName: string = "Coach Sarah"
+  coachName: string = "Emilio Pazos"
 ): CoachNudgeRecord {
   const now = new Date();
   const entry: CoachNudgeRecord = {

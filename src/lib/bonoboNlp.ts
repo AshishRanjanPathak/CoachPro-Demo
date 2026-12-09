@@ -253,10 +253,10 @@ export function parseBonoboNaturalLanguage(
         clinicalAlert:
           locale === "es"
             ? severity === "severe"
-              ? "⚠️ Dolor severo detectado. Al confirmar, se avisará de inmediato a tu entrenadora Sarah."
+              ? "⚠️ Dolor severo detectado. Al confirmar, se avisará de inmediato a tu entrenador Emilio Pazos."
               : "ℹ️ Molestia reportada. Al confirmar, se registrará en tu recuperación y se notificará a tu coach."
             : severity === "severe"
-              ? "⚠️ Severe pain detected. Confirming will immediately flag your profile on Coach Sarah's Priority Attention Queue."
+              ? "⚠️ Severe pain detected. Confirming will immediately flag your profile on Coach Emilio Pazos's Attention Queue."
               : "ℹ️ Pain reported. Confirming will log your recovery check-in and alert your coach."
       }
     };

@@ -42,7 +42,7 @@ export function OrgOverview() {
                 {tx("Active Roster Size", "Tamaño del Equipo")}
               </div>
               <div className="text-lg font-bold text-foreground tabular-nums mt-0.5">
-                {state.athletes.length} {tx("Athletes / 2 Coaches", "Atletas / 2 Coaches")}
+                {state.athletes.length} {tx("Athletes / 1 Coach", "Atletas / 1 Entrenador")}
               </div>
             </div>
           </div>
@@ -71,8 +71,8 @@ export function OrgOverview() {
           <CardTitle>{tx("Team Roster & Seat Allocation", "Equipo y Licencias")}</CardTitle>
           <CardDescription>
             {tx(
-              "Authorized coaches and athletes within the Apex High Performance tenant boundary",
-              "Entrenadores y atletas autorizados en esta organización"
+              "Authorized head coach (Emilio Pazos) and athletes within RcTraining • Verin FC",
+              "Entrenador principal (Emilio Pazos) y atletas autorizados en RcTraining • Verin FC"
             )}
           </CardDescription>
         </CardHeader>

@@ -42,7 +42,7 @@ export function CheckInCard() {
         </div>
         <CardTitle className="mt-1">Athlete Daily Check-In</CardTitle>
         <CardDescription>
-          Log your daily soreness, sleep, and readiness for Coach Sarah before training.
+          Log your daily soreness, sleep, and readiness for Emilio Pazos before training.
         </CardDescription>
       </CardHeader>
 

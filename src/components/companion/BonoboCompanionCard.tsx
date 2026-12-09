@@ -54,7 +54,7 @@ const COMPANION_QUOTES: Record<string, string[]> = {
   ],
   caring: [
     "Sore days matter too — recovery is when the muscles actually level up.",
-    "Logged for Coach Sarah! Go drink water and spare the knees today.",
+    "Logged for Coach Emilio! Go drink water and spare the knees today.",
     "Rest like a champ today so tomorrow's weights feel weightless.",
     "Listen to your joints, not your ego!"
   ],
@@ -105,7 +105,7 @@ const COMPANION_QUOTES_ES: Record<string, string[]> = {
   ],
   caring: [
     "Los días suaves también cuentan — el músculo crece descansando.",
-    "¡Avisado para Sarah! Toma agua y cuida las rodillas hoy.",
+    "¡Avisado para Emilio! Toma agua y cuida las rodillas hoy.",
     "Descansa como campeón hoy para volar mañana con los pesos.",
     "¡Escucha tus articulaciones, no a tu ego!"
   ],

@@ -605,7 +605,7 @@ export function AthleteProfileView({ athlete, onBack }: AthleteProfileViewProps)
                   onChange={(e) => setCustomTitle(e.target.value)}
                   required
                   className="text-sm font-semibold h-11 rounded-xl"
-                  placeholder="e.g. Maya Patel - Patellar Rehab Block"
+                  placeholder="e.g. Miguel Gandara - Readaptación Muscular"
                 />
               </div>
 

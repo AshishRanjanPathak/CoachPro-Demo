@@ -304,7 +304,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         </div>
       )}
 
-      {/* Coach Sarah's Friendly Nudge Card */}
+      {/* Coach Emilio Pazos Friendly Nudge Card */}
       {!isCompleted && coachNudge && (
         <section className="relative bg-card rounded-2xl border border-border border-l-4 border-l-warning p-4 shadow-xs">
           <button
@@ -354,7 +354,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
             {tx("Week", "Sem.")} {weekRangeText}
           </p>
           <h1 className="text-sm sm:text-base font-extrabold text-foreground leading-snug">
-            {program?.title || tx("Apex Strength & Hypertrophy", "Fuerza e Hipertrofia")}
+            {program?.title || tx("Verin FC & RcTraining — Fuerza", "Verin FC & RcTraining — Fuerza")}
           </h1>
         </div>
         <button
@@ -804,8 +804,8 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {tx(
-                "Reporting pain or soreness automatically protects your streak and alerts Coach Sarah.",
-                "Reportar dolor protege tu racha y avisa a Coach Sarah al instante."
+                "Reporting pain or soreness automatically protects your streak and alerts Emilio Pazos.",
+                "Reportar dolor protege tu racha y avisa a Emilio Pazos al instante."
               )}
             </DialogDescription>
           </DialogHeader>

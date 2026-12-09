@@ -40,7 +40,7 @@ export function getAthleteReminders({
   hasCheckedInToday,
   bananaInventory,
   hasCoachNudgeToday = false,
-  nudgeCoachName = "Coach Sarah",
+  nudgeCoachName = "Emilio Pazos",
   locale = "en",
 }: ComputeReminderParams): AthleteReminder[] {
   const isEs = locale === "es";

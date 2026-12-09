@@ -418,12 +418,12 @@ export function WorkoutLessonRunner({
               </div>
             </div>
 
-            {/* Quick 1-Tap Session Effort Feedback Card for Coach Sarah */}
+            {/* Quick 1-Tap Session Effort Feedback Card for Coach Emilio Pazos */}
             <div className="w-full rounded-xl border border-border bg-card/80 p-4 mb-5 text-left space-y-3 relative z-10">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
-                    {tx("COACH SARAH", "ENTRENADORA SARAH")}
+                    {tx("COACH EMILIO PAZOS", "ENTRENADOR EMILIO PAZOS")}
                   </p>
                   <h3 className="text-sm font-bold text-foreground mt-0.5">
                     {tx("How tough was today?", "¿Qué tan duro fue hoy?")}
