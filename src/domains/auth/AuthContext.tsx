@@ -7,14 +7,33 @@ import { addCompanionXp, awardEarnedBananas, recordCompletedWorkoutDate, recordP
 import { offlineSyncManager } from "@/lib/offlineSync";
 import { getSavedLocale } from "@/lib/i18n";
 import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
+import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
+
+export interface ServerSessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  athleteId?: string;
+  squad?: string;
+  organizationId: string;
+  organizationName: string;
+  locale?: "en" | "es";
+  onboardingCompletedAt?: string | null;
+}
 
 interface AuthContextType {
   state: CoachProState;
   isAuthenticated: boolean;
+  authLoading: boolean;
+  needsOnboarding: boolean;
+  isCoachEmilio: boolean;
   currentRole: UserRole;
   currentUser: User;
   login: (role: UserRole, email?: string) => void;
-  logout: () => void;
+  applyServerSession: (serverUser: ServerSessionUser, needsOnboarding?: boolean) => void;
+  completeOnboardingSession: (updates?: Partial<Pick<AthleteProfile, "name" | "age" | "heightCm" | "weightKg" | "trainingGoal">>) => void;
+  logout: () => Promise<void>;
   setRole: (role: UserRole) => void;
   addWorkoutSet: (set: Omit<WorkoutSet, "id" | "completedAt">) => void;
   addWorkoutSets: (sets: Omit<WorkoutSet, "id" | "completedAt">[]) => string[];
@@ -41,29 +60,164 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<CoachProState>(loadSavedState);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [needsOnboarding, setNeedsOnboarding] = useState<boolean>(false);
+  const [activeUserId, setActiveUserId] = useState<string | null>(null);
 
   // Sync to localStorage
   useEffect(() => {
     saveState(state);
   }, [state]);
 
+  const applyServerSession = (serverUser: ServerSessionUser, onboardingPending = false) => {
+    setState((prev) => {
+      const existingUser = prev.users.find(
+        (u) => u.id === serverUser.id || u.email.toLowerCase() === serverUser.email.toLowerCase()
+      );
+      const normalizedUser: User = {
+        id: serverUser.id,
+        name: serverUser.name,
+        email: serverUser.email,
+        role: serverUser.role,
+        avatarUrl: existingUser?.avatarUrl,
+        organizationId: serverUser.organizationId,
+        organizationName: serverUser.organizationName,
+      };
+      const updatedUsers = existingUser
+        ? prev.users.map((u) => (u.id === existingUser.id ? { ...u, ...normalizedUser } : u))
+        : [...prev.users, normalizedUser];
+
+      // Ensure invited athlete exists in local workspace state cleanly (no orphaned UI lookups)
+      let updatedAthletes = prev.athletes;
+      if (serverUser.role === "athlete") {
+        const athKey = serverUser.athleteId || serverUser.id;
+        const hasAthlete = prev.athletes.some(
+          (a) => a.id === athKey || a.id === serverUser.id || a.email.toLowerCase() === serverUser.email.toLowerCase()
+        );
+        if (!hasAthlete) {
+          const newAthlete: AthleteProfile = {
+            id: serverUser.id,
+            name: serverUser.name,
+            email: serverUser.email,
+            avatarUrl: createInitialsAvatarDataUrl(serverUser.name),
+            status: "active",
+            squad: serverUser.squad || "Verin FC",
+            sleepHours: 7.5,
+            age: 22,
+            heightCm: 178,
+            weightKg: 74,
+            experienceLevel: `${serverUser.squad || "Verin FC"} • Athlete`,
+            assignedCoachId: "usr-coach-1",
+            assignedCoachName: "Emilio Pazos",
+            assignedProgramId: prev.programs[0]?.id || "prog-1",
+            assignedProgramTitle: prev.programs[0]?.title || "Verin FC & RcTraining — Fuerza Block A",
+            scheduledWeekdays: ["tue", "wed", "thu", "fri"],
+            totalWorkoutsCompleted: 0,
+            adherencePercentage: 100,
+            currentStreakDays: 0,
+            lastWorkoutDate: "",
+            recentPrCount: 0,
+            trainingGoal: "Fuerza y acondicionamiento",
+            fatigueLevel: "low",
+            readinessScore: 8,
+            injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
+            priorityRank: 5,
+          };
+          updatedAthletes = [newAthlete, ...prev.athletes];
+        }
+      }
+
+      return {
+        ...prev,
+        currentRole: serverUser.role,
+        users: updatedUsers,
+        athletes: updatedAthletes,
+      };
+    });
+    setActiveUserId(serverUser.id);
+    setNeedsOnboarding(Boolean(onboardingPending));
+    setIsAuthenticated(true);
+  };
+
+  // Hydrate authenticated session securely from HttpOnly cookie via /api/auth/me on mount
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (!active) return;
+        if (!res.ok) {
+          setAuthLoading(false);
+          return;
+        }
+        const json = await res.json();
+        if (active && json?.success && json?.data?.user) {
+          applyServerSession(json.data.user, Boolean(json.data.needsOnboarding));
+        }
+        if (active) setAuthLoading(false);
+      })
+      .catch(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const currentRole = state.currentRole;
-  const currentUser = state.users.find(u => u.role === currentRole) || state.users[0];
+  const currentUser =
+    (activeUserId ? state.users.find((u) => u.id === activeUserId) : undefined) ||
+    state.users.find((u) => u.role === currentRole) ||
+    state.users[0];
+
+  const isCoachEmilio =
+    isAuthenticated &&
+    currentUser.role === "coach" &&
+    currentUser.email.toLowerCase() === "pazosseoaneemilio@gmail.com";
 
   const login = (role: UserRole, email?: string) => {
     if (email) {
-      const match = state.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+      const match = state.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
       if (match) {
-        setState(prev => ({ ...prev, currentRole: match.role }));
+        setState((prev) => ({ ...prev, currentRole: match.role }));
+        setActiveUserId(match.id);
         setIsAuthenticated(true);
         return;
       }
     }
-    setState(prev => ({ ...prev, currentRole: role }));
+    setState((prev) => ({ ...prev, currentRole: role }));
     setIsAuthenticated(true);
   };
 
-  const logout = () => {
+  const completeOnboardingSession = (
+    updates?: Partial<Pick<AthleteProfile, "name" | "age" | "heightCm" | "weightKg" | "trainingGoal">>
+  ) => {
+    if (updates && currentUser) {
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === currentUser.id && updates.name ? { ...u, name: updates.name } : u
+        ),
+        athletes: prev.athletes.map((a) =>
+          a.id === currentUser.id || a.email.toLowerCase() === currentUser.email.toLowerCase()
+            ? { ...a, ...updates }
+            : a
+        ),
+      }));
+    }
+    setNeedsOnboarding(false);
+  };
+
+  const logout = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+    } catch {
+      // Clear local state cleanly even if offline
+    }
+    setActiveUserId(null);
+    setNeedsOnboarding(false);
     setIsAuthenticated(false);
   };
 
@@ -688,9 +842,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         state,
         isAuthenticated,
+        authLoading,
+        needsOnboarding,
+        isCoachEmilio,
         currentRole,
         currentUser,
         login,
+        applyServerSession,
+        completeOnboardingSession,
         logout,
         setRole,
         addWorkoutSet,

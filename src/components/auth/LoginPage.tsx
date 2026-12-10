@@ -3,9 +3,9 @@
 import React, { useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { UserRole } from "@/types";
-import { verifyUserPassword } from "@/lib/accountSecurity";
 import { useLanguage } from "@/lib/i18n";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
+import { InviteOnboardingFlow } from "@/components/auth/InviteOnboardingFlow";
 import {
   Dumbbell,
   Activity,
@@ -14,19 +14,22 @@ import {
   EyeOff,
   ArrowRight,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  KeyRound,
 } from "lucide-react";
 
 export function LoginPage() {
-  const { login, state } = useAuth();
+  const { applyServerSession } = useAuth();
   const { tx } = useLanguage();
   const [selectedRole, setSelectedRole] = useState<"athlete" | "coach" | "admin">("coach");
   const [email, setEmail] = useState("pazosseoaneemilio@gmail.com");
   const [password, setPassword] = useState("password123");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [inviteActivationNeeded, setInviteActivationNeeded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
+  const [showInviteClaim, setShowInviteClaim] = useState(false);
 
   const roleMeta = {
     athlete: {
@@ -84,32 +87,61 @@ export function LoginPage() {
     }
 
     setErrorMsg(null);
+    setInfoNotice(null);
+    setInviteActivationNeeded(false);
     setIsLoading(true);
 
-    // Check stored salted password hash when signing into a known account
-    const matchedUser = state.users.find(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-    );
-    if (matchedUser) {
-      const valid = await verifyUserPassword(matchedUser.id, password);
-      if (!valid) {
-        setIsLoading(false);
-        setErrorMsg(tx("Incorrect password for this account.", "Contraseña incorrecta para esta cuenta."));
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const json = await res.json();
+
+      if (!res.ok || !json?.success || !json?.data?.user) {
+        const errCode = json?.error?.code;
+        if (errCode === "INVITE_ACTIVATION_REQUIRED") {
+          setInviteActivationNeeded(true);
+        }
+        setErrorMsg(
+          json?.error?.message ||
+            tx(
+              "Account not active or invalid credentials. Ask Coach Emilio Pazos for an invite.",
+              "Cuenta no activa o credenciales incorrectas. Pide una invitación a Emilio Pazos."
+            )
+        );
         return;
       }
-    }
 
-    setTimeout(() => {
-      login(currentInfo.actualRole, email);
-    }, 350);
+      applyServerSession(json.data.user, Boolean(json.data.needsOnboarding));
+    } catch {
+      setErrorMsg(tx("Network error during sign-in. Please retry.", "Error de red al iniciar sesión."));
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleGoogleAuth = () => {
-    setInfoNotice(tx("Connecting to Google Workspace Single Sign-On...", "Conectando con Google Workspace SSO..."));
-    setTimeout(() => {
-      login(currentInfo.actualRole, email);
-    }, 700);
+    setErrorMsg(null);
+    setInfoNotice(
+      tx(
+        "Google SSO is restricted strictly to invited active accounts. Sign in with your verified email & password or claim a WhatsApp invitation code.",
+        "El acceso con Google está restringido a cuentas activadas por invitación. Inicia sesión con tu correo o verifica tu código de invitación."
+      )
+    );
   };
+
+  if (showInviteClaim) {
+    return (
+      <InviteOnboardingFlow
+        initialEmail={email}
+        initialStep={1}
+        onBackToLogin={() => setShowInviteClaim(false)}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen w-full bg-background text-foreground flex flex-col justify-between p-4 sm:p-6 antialiased selection:bg-brand/20">
@@ -262,9 +294,20 @@ export function LoginPage() {
 
             {/* Error Feedback Banner */}
             {errorMsg && (
-              <div role="alert" aria-live="polite" className="flex items-center gap-2 p-3 rounded-lg bg-destructive/15 border border-destructive/20 text-destructive text-xs">
-                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{errorMsg}</span>
+              <div role="alert" aria-live="polite" className="flex flex-col gap-2 p-3 rounded-lg bg-destructive/15 border border-destructive/20 text-destructive text-xs">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{errorMsg}</span>
+                </div>
+                {inviteActivationNeeded && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInviteClaim(true)}
+                    className="self-start px-3 py-1.5 rounded-lg bg-brand text-brand-foreground font-bold text-xs cursor-pointer"
+                  >
+                    {tx("Activate with 6-digit code →", "Activar con código de 6 dígitos →")}
+                  </button>
+                )}
               </div>
             )}
 
@@ -324,24 +367,21 @@ export function LoginPage() {
             <span>{tx("Continue with Google Workspace", "Continuar con Google Workspace")}</span>
           </button>
 
-          {/* Access Request Prompt */}
-          <div className="pt-1 text-center">
-            <p className="text-xs text-muted-foreground">
-              {tx("Don’t have an account?", "¿No tienes una cuenta?")}{" "}
-              <button
-                type="button"
-                onClick={() =>
-                  setInfoNotice(
-                    tx(
-                      "Enterprise access request form dispatched to admissions.",
-                      "Solicitud de acceso enviada al equipo de soporte."
-                    )
-                  )
-                }
-                className="font-semibold text-brand hover:underline ml-1 cursor-pointer"
-              >
-                {tx("Request access", "Solicitar acceso")}
-              </button>
+          {/* First-Time Invited Athlete Activation CTA */}
+          <div className="pt-1 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setShowInviteClaim(true)}
+              className="w-full min-h-[48px] rounded-xl bg-secondary hover:bg-secondary/80 border border-brand/30 text-foreground text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4 text-brand" aria-hidden="true" />
+              <span>{tx("First-Time Athlete? Verify Invitation Code", "¿Primera vez aquí? Verificar Código de Invitación")}</span>
+            </button>
+            <p className="text-[11px] text-center text-muted-foreground">
+              {tx(
+                "Invited athletes only. No public registration — contact Coach Emilio Pazos for your private link.",
+                "Solo atletas invitados. Sin registro público — pide tu enlace privado a Emilio Pazos."
+              )}
             </p>
           </div>
         </div>

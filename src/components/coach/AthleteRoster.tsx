@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AthleteProfileView } from "@/components/coach/AthleteProfileView";
+import { CoachInviteManager } from "@/components/coach/CoachInviteManager";
 import {
   Search,
   ChevronRight,
@@ -241,6 +242,9 @@ export function AthleteRoster() {
           ></div>
         </div>
       </div>
+
+      {/* 1A. Emilio-Only WhatsApp-First Athlete Invitations & Access Control */}
+      <CoachInviteManager />
 
       {/* 1B. Monday - Sunday Daily Scheduled Sessions Strip (Zero clutter) */}
       <div className="bg-card rounded-xl p-3.5 sm:p-4 border border-border shadow-xs space-y-3">

@@ -1,0 +1,48 @@
+import { NextRequest } from "next/server";
+import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
+import { onboardingProfileInputSchema } from "@/lib/schemas/auth";
+import { completeAthleteOnboarding, getClientIpFromHeaders } from "@/lib/server/authVault";
+import {
+  attachSessionCookie,
+  getSessionFromRequest,
+  sanitizePublicUser,
+} from "@/lib/server/cookies";
+
+export const POST = withApiHandler(
+  async (req: NextRequest, { requestId, startTime }) => {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return apiError("Authentication required", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
+    }
+
+    const json = await req.json();
+    const parsed = onboardingProfileInputSchema.parse(json);
+
+    const res = await completeAthleteOnboarding({
+      session,
+      name: parsed.name,
+      locale: parsed.locale,
+      ipAddress: getClientIpFromHeaders(req.headers),
+    });
+
+    if (!res.ok || !res.user || !res.sessionToken) {
+      return apiError("Failed to save onboarding", "ONBOARDING_FAILED", 400, requestId, undefined, startTime);
+    }
+
+    const response = apiSuccess(
+      {
+        completed: true,
+        skipped: parsed.skip,
+        user: sanitizePublicUser(res.user),
+      },
+      requestId,
+      startTime,
+      200
+    );
+    attachSessionCookie(response, req, res.sessionToken);
+    return response;
+  },
+  {
+    rateLimit: { maxRequests: 20, windowMs: 15 * 60 * 1000 },
+  }
+);

@@ -85,18 +85,39 @@ export interface ApiHandlerOptions {
     maxRequests: number;
     windowMs: number;
   };
+  requireSameOrigin?: boolean;
+}
+
+function isSameOriginValid(req: NextRequest): boolean {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    return true;
+  }
+  const origin = req.headers.get("origin");
+  if (!origin) return true; // Non-browser clients / same-origin fetch without Origin header
+  try {
+    const originHost = new URL(origin).host;
+    const reqHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    return Boolean(reqHost && originHost === reqHost);
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Higher-Order Route Wrapper for Next.js App Router API Routes.
- * Automatically handles CORS, X-Request-ID tracing, Rate Limiting, Zod validation errors,
- * unhandled exception boundaries, and structured JSON access logs.
+ * Automatically handles Same-Origin CSRF checks, X-Request-ID tracing, Rate Limiting,
+ * Zod validation errors, unhandled exception boundaries, and structured JSON access logs.
  */
 export function withApiHandler(handler: ApiRouteHandler, options?: ApiHandlerOptions) {
   return async (req: NextRequest): Promise<NextResponse> => {
     const startTime = Date.now();
     const requestId = generateRequestId(req);
     const reqLogger = logger.withRequestId(requestId);
+
+    if (options?.requireSameOrigin !== false && !isSameOriginValid(req)) {
+      reqLogger.warn("Blocked cross-origin state mutation attempt", { path: req.nextUrl.pathname });
+      return apiError("Cross-origin request rejected", "CSRF_ORIGIN_MISMATCH", 403, requestId, undefined, startTime);
+    }
 
     // Rate Limiting check if configured
     if (options?.rateLimit) {

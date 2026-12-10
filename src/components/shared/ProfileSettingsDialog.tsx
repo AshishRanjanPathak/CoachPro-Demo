@@ -204,39 +204,42 @@ export function ProfileSettingsDialog({
     setPwSubmitting(true);
 
     try {
-      const res = await changePasswordProtected({
+      const serverRes = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+          signOutOtherSessions,
+        }),
+      });
+      const serverJson = await serverRes.json();
+
+      if (!serverRes.ok || !serverJson?.success) {
+        const msg = serverJson?.error?.message || tx("Unable to update password.", "No se pudo actualizar la contraseña.");
+        setPwError(msg);
+        return;
+      }
+
+      // Sync client security metadata timestamp alongside server hash rotation
+      await changePasswordProtected({
         userId: currentUser.id,
         currentPassword,
         newPassword,
         confirmPassword,
         signOutOtherSessions,
-      });
+      }).catch(() => undefined);
 
-      if (!res.success) {
-        let translatedErr = res.error || tx("Unable to update password.", "No se pudo actualizar la contraseña.");
-        if (isEs && res.error) {
-          if (res.error.includes("Please enter your current")) translatedErr = "Ingresa tu contraseña actual.";
-          else if (res.error.includes("Current password is incorrect")) translatedErr = "La contraseña actual es incorrecta.";
-          else if (res.error.includes("Too many incorrect")) translatedErr = "Demasiados intentos incorrectos. Espera unos segundos.";
-          else if (res.error.includes("at least 8")) translatedErr = "Mínimo 8 caracteres incluyendo letras y número o símbolo.";
-          else if (res.error.includes("must be different")) translatedErr = "La nueva contraseña debe ser distinta de la actual.";
-          else if (res.error.includes("do not match")) translatedErr = "La nueva contraseña y la confirmación no coinciden.";
-        }
-        setPwError(translatedErr);
-        if (res.lockedSecondsRemaining) {
-          setLockSeconds(res.lockedSecondsRemaining);
-        }
-        return;
-      }
-
-      setPwUpdatedAt(res.updatedAt || new Date().toISOString());
+      setPwUpdatedAt(new Date().toISOString());
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setPwSuccess(
         signOutOtherSessions
-          ? tx("Password updated securely and other sessions signed out.", "Contraseña actualizada y demás sesiones cerradas.")
-          : tx("Password updated securely. Use your new password on next sign-in.", "Contraseña actualizada. Úsala en tu próximo inicio de sesión.")
+          ? tx("Password updated securely on server and other sessions signed out.", "Contraseña actualizada en servidor y demás sesiones cerradas.")
+          : tx("Password updated securely on server. Use your new password on next sign-in.", "Contraseña actualizada en servidor. Úsala al iniciar sesión.")
       );
       recordSecurityAudit(
         tx("Updated account password cleanly", "Actualizó su contraseña de forma segura"),

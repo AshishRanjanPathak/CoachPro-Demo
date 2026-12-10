@@ -1,3 +1,14 @@
+import {
+  resetAuthVaultForTest,
+  authenticateWithCredentials,
+  createAthleteInvite,
+  verifyInviteCredentials,
+  activateInviteWithPassword,
+  manageInviteOrAccess,
+  regenerateInviteById,
+  listCoachInvitesAndAccess,
+  verifySignedSessionCookie,
+} from "../lib/server/authVault";
 import { calculateEstimated1RM, formatWeight } from "../lib/utils";
 import {
   INITIAL_USERS,
@@ -1046,6 +1057,140 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       !isSurroundingHotspot(leftQuad, matchedKnee),
     "3D anatomy studio renders and 48 hotspots, angle mapping, injury lookup, and surrounding highlights work cleanly"
   );
+
+  // Test R: Invite-Only Server Auth, Emilio-Only Control, 3-Attempt OTP Lock & Single-Use Atomic Claim
+  resetAuthVaultForTest();
+
+  const uninvited = await authenticateWithCredentials("unknown.intruder@example.com", "password123", "10.0.0.1");
+  assert(uninvited.ok === false && uninvited.status === 401 && !uninvited.sessionToken, "Unknown/uninvited emails are rejected with 401");
+
+  const emilioLogin = await authenticateWithCredentials("pazosseoaneemilio@gmail.com", "password123", "10.0.0.2");
+  const emilioSession = verifySignedSessionCookie(emilioLogin.sessionToken);
+  assert(emilioLogin.ok && emilioSession?.role === "coach" && emilioSession.email === "pazosseoaneemilio@gmail.com", "Coach Emilio Pazos authenticates with signed server session");
+
+  const adminLogin = await authenticateWithCredentials("admin@coachpro.com", "password123", "10.0.0.3");
+  const adminSession = verifySignedSessionCookie(adminLogin.sessionToken);
+  const blockedNonEmilioInvite = await createAthleteInvite({
+    session: adminSession!,
+    athleteName: "Carlos Rodríguez",
+    email: "carlos.rodriguez@verinfc.es",
+    squad: "Verin FC",
+    channel: "whatsapp",
+    originUrl: "https://coachpro-demo.vercel.app",
+    ipAddress: "10.0.0.3",
+  });
+  assert(blockedNonEmilioInvite.ok === false && blockedNonEmilioInvite.status === 403 && blockedNonEmilioInvite.code === "COACH_EMILIO_ONLY", "Invite creation is restricted strictly to Coach Emilio Pazos");
+
+  const createdInvite = await createAthleteInvite({
+    session: emilioSession!,
+    athleteName: "Carlos Rodríguez",
+    email: "carlos.rodriguez@verinfc.es",
+    squad: "Verin FC",
+    channel: "whatsapp",
+    originUrl: "https://coachpro-demo.vercel.app",
+    ipAddress: "10.0.0.2",
+  });
+  assert(
+    createdInvite.ok &&
+      Boolean(createdInvite.invite?.otp) &&
+      createdInvite.invite!.otp.length === 6 &&
+      createdInvite.invite!.rawToken.startsWith("inv1."),
+    "Coach Emilio generates 256-bit sealed invite token and 6-digit OTP"
+  );
+
+  // Token alone with wrong email fails
+  const wrongEmailCheck = await verifyInviteCredentials({
+    email: "wrong.email@verinfc.es",
+    otp: createdInvite.invite!.otp,
+    token: createdInvite.invite!.rawToken,
+    ipAddress: "10.0.0.4",
+  });
+  assert(wrongEmailCheck.ok === false && wrongEmailCheck.remainingAttempts === 2, "Invite link + valid OTP still rejects mismatched email (2 attempts remaining)");
+
+  // Remaining 2 wrong OTP tries permanently lock the invite at 3 attempts
+  const miss2 = await verifyInviteCredentials({
+    email: "carlos.rodriguez@verinfc.es",
+    otp: "000000",
+    token: createdInvite.invite!.rawToken,
+    ipAddress: "10.0.0.4",
+  });
+  const miss3 = await verifyInviteCredentials({
+    email: "carlos.rodriguez@verinfc.es",
+    otp: "111111",
+    token: createdInvite.invite!.rawToken,
+    ipAddress: "10.0.0.4",
+  });
+  const afterLockEvenRealOtp = await verifyInviteCredentials({
+    email: "carlos.rodriguez@verinfc.es",
+    otp: createdInvite.invite!.otp,
+    token: createdInvite.invite!.rawToken,
+    ipAddress: "10.0.0.4",
+  });
+  assert(
+    miss2.remainingAttempts === 1 &&
+      miss3.code === "INVITE_LOCKED_MAX_ATTEMPTS" &&
+      afterLockEvenRealOtp.code === "INVITE_REVOKED",
+    "Invite automatically invalidates after 3 failed OTP attempts"
+  );
+
+  // Regenerate fresh invite for Carlos and verify single-use atomic activation
+  const regen = await regenerateInviteById({
+    session: emilioSession!,
+    inviteId: createdInvite.invite!.inviteId,
+    originUrl: "https://coachpro-demo.vercel.app",
+    ipAddress: "10.0.0.2",
+  });
+  const verified = await verifyInviteCredentials({
+    email: "carlos.rodriguez@verinfc.es",
+    otp: regen.invite!.otp,
+    token: regen.invite!.rawToken,
+    ipAddress: "10.0.0.5",
+  });
+  assert(regen.ok && verified.ok && Boolean(verified.claimToken), "Regenerated invite validates matching email + new 6-digit OTP cleanly");
+
+  const [firstActivate, replayActivate] = await Promise.all([
+    activateInviteWithPassword({
+      claimCookie: verified.claimToken,
+      password: "CarlosStrong9!",
+      locale: "es",
+      ipAddress: "10.0.0.5",
+    }),
+    activateInviteWithPassword({
+      claimCookie: verified.claimToken,
+      password: "CarlosStrong9!",
+      locale: "es",
+      ipAddress: "10.0.0.6",
+    }),
+  ]);
+  const carlosSession = verifySignedSessionCookie(firstActivate.sessionToken);
+  assert(
+    firstActivate.ok &&
+      carlosSession?.email === "carlos.rodriguez@verinfc.es" &&
+      replayActivate.ok === false &&
+      replayActivate.status === 409,
+    "Atomic transaction allows single-use invite activation once and blocks concurrent/replay reuse (409)"
+  );
+
+  // Instant kill-switch revocation invalidates Carlos's existing cookie & blocks re-login
+  const coachListBeforeRevoke = await listCoachInvitesAndAccess(emilioSession);
+  const revokeRes = await manageInviteOrAccess({
+    session: emilioSession,
+    userId: firstActivate.user!.id,
+    action: "revoke_access",
+    ipAddress: "10.0.0.2",
+  });
+  const sessionAfterRevoke = verifySignedSessionCookie(firstActivate.sessionToken);
+  const carlosLoginAfterRevoke = await authenticateWithCredentials("carlos.rodriguez@verinfc.es", "CarlosStrong9!", "10.0.0.5");
+  assert(
+    Boolean(coachListBeforeRevoke.ok && coachListBeforeRevoke.invites?.some((i) => i.status === "accepted")) &&
+      revokeRes.ok &&
+      sessionAfterRevoke === null &&
+      carlosLoginAfterRevoke.status === 403 &&
+      carlosLoginAfterRevoke.code === "ACCESS_REVOKED",
+    "Coach Emilio instant access revocation invalidates active sessions immediately and blocks sign-in"
+  );
+
+  resetAuthVaultForTest();
 
   return { passed, failed, results };
 }

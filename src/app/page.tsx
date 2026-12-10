@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from "@/domains/auth/AuthContext";
 import { Navbar } from "@/components/navigation/Navbar";
 import { MobileNav } from "@/components/navigation/MobileNav";
 import { LoginPage } from "@/components/auth/LoginPage";
+import { InviteOnboardingFlow } from "@/components/auth/InviteOnboardingFlow";
 import { TrainingPathView } from "@/components/athlete/TrainingPathView";
 import { DailyQuestsView } from "@/components/athlete/DailyQuestsView";
 import { AthleteCoachHubView } from "@/components/athlete/AthleteCoachHubView";
@@ -37,7 +38,7 @@ import {
 } from "lucide-react";
 
 function AppContent() {
-  const { currentRole, isAuthenticated } = useAuth();
+  const { currentRole, isAuthenticated, authLoading, needsOnboarding } = useAuth();
   const { tx } = useLanguage();
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (currentRole === "coach") return "dashboard";
@@ -104,9 +105,27 @@ function AppContent() {
               : activeTab
       : activeTab;
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen w-full bg-background flex items-center justify-center p-6">
+        <div className="w-8 h-8 rounded-full border-2 border-brand border-t-transparent animate-spin" aria-label="Loading session" />
+      </div>
+    );
+  }
+
   // When not authenticated, show login page by default
   if (!isAuthenticated) {
     return <LoginPage />;
+  }
+
+  // First-time athletes finish or skip Step 3 profile walkthrough before entering Path
+  if (currentRole === "athlete" && needsOnboarding) {
+    return (
+      <InviteOnboardingFlow
+        initialStep={3}
+        onCompleteRedirect={() => setActiveTab("path")}
+      />
+    );
   }
 
   return (
