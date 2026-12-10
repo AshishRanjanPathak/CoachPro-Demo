@@ -11,15 +11,19 @@ import {
 } from "../lib/server/authVault";
 import { calculateEstimated1RM, formatWeight } from "../lib/utils";
 import {
-  INITIAL_USERS,
-  INITIAL_ATHLETES,
   INITIAL_EXERCISES,
-  INITIAL_PROGRAMS,
-  INITIAL_WORKOUT_SESSION,
+  createDefaultState,
   normalizeCoachProState,
   resolveActiveSessionContext,
   resolveActiveAthlete
 } from "../lib/store";
+import {
+  INITIAL_USERS,
+  INITIAL_ATHLETES,
+  INITIAL_PROGRAMS,
+  INITIAL_WORKOUT_SESSION,
+} from "../lib/server/seedCatalog";
+import { buildScopedBootstrapPayload } from "../lib/server/bootstrapService";
 import { WorkoutSet, Program } from "../types";
 import {
   getExerciseIndex,
@@ -1248,6 +1252,74 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
           vercelConfig.regions.includes("fra1")
       ),
       "Phase 1 Drizzle Postgres schema, GDPR/security columns, and Vercel EU (fra1) pinning are configured"
+    );
+
+    // Phase 2 Anti-Scraping & Scoped /api/bootstrap DTO isolation
+    const publicClientDefault = createDefaultState();
+    assert(
+      publicClientDefault.users.length === 0 &&
+        publicClientDefault.athletes.length === 0 &&
+        publicClientDefault.checkIns.length === 0 &&
+        publicClientDefault.notes.length === 0 &&
+        publicClientDefault.messages.length === 0 &&
+        publicClientDefault.auditLogs.length === 0,
+      "Phase 2 client default state contains zero PII, athletes, check-ins, messages, or clinical notes"
+    );
+
+    const athleteScoped = await buildScopedBootstrapPayload({
+      sid: "sid-pablo",
+      userId: "usr-athlete-1",
+      email: "p.pablopazos@gmail.com",
+      name: "Pablo Pazos",
+      role: "athlete",
+      athleteId: "usr-athlete-1",
+      organizationId: "org-1",
+      organizationName: "RcTraining • Verin FC",
+      passwordVersion: 1,
+      locale: "es",
+      onboardingCompletedAt: "2026-06-16T12:00:00.000Z",
+      iat: 0,
+      exp: 9999999999,
+    });
+    const coachScoped = await buildScopedBootstrapPayload({
+      sid: "sid-emilio",
+      userId: "usr-coach-1",
+      email: "pazosseoaneemilio@gmail.com",
+      name: "Emilio Pazos",
+      role: "coach",
+      organizationId: "org-1",
+      organizationName: "RcTraining • Verin FC",
+      passwordVersion: 1,
+      locale: "es",
+      onboardingCompletedAt: "2026-06-16T11:52:48.000Z",
+      iat: 0,
+      exp: 9999999999,
+    });
+    const adminScoped = await buildScopedBootstrapPayload({
+      sid: "sid-admin",
+      userId: "usr-admin-1",
+      email: "admin@coachpro.com",
+      name: "Administrador",
+      role: "org_admin",
+      organizationId: "org-1",
+      organizationName: "RcTraining • Verin FC",
+      passwordVersion: 1,
+      locale: "es",
+      onboardingCompletedAt: "2026-06-16T11:42:58.000Z",
+      iat: 0,
+      exp: 9999999999,
+    });
+
+    assert(
+      athleteScoped.state.athletes.length === 1 &&
+        athleteScoped.state.athletes[0].id === "usr-athlete-1" &&
+        athleteScoped.state.notes.every((n) => !n.isPrivate && n.athleteId === "usr-athlete-1") &&
+        athleteScoped.state.checkIns.every((c) => c.athleteId === "usr-athlete-1") &&
+        athleteScoped.state.auditLogs.length === 0 &&
+        coachScoped.state.athletes.length === 30 &&
+        adminScoped.state.athletes.length === 0 &&
+        adminScoped.state.checkIns.length === 0,
+      "Phase 2 bootstrap payload strictly scopes athlete, coach (30 athletes), and admin (no Art. 9 injury telemetry)"
     );
   } finally {
     if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;

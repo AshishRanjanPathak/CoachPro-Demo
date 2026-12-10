@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 const PROTECTED_API_PREFIXES = [
   "/api/invites",
   "/api/auth/change-password",
+  "/api/bootstrap",
 ];
 
 // Explicit public invite redemption endpoints (token + email + OTP verified inside handler)
@@ -44,5 +45,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/api/invites/:path*", "/api/auth/change-password"],
+  matcher: ["/api/invites/:path*", "/api/auth/change-password", "/api/bootstrap"],
 };

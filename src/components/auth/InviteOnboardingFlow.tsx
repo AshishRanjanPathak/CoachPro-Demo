@@ -125,7 +125,7 @@ export function InviteOnboardingFlow({
         return;
       }
       const user: ServerSessionUser = json.data.user;
-      applyServerSession(user, true);
+      await applyServerSession(user, true);
       setDisplayName(user.name);
       setStep(3);
     } catch {

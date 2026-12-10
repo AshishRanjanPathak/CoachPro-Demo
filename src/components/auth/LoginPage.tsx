@@ -21,9 +21,9 @@ import {
 export function LoginPage() {
   const { applyServerSession } = useAuth();
   const { tx } = useLanguage();
-  const [selectedRole, setSelectedRole] = useState<"athlete" | "coach" | "admin">("coach");
-  const [email, setEmail] = useState("pazosseoaneemilio@gmail.com");
-  const [password, setPassword] = useState("password123");
+  const [selectedRole, setSelectedRole] = useState<"athlete" | "coach" | "admin">("athlete");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inviteActivationNeeded, setInviteActivationNeeded] = useState(false);
@@ -40,7 +40,7 @@ export function LoginPage() {
         "Accede a tus entrenamientos, registra tu recuperación y sigue tu progreso."
       ),
       btnText: tx("Sign in to Athlete Space", "Entrar al Espacio Atleta"),
-      defaultEmail: "p.pablopazos@gmail.com",
+      placeholderEmail: tx("athlete@club.com", "atleta@club.com"),
       icon: <Dumbbell className="w-4 h-4" />
     },
     coach: {
@@ -51,7 +51,7 @@ export function LoginPage() {
         "Gestiona tus atletas, avisos prioritarios, programas e informes."
       ),
       btnText: tx("Sign in to Coach Console", "Entrar a Consola Coach"),
-      defaultEmail: "pazosseoaneemilio@gmail.com",
+      placeholderEmail: tx("coach@club.com", "coach@club.com"),
       icon: <Activity className="w-4 h-4" />
     },
     admin: {
@@ -62,7 +62,7 @@ export function LoginPage() {
         "Administra tu organización, accesos de atletas y registros de seguridad."
       ),
       btnText: tx("Sign in to Platform Admin", "Entrar a Panel Admin"),
-      defaultEmail: "director@coachpro.com",
+      placeholderEmail: tx("admin@club.com", "admin@club.com"),
       icon: <Shield className="w-4 h-4" />
     }
   };
@@ -72,7 +72,6 @@ export function LoginPage() {
   const handleRoleSelect = (roleKey: "athlete" | "coach" | "admin") => {
     setSelectedRole(roleKey);
     setErrorMsg(null);
-    setEmail(roleMeta[roleKey].defaultEmail);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -115,7 +114,11 @@ export function LoginPage() {
         return;
       }
 
-      applyServerSession(json.data.user, Boolean(json.data.needsOnboarding));
+      await applyServerSession(
+        json.data.user,
+        Boolean(json.data.needsOnboarding),
+        Boolean(json.data.isCoachEmilio)
+      );
     } catch {
       setErrorMsg(tx("Network error during sign-in. Please retry.", "Error de red al iniciar sesión."));
     } finally {
@@ -238,7 +241,7 @@ export function LoginPage() {
                   setEmail(e.target.value);
                   setErrorMsg(null);
                 }}
-                placeholder={tx("you@example.com…", "tu@ejemplo.com…")}
+                placeholder={currentInfo.placeholderEmail}
                 className="w-full h-11 px-3.5 bg-background rounded-lg text-sm text-foreground placeholder:text-muted-foreground border border-border focus-visible:ring-2 focus-visible:ring-brand focus-visible:border-brand focus-visible:outline-hidden transition-colors"
               />
             </div>

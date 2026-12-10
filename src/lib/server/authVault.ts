@@ -2,102 +2,79 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { UserRole } from "@/types";
-import { checkRateLimit } from "@/lib/rateLimit";
+import { isDatabaseConfigured } from "@/db";
+import { checkDistributedRateLimit } from "@/lib/rateLimit";
+import {
+  buildWhatsappInviteMessages,
+  COACH_EMILIO_EMAIL,
+  COACH_EMILIO_ID,
+  computeInviteStatus,
+  computeOtpHmac,
+  createInviteClaimToken,
+  createSignedSessionToken,
+  getClientIpFromHeaders,
+  hashPasswordScrypt,
+  INVITE_CLAIM_COOKIE_NAME,
+  INVITE_TTL_MS,
+  isCoachEmilio,
+  LOGIN_LOCKOUT_MS,
+  MAX_LOGIN_FAILURES,
+  MAX_OTP_ATTEMPTS,
+  openInviteEnvelope,
+  sealInviteEnvelope,
+  SESSION_COOKIE_NAME,
+  sha256Hex,
+  timingSafeHexEqual,
+  verifyInviteClaimCookie,
+  verifyPasswordHash,
+  verifySessionSignatureOnly,
+  type AccessStatus,
+  type AuthenticateResult,
+  type InviteClaimPayload,
+  type InviteStatus,
+  type IssuedInviteResponse,
+  type SessionPayload,
+  type VaultAuditEntry,
+  type VaultInviteRecord,
+  type VaultUserRecord,
+} from "./authCrypto";
+import {
+  pgActivateInviteWithPassword,
+  pgAuthenticateWithCredentials,
+  pgChangeUserPassword,
+  pgCompleteAthleteOnboarding,
+  pgCreateAthleteInvite,
+  pgListCoachInvitesAndAccess,
+  pgManageInviteOrAccess,
+  pgRegenerateInviteById,
+  pgRevokeSessionById,
+  pgVerifyInviteCredentials,
+  pgVerifySignedSessionAsync,
+} from "./repositories/postgresAuthRepository";
 
-export type AccessStatus = "invited" | "active" | "suspended" | "revoked";
-export type InviteStatus = "pending" | "accepted" | "expired" | "revoked";
-
-export interface VaultUserRecord {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRole;
-  athleteId?: string;
-  squad?: string;
-  organizationId: string;
-  organizationName: string;
-  passwordHash: string | null;
-  passwordVersion: number;
-  accessStatus: AccessStatus;
-  locale: "en" | "es";
-  onboardingCompletedAt: string | null;
-  failedLoginAttempts: number;
-  lockedUntil: string | null;
-  passwordUpdatedAt: string | null;
-  createdAt: string;
-}
-
-export interface VaultInviteRecord {
-  id: string;
-  athleteId: string;
-  athleteName: string;
-  email: string;
-  squad: string;
-  tokenHash: string;
-  nonceHex: string;
-  otpHmac: string;
-  createdByUserId: string;
-  createdByEmail: string;
-  channel: "whatsapp" | "email";
-  expiresAt: string;
-  usedAt: string | null;
-  revokedAt: string | null;
-  attemptsCount: number;
-  createdAt: string;
-}
-
-export interface VaultAuditEntry {
-  id: string;
-  actorUserId: string | null;
-  actorEmail: string;
-  action: string;
-  target: string;
-  ipAddress: string;
-  status: "success" | "warning" | "error";
-  createdAt: string;
-}
-
-export interface SessionPayload {
-  sid: string;
-  userId: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  athleteId?: string;
-  organizationId: string;
-  organizationName: string;
-  passwordVersion: number;
-  locale: "en" | "es";
-  onboardingCompletedAt: string | null;
-  iat: number;
-  exp: number;
-}
-
-export interface InviteClaimPayload {
-  inviteId: string;
-  tokenHash: string;
-  nonceHex: string;
-  otpHmac: string;
-  email: string;
-  athleteId: string;
-  athleteName: string;
-  squad: string;
-  expiresAt: string;
-  exp: number;
-}
-
-interface InviteEnvelope {
-  id: string;
-  athleteId: string;
-  athleteName: string;
-  email: string;
-  squad: string;
-  nonceHex: string;
-  otpHmac: string;
-  expMs: number;
-  iatMs: number;
-}
+export {
+  computeInviteStatus,
+  computeOtpHmac,
+  createInviteClaimToken,
+  createSignedSessionToken,
+  getClientIpFromHeaders,
+  hashPasswordScrypt,
+  INVITE_CLAIM_COOKIE_NAME,
+  isCoachEmilio,
+  SESSION_COOKIE_NAME,
+  sha256Hex,
+  verifyInviteClaimCookie,
+  verifyPasswordHash,
+  type AccessStatus,
+  type AuthenticateResult,
+  type InviteClaimPayload,
+  type InviteStatus,
+  type IssuedInviteResponse,
+  type SessionPayload,
+  type VaultAuditEntry,
+  type VaultInviteRecord,
+  type VaultUserRecord,
+};
 
 interface AuthVaultStore {
   version: number;
@@ -110,150 +87,7 @@ interface AuthVaultStore {
   auditLogs: VaultAuditEntry[];
 }
 
-const USE_HOST_PREFIX = process.env.VERCEL === "1";
-
-export const SESSION_COOKIE_NAME = USE_HOST_PREFIX
-  ? "__Host-bonobo_session"
-  : "bonobo_session";
-export const INVITE_CLAIM_COOKIE_NAME = USE_HOST_PREFIX
-  ? "__Host-bonobo_invite_claim"
-  : "bonobo_invite_claim";
-
-const COACH_EMILIO_ID = "usr-coach-1";
-const COACH_EMILIO_EMAIL = "pazosseoaneemilio@gmail.com";
-const MAX_LOGIN_FAILURES = 5;
-const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
-const SESSION_TTL_SEC = 14 * 24 * 60 * 60;
-const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
-const INVITE_CLAIM_TTL_SEC = 15 * 60;
-const MAX_OTP_ATTEMPTS = 3;
-
 const VAULT_FILE_PATH = path.join(os.tmpdir(), "coachpro-bonobo-auth-vault-v1.json");
-
-function getMasterSecretMaterial(): string {
-  const configured =
-    process.env.AUTH_SESSION_SECRET ||
-    process.env.API_SECRET_KEY ||
-    process.env.NEXTAUTH_SECRET;
-  if (configured && configured.length >= 16) {
-    return configured;
-  }
-  // Ephemeral fallback strictly for pre-Hostinger development/demo environments
-  return "coachpro-verin-emilio-pazos-pre-hostinger-vault-key-2026";
-}
-
-function deriveKey(purpose: string): Buffer {
-  return crypto
-    .createHmac("sha256", getMasterSecretMaterial())
-    .update(`coachpro-auth-domain::${purpose}`)
-    .digest();
-}
-
-export function sha256Hex(value: string): string {
-  return crypto.createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-export function computeOtpHmac(email: string, nonceHex: string, otp: string): string {
-  return crypto
-    .createHmac("sha256", deriveKey("otp-hmac-v1"))
-    .update(`${email.trim().toLowerCase()}:${nonceHex}:${otp.trim()}`)
-    .digest("hex");
-}
-
-function timingSafeHexEqual(aHex: string, bHex: string): boolean {
-  if (!aHex || !bHex || aHex.length !== bHex.length) return false;
-  try {
-    const a = Buffer.from(aHex, "hex");
-    const b = Buffer.from(bHex, "hex");
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-}
-
-export function hashPasswordScrypt(password: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
-  return `scrypt$${salt}$${derived}`;
-}
-
-export function verifyPasswordHash(password: string, storedHash: string | null): boolean {
-  if (!storedHash || !password) return false;
-  const parts = storedHash.split("$");
-  if (parts.length === 3 && parts[0] === "scrypt") {
-    const [, salt, expectedHex] = parts;
-    const derivedHex = crypto
-      .scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 })
-      .toString("hex");
-    return timingSafeHexEqual(derivedHex, expectedHex);
-  }
-  return false;
-}
-
-function signPayloadToken<T extends object>(payload: T, purpose: string): string {
-  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", deriveKey(purpose))
-    .update(body)
-    .digest("base64url");
-  return `${body}.${sig}`;
-}
-
-function verifyPayloadToken<T>(token: string | undefined, purpose: string): T | null {
-  if (!token || !token.includes(".")) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [body, sig] = parts;
-  const expectedSig = crypto
-    .createHmac("sha256", deriveKey(purpose))
-    .update(body)
-    .digest("base64url");
-  const sigBuf = Buffer.from(sig, "utf8");
-  const expBuf = Buffer.from(expectedSig, "utf8");
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    return JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-function sealInviteEnvelope(envelope: InviteEnvelope): string {
-  const key = deriveKey("invite-envelope-aes256gcm");
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const ciphertext = Buffer.concat([
-    cipher.update(JSON.stringify(envelope), "utf8"),
-    cipher.final(),
-  ]);
-  const tag = cipher.getAuthTag();
-  return `inv1.${iv.toString("base64url")}.${ciphertext.toString("base64url")}.${tag.toString("base64url")}`;
-}
-
-function openInviteEnvelope(rawToken: string): InviteEnvelope | null {
-  if (!rawToken || !rawToken.startsWith("inv1.")) return null;
-  const parts = rawToken.split(".");
-  if (parts.length !== 4) return null;
-  const [, ivB64, cipherB64, tagB64] = parts;
-  try {
-    const key = deriveKey("invite-envelope-aes256gcm");
-    const decipher = crypto.createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(ivB64, "base64url")
-    );
-    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
-    const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(cipherB64, "base64url")),
-      decipher.final(),
-    ]);
-    return JSON.parse(plaintext.toString("utf8")) as InviteEnvelope;
-  } catch {
-    return null;
-  }
-}
 
 const SEEDED_ATHLETES: Array<{
   athleteId: string;
@@ -297,8 +131,7 @@ const INITIAL_DEMO_PW = process.env.SEED_DEFAULT_PASSWORD || "password123";
 
 function createInitialVaultStore(): AuthVaultStore {
   const nowIso = new Date().toISOString();
-  // One shared scrypt computation for initial demo accounts in pre-DB preview mode;
-  // unique random per-user salts are always used whenever passwords change or invites activate.
+  const seedDemoAccounts = process.env.SEED_DEMO_ACCOUNTS !== "false";
   const seedHash = hashPasswordScrypt(INITIAL_DEMO_PW);
 
   const users: VaultUserRecord[] = [
@@ -363,14 +196,14 @@ function createInitialVaultStore(): AuthVaultStore {
         squad: ath.squad,
         organizationId: "org-1",
         organizationName: "RcTraining • Verin FC",
-        passwordHash: seedHash,
+        passwordHash: seedDemoAccounts ? seedHash : null,
         passwordVersion: 1,
-        accessStatus: "active",
+        accessStatus: seedDemoAccounts ? "active" : "invited",
         locale: "es",
-        onboardingCompletedAt: nowIso,
+        onboardingCompletedAt: seedDemoAccounts ? nowIso : null,
         failedLoginAttempts: 0,
         lockedUntil: null,
-        passwordUpdatedAt: nowIso,
+        passwordUpdatedAt: seedDemoAccounts ? nowIso : null,
         createdAt: nowIso,
       })
     ),
@@ -399,7 +232,6 @@ function createInitialVaultStore(): AuthVaultStore {
   };
 }
 
-// Keep memory cache synced with temp disk persistence + strict serial transaction mutex
 let memoryVault: AuthVaultStore | null = null;
 let vaultMutex: Promise<void> = Promise.resolve();
 
@@ -458,46 +290,9 @@ export function resetAuthVaultForTest(): void {
   }
 }
 
-export function computeInviteStatus(inv: VaultInviteRecord, nowMs = Date.now()): InviteStatus {
-  if (inv.revokedAt) return "revoked";
-  if (inv.usedAt) return "accepted";
-  if (nowMs > Date.parse(inv.expiresAt)) return "expired";
-  return "pending";
-}
-
-export function isCoachEmilio(session: SessionPayload | null): session is SessionPayload {
-  return Boolean(
-    session &&
-      session.role === "coach" &&
-      session.userId === COACH_EMILIO_ID &&
-      session.email.toLowerCase() === COACH_EMILIO_EMAIL
-  );
-}
-
-export function createSignedSessionToken(user: VaultUserRecord): string {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const payload: SessionPayload = {
-    sid: `sid-${crypto.randomBytes(16).toString("hex")}`,
-    userId: user.id,
-    email: user.email,
-    name: user.name,
-    role: user.role,
-    athleteId: user.athleteId,
-    organizationId: user.organizationId,
-    organizationName: user.organizationName,
-    passwordVersion: user.passwordVersion,
-    locale: user.locale,
-    onboardingCompletedAt: user.onboardingCompletedAt,
-    iat: nowSec,
-    exp: nowSec + SESSION_TTL_SEC,
-  };
-  return signPayloadToken(payload, "session-cookie-hmac-v1");
-}
-
 export function verifySignedSessionCookie(cookieVal: string | undefined): SessionPayload | null {
-  const payload = verifyPayloadToken<SessionPayload>(cookieVal, "session-cookie-hmac-v1");
+  const payload = verifySessionSignatureOnly(cookieVal);
   if (!payload) return null;
-  if (Math.floor(Date.now() / 1000) > payload.exp) return null;
 
   const vault = loadVaultSync();
   if (vault.revokedSessionIds.includes(payload.sid)) return null;
@@ -517,20 +312,13 @@ export function verifySignedSessionCookie(cookieVal: string | undefined): Sessio
   return payload;
 }
 
-export function createInviteClaimToken(claim: Omit<InviteClaimPayload, "exp">): string {
-  const payload: InviteClaimPayload = {
-    ...claim,
-    exp: Math.floor(Date.now() / 1000) + INVITE_CLAIM_TTL_SEC,
-  };
-  return signPayloadToken(payload, "invite-claim-cookie-hmac-v1");
-}
-
-export function verifyInviteClaimCookie(cookieVal: string | undefined): InviteClaimPayload | null {
-  const payload = verifyPayloadToken<InviteClaimPayload>(cookieVal, "invite-claim-cookie-hmac-v1");
-  if (!payload) return null;
-  if (Math.floor(Date.now() / 1000) > payload.exp) return null;
-  if (Date.now() > Date.parse(payload.expiresAt)) return null;
-  return payload;
+export async function verifySignedSessionCookieAsync(
+  cookieVal: string | undefined
+): Promise<SessionPayload | null> {
+  if (isDatabaseConfigured()) {
+    return pgVerifySignedSessionAsync(cookieVal);
+  }
+  return verifySignedSessionCookie(cookieVal);
 }
 
 function appendAudit(
@@ -557,22 +345,20 @@ function appendAudit(
   }
 }
 
-export interface AuthenticateResult {
-  ok: boolean;
-  status: number;
-  code: string;
-  message: string;
-  user?: VaultUserRecord;
-  sessionToken?: string;
-}
-
 export async function authenticateWithCredentials(
   emailRaw: string,
   password: string,
   ipAddress: string
 ): Promise<AuthenticateResult> {
+  if (isDatabaseConfigured()) {
+    return pgAuthenticateWithCredentials(emailRaw, password, ipAddress);
+  }
+
   const email = emailRaw.trim().toLowerCase();
-  const rl = checkRateLimit(`login-email:${email}`, { maxRequests: 8, windowMs: 15 * 60 * 1000 });
+  const rl = await checkDistributedRateLimit(`login-email:${email}`, {
+    maxRequests: 8,
+    windowMs: 15 * 60 * 1000,
+  });
   if (!rl.success) {
     return {
       ok: false,
@@ -657,6 +443,9 @@ export async function authenticateWithCredentials(
 }
 
 export async function revokeSessionById(sid: string, email: string, ipAddress: string): Promise<void> {
+  if (isDatabaseConfigured()) {
+    return pgRevokeSessionById(sid, email, ipAddress);
+  }
   await withVaultTransaction((vault) => {
     if (!vault.revokedSessionIds.includes(sid)) {
       vault.revokedSessionIds.push(sid);
@@ -675,6 +464,9 @@ export async function changeUserPassword(params: {
   signOutOtherSessions: boolean;
   ipAddress: string;
 }): Promise<{ ok: boolean; status: number; code: string; message: string; sessionToken?: string }> {
+  if (isDatabaseConfigured()) {
+    return pgChangeUserPassword(params);
+  }
   return withVaultTransaction((vault) => {
     const user = vault.users.find((u) => u.id === params.userId);
     if (!user || !user.passwordHash) {
@@ -711,22 +503,6 @@ export async function changeUserPassword(params: {
   });
 }
 
-export interface IssuedInviteResponse {
-  inviteId: string;
-  athleteId: string;
-  athleteName: string;
-  email: string;
-  squad: string;
-  otp: string; // Returned ONLY once at creation; NEVER persisted plaintext
-  formattedOtp: string;
-  rawToken: string;
-  invitePath: string;
-  expiresAt: string;
-  status: InviteStatus;
-  whatsappMessageEn: string;
-  whatsappMessageEs: string;
-}
-
 export async function createAthleteInvite(params: {
   session: SessionPayload;
   athleteId?: string;
@@ -737,6 +513,9 @@ export async function createAthleteInvite(params: {
   originUrl: string;
   ipAddress: string;
 }): Promise<{ ok: boolean; status: number; code: string; message: string; invite?: IssuedInviteResponse }> {
+  if (isDatabaseConfigured()) {
+    return pgCreateAthleteInvite(params);
+  }
   if (!isCoachEmilio(params.session)) {
     return {
       ok: false,
@@ -752,7 +531,6 @@ export async function createAthleteInvite(params: {
     const nowIso = new Date(nowMs).toISOString();
     const expiresAt = new Date(nowMs + INVITE_TTL_MS).toISOString();
 
-    // Find or provision invited athlete user (no password usable yet!)
     let targetUser =
       vault.users.find((u) => u.email.toLowerCase() === email) ||
       (params.athleteId
@@ -783,7 +561,7 @@ export async function createAthleteInvite(params: {
         squad: params.squad.trim() || "Verin FC",
         organizationId: "org-1",
         organizationName: "RcTraining • Verin FC",
-        passwordHash: null, // Strictly unusable until invite OTP & email verified
+        passwordHash: null,
         passwordVersion: 1,
         accessStatus: "invited",
         locale: "es",
@@ -798,14 +576,12 @@ export async function createAthleteInvite(params: {
       targetUser.email = email;
       targetUser.name = params.athleteName.trim();
       targetUser.squad = params.squad.trim() || targetUser.squad || "Verin FC";
-      // Re-inviting pauses old sessions and puts athlete into invite-verification state
       targetUser.passwordVersion += 1;
       targetUser.accessStatus = "invited";
       targetUser.passwordHash = null;
       targetUser.onboardingCompletedAt = null;
     }
 
-    // Revoke any previous pending invites for same email/athlete
     for (const prev of vault.invites) {
       if (
         (prev.email.toLowerCase() === email || prev.athleteId === resolvedAthleteId) &&
@@ -819,7 +595,7 @@ export async function createAthleteInvite(params: {
       }
     }
 
-    const nonceHex = crypto.randomBytes(32).toString("hex"); // 256-bit cryptographically random
+    const nonceHex = crypto.randomBytes(32).toString("hex");
     const otp = String(crypto.randomInt(100000, 1000000));
     const otpHmac = computeOtpHmac(email, nonceHex, otp);
     const inviteId = `inv-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
@@ -868,31 +644,13 @@ export async function createAthleteInvite(params: {
     );
 
     const invitePath = `/invite?token=${encodeURIComponent(rawToken)}`;
-    const cleanOrigin = params.originUrl.replace(/\/$/, "");
-    const fullUrl = `${cleanOrigin}${invitePath}`;
-    const formattedOtp = `${otp.slice(0, 3)} ${otp.slice(3)}`;
-
-    const whatsappMessageEs = [
-      `Hola ${params.athleteName.trim().split(" ")[0]} 👋`,
-      `Soy Emilio Pazos. Aquí tienes tu acceso privado a BONOBO / CoachPRO:`,
-      ``,
-      `🔗 Enlace: ${fullUrl}`,
-      `🔑 Código (6 dígitos): ${formattedOtp}`,
-      `📧 Tu correo: ${email}`,
-      ``,
-      `Caduca en 72 horas y es de un solo uso. Al entrar crea tu contraseña y completa tu perfil.`,
-    ].join("\n");
-
-    const whatsappMessageEn = [
-      `Hi ${params.athleteName.trim().split(" ")[0]} 👋`,
-      `Coach Emilio Pazos invited you to BONOBO / CoachPRO:`,
-      ``,
-      `🔗 Private link: ${fullUrl}`,
-      `🔑 Invitation code: ${formattedOtp}`,
-      `📧 Your email: ${email}`,
-      ``,
-      `Expires in 72 hours (single-use). Enter your email + code to activate your account.`,
-    ].join("\n");
+    const { formattedOtp, whatsappMessageEn, whatsappMessageEs } = buildWhatsappInviteMessages({
+      athleteName: record.athleteName,
+      email: record.email,
+      otp,
+      invitePath,
+      originUrl: params.originUrl,
+    });
 
     return {
       ok: true,
@@ -932,11 +690,14 @@ export async function verifyInviteCredentials(params: {
   claimToken?: string;
   preview?: { athleteId: string; athleteName: string; email: string; squad: string };
 }> {
+  if (isDatabaseConfigured()) {
+    return pgVerifyInviteCredentials(params);
+  }
+
   const email = params.email.trim().toLowerCase();
   const otp = params.otp.replace(/\s|-/g, "");
 
-  // IP-level throttling
-  const ipRl = checkRateLimit(`invite-verify-ip:${params.ipAddress}`, {
+  const ipRl = await checkDistributedRateLimit(`invite-verify-ip:${params.ipAddress}`, {
     maxRequests: 15,
     windowMs: 15 * 60 * 1000,
   });
@@ -949,12 +710,29 @@ export async function verifyInviteCredentials(params: {
     };
   }
 
+  let candidateHashPrecheck = "";
+  if (params.token && params.token.trim().length > 0) {
+    candidateHashPrecheck = sha256Hex(params.token.trim());
+    const invRl = await checkDistributedRateLimit(`invite-token:${candidateHashPrecheck}`, {
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!invRl.success) {
+      return {
+        ok: false,
+        status: 429,
+        code: "INVITE_RATE_LIMITED",
+        message: "Too many attempts on this invitation.",
+      };
+    }
+  }
+
   return withVaultTransaction((vault) => {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
     let invite: VaultInviteRecord | undefined;
-    let candidateHash = "";
+    let candidateHash = candidateHashPrecheck;
 
     if (params.token && params.token.trim().length > 0) {
       const envelope = openInviteEnvelope(params.token.trim());
@@ -968,24 +746,8 @@ export async function verifyInviteCredentials(params: {
         };
       }
 
-      candidateHash = sha256Hex(params.token.trim());
-      // Per-invite rate limit
-      const invRl = checkRateLimit(`invite-token:${candidateHash}`, {
-        maxRequests: 5,
-        windowMs: 15 * 60 * 1000,
-      });
-      if (!invRl.success) {
-        return {
-          ok: false,
-          status: 429,
-          code: "INVITE_RATE_LIMITED",
-          message: "Too many attempts on this invitation.",
-        };
-      }
-
       invite = vault.invites.find((i) => i.tokenHash === candidateHash);
       if (!invite) {
-        // Hydrate sealed envelope safely across stateless lambdas while still honoring used/revoked/attempt ledgers
         const priorAttempts = vault.inviteAttemptsByHash[candidateHash] || 0;
         const alreadyUsed = vault.usedInviteHashes.includes(candidateHash);
         const alreadyRevoked = vault.revokedInviteHashes.includes(candidateHash);
@@ -1015,18 +777,6 @@ export async function verifyInviteCredentials(params: {
       );
       if (invite) {
         candidateHash = invite.tokenHash;
-        const invRl = checkRateLimit(`invite-token:${candidateHash}`, {
-          maxRequests: 5,
-          windowMs: 15 * 60 * 1000,
-        });
-        if (!invRl.success) {
-          return {
-            ok: false,
-            status: 429,
-            code: "INVITE_RATE_LIMITED",
-            message: "Too many attempts on this invitation.",
-          };
-        }
       }
     }
 
@@ -1165,6 +915,10 @@ export async function activateInviteWithPassword(params: {
   user?: VaultUserRecord;
   sessionToken?: string;
 }> {
+  if (isDatabaseConfigured()) {
+    return pgActivateInviteWithPassword(params);
+  }
+
   const claim = verifyInviteClaimCookie(params.claimCookie);
   if (!claim) {
     return {
@@ -1295,6 +1049,9 @@ export async function completeAthleteOnboarding(params: {
   name?: string;
   ipAddress: string;
 }): Promise<{ ok: boolean; status: number; user?: VaultUserRecord; sessionToken?: string }> {
+  if (isDatabaseConfigured()) {
+    return pgCompleteAthleteOnboarding(params);
+  }
   return withVaultTransaction((vault) => {
     const nowIso = new Date().toISOString();
     let user = vault.users.find((u) => u.id === params.session.userId);
@@ -1364,6 +1121,9 @@ export async function listCoachInvitesAndAccess(session: SessionPayload | null):
   }>;
   auditLogs?: VaultAuditEntry[];
 }> {
+  if (isDatabaseConfigured()) {
+    return pgListCoachInvitesAndAccess(session);
+  }
   if (!isCoachEmilio(session)) {
     return {
       ok: false,
@@ -1415,6 +1175,9 @@ export async function manageInviteOrAccess(params: {
   action: "revoke_invite" | "revoke_access" | "restore_access";
   ipAddress: string;
 }): Promise<{ ok: boolean; status: number; code: string; message: string }> {
+  if (isDatabaseConfigured()) {
+    return pgManageInviteOrAccess(params);
+  }
   if (!isCoachEmilio(params.session)) {
     return {
       ok: false,
@@ -1457,7 +1220,7 @@ export async function manageInviteOrAccess(params: {
 
     if (params.action === "revoke_access") {
       user.accessStatus = "revoked";
-      user.passwordVersion += 1; // Immediately invalidates all active session cookies
+      user.passwordVersion += 1;
       for (const inv of vault.invites) {
         if (inv.athleteId === user.athleteId && !inv.usedAt && !inv.revokedAt) {
           inv.revokedAt = nowIso;
@@ -1486,6 +1249,9 @@ export async function regenerateInviteById(params: {
   originUrl: string;
   ipAddress: string;
 }) {
+  if (isDatabaseConfigured()) {
+    return pgRegenerateInviteById(params);
+  }
   if (!isCoachEmilio(params.session)) {
     return {
       ok: false,
@@ -1511,12 +1277,6 @@ export async function regenerateInviteById(params: {
     originUrl: params.originUrl,
     ipAddress: params.ipAddress,
   });
-}
-
-export function getClientIpFromHeaders(headers: Headers): string {
-  const fwd = headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return headers.get("x-real-ip") || "127.0.0.1";
 }
 
 export async function getRecentVaultAuditLogs(limit = 50): Promise<VaultAuditEntry[]> {

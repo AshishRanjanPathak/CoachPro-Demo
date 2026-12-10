@@ -16,47 +16,6 @@ import {
   Message,
   WeekdayKey
 } from "@/types";
-import { getTodayIsoDate } from "@/lib/coachSchedule";
-import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
-
-export const INITIAL_USERS: User[] = [
-  {
-    id: "usr-athlete-1",
-    name: "Pablo Pazos",
-    email: "p.pablopazos@gmail.com",
-    role: "athlete",
-    avatarUrl: createInitialsAvatarDataUrl("Pablo Pazos"),
-    organizationId: "org-1",
-    organizationName: "RcTraining • Verin FC"
-  },
-  {
-    id: "usr-coach-1",
-    name: "Emilio Pazos",
-    email: "pazosseoaneemilio@gmail.com",
-    role: "coach",
-    avatarUrl: createInitialsAvatarDataUrl("Emilio Pazos"),
-    organizationId: "org-1",
-    organizationName: "RcTraining • Verin FC"
-  },
-  {
-    id: "usr-admin-1",
-    name: "Administrador",
-    email: "admin@coachpro.com",
-    role: "org_admin",
-    avatarUrl: createInitialsAvatarDataUrl("Administrador"),
-    organizationId: "org-1",
-    organizationName: "RcTraining • Verin FC"
-  },
-  {
-    id: "usr-plat-1",
-    name: "Director General",
-    email: "director@coachpro.com",
-    role: "platform_admin",
-    avatarUrl: createInitialsAvatarDataUrl("Director General"),
-    organizationId: "org-platform",
-    organizationName: "CoachPRO • RcTraining"
-  }
-];
 
 export const INITIAL_EXERCISES: Exercise[] = [
   {
@@ -251,10 +210,10 @@ export const INITIAL_EXERCISES: Exercise[] = [
 export const INITIAL_PROGRAMS: Program[] = [
   {
     id: "prog-1",
-    title: "Verin FC & RcTraining — Fuerza Block A",
-    description: "4-week undulating strength & conditioning block designed by Emilio Pazos for Verin FC & RcTraining.",
+    title: "Block A — Strength & Conditioning",
+    description: "4-week undulating strength & conditioning mesocycle.",
     coachId: "usr-coach-1",
-    coachName: "Emilio Pazos",
+    coachName: "Head Coach",
     targetWeeks: 4,
     level: "intermediate",
     days: [
@@ -321,1076 +280,19 @@ export const INITIAL_PROGRAMS: Program[] = [
   }
 ];
 
-const HEAD_COACH_ID = "usr-coach-1";
-const HEAD_COACH_NAME = "Emilio Pazos";
-const PRIMARY_PROGRAM_ID = "prog-1";
-const PRIMARY_PROGRAM_TITLE = "Verin FC & RcTraining — Fuerza Block A";
-
-const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
-  {
-    id: "ath-2",
-    name: "Miguel Gandara",
-    email: "miguelcelanova@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Miguel Gandara"),
-    status: "needs_attention",
-    squad: "Verin FC",
-    sleepHours: 5.5,
-    age: 30,
-    heightCm: 200,
-    weightKg: 83.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 18,
-    adherencePercentage: 76,
-    currentStreakDays: 1,
-    lastWorkoutDate: "2026-11-08",
-    recentPrCount: 1,
-    trainingGoal: "Fuerza máxima y descarga de cuádriceps izquierdo y trapecio",
-    fatigueLevel: "high",
-    readinessScore: 4,
-    injuryStatus: {
-      hasInjury: true,
-      injuryLocation: "Left Quad & Upper Traps (Cuádriceps Izq. / Trapecio)",
-      severity: "moderate",
-      details: "Dolencia activa (4/5) en cuádriceps izquierdo y trapecio. Adaptar carga de sentadilla.",
-      flaggedAt: "2026-11-08"
-    },
-    priorityRank: 1
-  },
-  {
-    id: "ath-3",
-    name: "Iago",
-    email: "rodrigueziago6@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Iago"),
-    status: "needs_attention",
-    squad: "Verin FC",
-    sleepHours: 6.0,
-    age: 29,
-    heightCm: 173,
-    weightKg: 66.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 19,
-    adherencePercentage: 78,
-    currentStreakDays: 2,
-    lastWorkoutDate: "2026-11-08",
-    recentPrCount: 1,
-    trainingGoal: "Readaptación de isquiotibial izquierdo, gemelo derecho y pubalgia",
-    fatigueLevel: "high",
-    readinessScore: 5,
-    injuryStatus: {
-      hasInjury: true,
-      injuryLocation: "Left Hamstring & Right Calf (Isquio Izq. / Gemelo Der.)",
-      severity: "moderate",
-      details: "Molestia activa en isquio izquierdo (4/5), gemelo derecho (3/5) y cadera izquierda.",
-      flaggedAt: "2026-09-25"
-    },
-    priorityRank: 2
-  },
-  {
-    id: "usr-athlete-1",
-    name: "Pablo Pazos",
-    email: "p.pablopazos@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Pablo Pazos"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.0,
-    age: 23,
-    heightCm: 186,
-    weightKg: 80.0,
-    experienceLevel: "Verin FC • Mediocampista",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri"],
-    totalWorkoutsCompleted: 36,
-    adherencePercentage: 94,
-    currentStreakDays: 5,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 3,
-    trainingGoal: "Fuerza de tren inferior, estabilidad de ingle y prevención en campo",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: {
-      hasInjury: false,
-      injuryLocation: "None",
-      severity: "mild",
-      details: "Carga leve previa en cadera/ingle izquierda controlada; movilidad completa.",
-      flaggedAt: "2026-09-06"
-    },
-    priorityRank: 3
-  },
-  {
-    id: "ath-4",
-    name: "Vilachá",
-    email: "mvilacha98@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Vilachá"),
-    status: "needs_attention",
-    squad: "Verin FC",
-    sleepHours: 6.5,
-    age: 27,
-    heightCm: 180,
-    weightKg: 73.5,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 21,
-    adherencePercentage: 84,
-    currentStreakDays: 2,
-    lastWorkoutDate: "2026-11-28",
-    recentPrCount: 1,
-    trainingGoal: "Control de hombro izquierdo y fuerza unilateral",
-    fatigueLevel: "moderate",
-    readinessScore: 6,
-    injuryStatus: {
-      hasInjury: true,
-      injuryLocation: "Left Shoulder (Hombro Izquierdo)",
-      severity: "mild",
-      details: "Molestia leve en hombro izquierdo (2/5). Priorizar estabilidad escapular.",
-      flaggedAt: "2026-08-26"
-    },
-    priorityRank: 2
-  },
-  {
-    id: "ath-5",
-    name: "Miguel López",
-    email: "miguellopez0065@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Miguel López"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.8,
-    age: 20,
-    heightCm: 182,
-    weightKg: 81.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 34,
-    adherencePercentage: 95,
-    currentStreakDays: 6,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 4,
-    trainingGoal: "Potencia de arranque y protección lumbar",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 4
-  },
-  {
-    id: "ath-6",
-    name: "Daniel Dos Santos (Bufalo)",
-    email: "danimandin416@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Daniel Dos Santos"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.4,
-    age: 22,
-    heightCm: 168,
-    weightKg: 75.0,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 26,
-    adherencePercentage: 88,
-    currentStreakDays: 3,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Duels defensive stability & lower-body reactive strength",
-    fatigueLevel: "moderate",
-    readinessScore: 7,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 5
-  },
-  {
-    id: "ath-7",
-    name: "Jorge Aires Blanco (Keyta)",
-    email: "jorgeairesblanco5@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Jorge Aires"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.1,
-    age: 26,
-    heightCm: 190,
-    weightKg: 89.0,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 31,
-    adherencePercentage: 93,
-    currentStreakDays: 5,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 3,
-    trainingGoal: "Fuerza absoluta: Sentadilla 115kg / Peso Muerto 115kg / Banca 80kg",
-    fatigueLevel: "low",
-    readinessScore: 9,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 6
-  },
-  {
-    id: "ath-8",
-    name: "Cristian Salgado",
-    email: "cristiansalgadoverin@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Cristian Salgado"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.5,
-    age: 20,
-    heightCm: 175,
-    weightKg: 69.0,
-    experienceLevel: "Verin FC • Mediocampista",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 27,
-    adherencePercentage: 90,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Remo 50kg, Dominadas y resistencia repetida de sprint",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 7
-  },
-  {
-    id: "ath-9",
-    name: "Victor",
-    email: "vitifernandez2008@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Victor"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.4,
-    age: 18,
-    heightCm: 172,
-    weightKg: 68.7,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["mon", "tue", "wed", "thu", "fri"],
-    totalWorkoutsCompleted: 29,
-    adherencePercentage: 96,
-    currentStreakDays: 6,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 3,
-    trainingGoal: "Control pélvico/lumbar y progresión en Sentadilla",
-    fatigueLevel: "low",
-    readinessScore: 9,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 7
-  },
-  {
-    id: "ath-10",
-    name: "Pablo Salgado",
-    email: "pablosalgadoalvar@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Pablo Salgado"),
-    status: "active",
-    squad: "RcTraining",
-    sleepHours: 7.6,
-    age: 20,
-    heightCm: 180,
-    weightKg: 81.0,
-    experienceLevel: "RcTraining • Alta Completa LCA",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "thu", "fri"],
-    totalWorkoutsCompleted: 22,
-    adherencePercentage: 89,
-    currentStreakDays: 3,
-    lastWorkoutDate: "2026-12-05",
-    recentPrCount: 2,
-    trainingGoal: "Consolidación de fuerza simétrica post-LCA derecha",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 8
-  },
-  {
-    id: "ath-11",
-    name: "Aitor Toro",
-    email: "aitorblancoo55@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Aitor Toro"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.9,
-    age: 22,
-    heightCm: 194,
-    weightKg: 81.0,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 25,
-    adherencePercentage: 90,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Juego aéreo, potencia excéntrica de gemelos y fuerza general",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 8
-  },
-  {
-    id: "ath-12",
-    name: "Sergio",
-    email: "sergio630748582@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Sergio"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.8,
-    age: 24,
-    heightCm: 175,
-    weightKg: 73.0,
-    experienceLevel: "Verin FC • Mediocampista",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 39,
-    adherencePercentage: 96,
-    currentStreakDays: 7,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 3,
-    trainingGoal: "Continuidad física de mediocampo y prevención isquiotibial",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 9
-  },
-  {
-    id: "ath-13",
-    name: "Alejandro",
-    email: "alejandrodapiasanchez@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Alejandro"),
-    status: "active",
-    squad: "RcTraining",
-    sleepHours: 8.1,
-    age: 19,
-    heightCm: 170,
-    weightKg: 60.0,
-    experienceLevel: "RcTraining • Fuerza",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["mon", "tue", "wed", "thu", "fri"],
-    totalWorkoutsCompleted: 24,
-    adherencePercentage: 92,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 3,
-    trainingGoal: "Progresión en Press Banca, Remo y Peso Muerto",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 10
-  },
-  {
-    id: "ath-14",
-    name: "Adri",
-    email: "paradaferreiraadrian@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Adri"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.4,
-    age: 20,
-    heightCm: 170,
-    weightKg: 73.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 18,
-    adherencePercentage: 82,
-    currentStreakDays: 2,
-    lastWorkoutDate: "2026-12-05",
-    recentPrCount: 1,
-    trainingGoal: "Aceleración en banda y fuerza funcional",
-    fatigueLevel: "moderate",
-    readinessScore: 7,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 10
-  },
-  {
-    id: "ath-15",
-    name: "Alvarito",
-    email: "alvaroparadaferreira@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Alvarito"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.7,
-    age: 15,
-    heightCm: 183,
-    weightKg: 99.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["mon", "wed", "fri"],
-    totalWorkoutsCompleted: 25,
-    adherencePercentage: 95,
-    currentStreakDays: 5,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 3,
-    trainingGoal: "Recomposicion corporal, fuerza básica y agilidad",
-    fatigueLevel: "low",
-    readinessScore: 9,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 11
-  },
-  {
-    id: "ath-16",
-    name: "Diego Alvarez",
-    email: "dalvarezbarja@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Diego Alvarez"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.3,
-    age: 19,
-    heightCm: 168,
-    weightKg: 66.0,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 28,
-    adherencePercentage: 97,
-    currentStreakDays: 6,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 4,
-    trainingGoal: "Velocidad repetida y estabilidad articular de tobillo/rodilla",
-    fatigueLevel: "low",
-    readinessScore: 9,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 12
-  },
-  {
-    id: "ath-17",
-    name: "Junior",
-    email: "juniorhuaca97@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Junior"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.2,
-    age: 22,
-    heightCm: 176,
-    weightKg: 72.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 21,
-    adherencePercentage: 87,
-    currentStreakDays: 3,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Potencia de sprint y explosividad ofensiva",
-    fatigueLevel: "moderate",
-    readinessScore: 7,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 13
-  },
-  {
-    id: "ath-18",
-    name: "Mociño",
-    email: "adrianmocinodecelis@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Mociño"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.9,
-    age: 22,
-    heightCm: 178,
-    weightKg: 71.0,
-    experienceLevel: "Verin FC • Mediocampista",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 23,
-    adherencePercentage: 89,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Capacidad aeróbica y resistencia a la fatiga",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 14
-  },
-  {
-    id: "ath-19",
-    name: "Enio",
-    email: "eniomagrojunior@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Enio"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.8,
-    age: 33,
-    heightCm: 180,
-    weightKg: 79.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 30,
-    adherencePercentage: 93,
-    currentStreakDays: 5,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 2,
-    trainingGoal: "Mantenimiento de fuerza explosiva y recuperación rápida",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 15
-  },
-  {
-    id: "ath-20",
-    name: "Mellado",
-    email: "alvaromelladogarcia@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Mellado"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.4,
-    age: 22,
-    heightCm: 183,
-    weightKg: 77.0,
-    experienceLevel: "Verin FC • Mediocampista",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 35,
-    adherencePercentage: 98,
-    currentStreakDays: 8,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 4,
-    trainingGoal: "Control de carga de partido y fuerza tren inferior",
-    fatigueLevel: "low",
-    readinessScore: 9,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 16
-  },
-  {
-    id: "ath-21",
-    name: "Ivan Bousés",
-    email: "fernandezfernandezi30@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Ivan Bousés"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.3,
-    age: 24,
-    heightCm: 178,
-    weightKg: 74.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 20,
-    adherencePercentage: 85,
-    currentStreakDays: 3,
-    lastWorkoutDate: "2026-12-05",
-    recentPrCount: 1,
-    trainingGoal: "Protección de gemelo derecho y lumbopelvis",
-    fatigueLevel: "low",
-    readinessScore: 7,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 17
-  },
-  {
-    id: "ath-22",
-    name: "Pepi",
-    email: "gargildav@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Pepi"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.7,
-    age: 27,
-    heightCm: 182,
-    weightKg: 81.0,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 24,
-    adherencePercentage: 90,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Fuerza defensiva y estabilidad de core",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 18
-  },
-  {
-    id: "ath-23",
-    name: "Borja",
-    email: "boorjaprzzzzz@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Borja"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.4,
-    age: 22,
-    heightCm: 183,
-    weightKg: 81.5,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 23,
-    adherencePercentage: 88,
-    currentStreakDays: 3,
-    lastWorkoutDate: "2026-12-05",
-    recentPrCount: 2,
-    trainingGoal: "Prevención de aductor e isquio derecho en sprint",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 19
-  },
-  {
-    id: "ath-24",
-    name: "Adri Martinez",
-    email: "adrianmartinez130206@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Adri Martinez"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.9,
-    age: 20,
-    heightCm: 185,
-    weightKg: 74.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 22,
-    adherencePercentage: 89,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Estabilidad de rodilla con vendaje preventivo y potencia",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 20
-  },
-  {
-    id: "ath-25",
-    name: "Paulo Rodrigues",
-    email: "pvfaioes2006@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Paulo Rodrigues"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.0,
-    age: 20,
-    heightCm: 174,
-    weightKg: 71.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 26,
-    adherencePercentage: 94,
-    currentStreakDays: 5,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 3,
-    trainingGoal: "Press Banca 60kg+, Sentadilla y prevención de isquios",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 21
-  },
-  {
-    id: "ath-26",
-    name: "Joao Victor",
-    email: "jvbsjoaovictorbatista12345@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Joao Victor"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.6,
-    age: 21,
-    heightCm: 177,
-    weightKg: 73.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri", "sun"],
-    totalWorkoutsCompleted: 22,
-    adherencePercentage: 91,
-    currentStreakDays: 3,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Readaptación muscular de pubalgia y fuerza de tren inferior",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 22
-  },
-  {
-    id: "ath-27",
-    name: "Elias",
-    email: "barrioselias001@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Elias"),
-    status: "active",
-    squad: "RcTraining",
-    sleepHours: 7.8,
-    age: 21,
-    heightCm: 200,
-    weightKg: 90.0,
-    experienceLevel: "RcTraining • Hipertrofia",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["thu"],
-    totalWorkoutsCompleted: 18,
-    adherencePercentage: 92,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-05",
-    recentPrCount: 3,
-    trainingGoal: "PIERNACA y Espalda-Bíceps: Sentadilla, Hip Thrust y Remo",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 23
-  },
-  {
-    id: "ath-28",
-    name: "Rogerio Pinto",
-    email: "rogeriopinto823@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Rogerio Pinto"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.1,
-    age: 27,
-    heightCm: 176,
-    weightKg: 77.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri"],
-    totalWorkoutsCompleted: 27,
-    adherencePercentage: 94,
-    currentStreakDays: 5,
-    lastWorkoutDate: "2026-12-08",
-    recentPrCount: 2,
-    trainingGoal: "Potencia de tren inferior y velocidad terminal",
-    fatigueLevel: "low",
-    readinessScore: 9,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 24
-  },
-  {
-    id: "ath-29",
-    name: "Lucas Ventura López",
-    email: "lopesjogador30@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Lucas Ventura"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 7.7,
-    age: 29,
-    heightCm: 174,
-    weightKg: 79.0,
-    experienceLevel: "Verin FC • Delantero",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri"],
-    totalWorkoutsCompleted: 24,
-    adherencePercentage: 91,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Estabilidad de cambio de dirección y fuerza excéntrica",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 25
-  },
-  {
-    id: "ath-30",
-    name: "Raúl Toro",
-    email: "rsalgadotoro@gmail.com",
-    avatarUrl: createInitialsAvatarDataUrl("Raúl Toro"),
-    status: "active",
-    squad: "Verin FC",
-    sleepHours: 8.2,
-    age: 17,
-    heightCm: 167,
-    weightKg: 61.0,
-    experienceLevel: "Verin FC • Defensa",
-    assignedCoachId: HEAD_COACH_ID,
-    assignedCoachName: HEAD_COACH_NAME,
-    assignedProgramId: PRIMARY_PROGRAM_ID,
-    assignedProgramTitle: PRIMARY_PROGRAM_TITLE,
-    scheduledWeekdays: ["tue", "wed", "thu", "fri"],
-    totalWorkoutsCompleted: 20,
-    adherencePercentage: 90,
-    currentStreakDays: 4,
-    lastWorkoutDate: "2026-12-06",
-    recentPrCount: 2,
-    trainingGoal: "Desarrollo físico base y prevención de lesiones",
-    fatigueLevel: "low",
-    readinessScore: 8,
-    injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
-    priorityRank: 26
-  }
-];
-
-function defaultWeekdaysForAthlete(ath: AthleteProfile): WeekdayKey[] {
-  if (Array.isArray(ath.scheduledWeekdays) && ath.scheduledWeekdays.length > 0) {
-    return ath.scheduledWeekdays;
-  }
-  if (ath.squad === "RcTraining") {
-    return ["tue", "thu", "fri"];
-  }
-  return ["tue", "wed", "thu", "fri", "sun"];
-}
-
-function getDemoTodayIso(): string {
-  return getTodayIsoDate();
-}
-
-const TODAY_DEMO_COMPLETED_IDS = new Set([
-  "ath-5",
-  "ath-7",
-  "ath-9",
-  "ath-15",
-  "ath-16",
-  "ath-20",
-  "ath-28",
-]);
-
-export const INITIAL_ATHLETES: AthleteProfile[] = BASE_INITIAL_ATHLETES.map((ath) => {
-  const todayIso = getDemoTodayIso();
-  return {
-    ...ath,
-    scheduledWeekdays: defaultWeekdaysForAthlete(ath),
-    lastWorkoutDate: TODAY_DEMO_COMPLETED_IDS.has(ath.id) ? todayIso : ath.lastWorkoutDate,
-  };
-});
-
-export const INITIAL_WORKOUT_SESSION: WorkoutSession = {
+const EMPTY_WORKOUT_SESSION: WorkoutSession = {
   id: "session-today",
-  athleteId: "usr-athlete-1",
+  athleteId: "",
   programId: "prog-1",
-  programTitle: "Verin FC & RcTraining — Fuerza Block A",
-  dayName: "Day 1: Lower Body Strength (Squat Focus)",
+  programTitle: INITIAL_PROGRAMS[0].title,
+  dayName: INITIAL_PROGRAMS[0].days[0].name,
   dayNumber: 1,
   status: "in_progress",
-  startedAt: "2026-12-08T18:30:00.000Z",
-  sets: [
-    {
-      id: "set-1",
-      exerciseId: "ex-1",
-      exerciseName: "Barbell Back Squat",
-      setNumber: 1,
-      prescribedWeightKg: 140,
-      prescribedReps: 5,
-      completedWeightKg: 140,
-      completedReps: 5,
-      rpe: 7.5,
-      isPr: false,
-      completedAt: "2026-10-27T08:45:00.000Z"
-    },
-    {
-      id: "set-2",
-      exerciseId: "ex-1",
-      exerciseName: "Barbell Back Squat",
-      setNumber: 2,
-      prescribedWeightKg: 140,
-      prescribedReps: 5,
-      completedWeightKg: 142.5,
-      completedReps: 5,
-      rpe: 8,
-      isPr: true,
-      completedAt: "2026-10-27T08:50:00.000Z"
-    }
-  ]
+  startedAt: "",
+  sets: []
 };
 
-export const INITIAL_MESSAGES: Message[] = [
-  {
-    id: "msg-1",
-    conversationId: "conv-pablo-emilio",
-    senderId: "usr-athlete-1",
-    senderName: "Pablo Pazos",
-    senderRole: "athlete",
-    recipientId: "usr-coach-1",
-    content: "Emilio, completé la sesión de Fuerza y Sentadilla bien hoy; cero molestia en la ingle.",
-    timestamp: "2026-12-08 20:35",
-    isRead: true
-  },
-  {
-    id: "msg-2",
-    conversationId: "conv-pablo-emilio",
-    senderId: "usr-coach-1",
-    senderName: "Emilio Pazos",
-    senderRole: "coach",
-    recipientId: "usr-athlete-1",
-    content: "Buen trabajo Pablo. Seguimos con esta carga esta semana y cuidando la movilidad de cadera.",
-    timestamp: "2026-12-08 20:50",
-    isRead: true
-  },
-  {
-    id: "msg-3",
-    conversationId: "conv-miguel-emilio",
-    senderId: "ath-2",
-    senderName: "Miguel Gandara",
-    senderRole: "athlete",
-    recipientId: "usr-coach-1",
-    content: "Emilio, sigo con sobrecarga en el cuádriceps izquierdo y el trapecio tras el último partido.",
-    timestamp: "2026-12-08 18:10",
-    isRead: false
-  }
-];
-
-export const INITIAL_COACH_NOTES: CoachNote[] = [
-  {
-    id: "note-1",
-    athleteId: "usr-athlete-1",
-    coachId: "usr-coach-1",
-    authorName: "Emilio Pazos",
-    content: "Pablo Pazos mantiene gran regularidad semanal (Verin FC). Controlar carga acumulada en ingle izquierda.",
-    isPrivate: false,
-    createdAt: "2026-12-08T19:30:00Z"
-  },
-  {
-    id: "note-2",
-    athleteId: "ath-2",
-    coachId: "usr-coach-1",
-    authorName: "Emilio Pazos",
-    content: "URGENTE: Miguel Gandara presenta dolencia 4/5 en cuádriceps izquierdo y trapecio. Aplicar descarga preventiva en PIERNACA.",
-    isPrivate: true,
-    createdAt: "2026-12-08T18:20:00Z"
-  }
-];
-
-export const INITIAL_CHECKINS: CheckIn[] = [
-  {
-    id: "chk-1",
-    athleteId: "usr-athlete-1",
-    athleteName: "Pablo Pazos",
-    date: "2026-12-08",
-    readinessScore: 8,
-    sorenessScore: 2,
-    fatigueLevel: "low",
-    sleepHours: 8.0,
-    hasInjury: false,
-    notes: "Buenas sensaciones, ingle estable."
-  },
-  {
-    id: "chk-2",
-    athleteId: "ath-2",
-    athleteName: "Miguel Gandara",
-    date: "2026-12-08",
-    readinessScore: 4,
-    sorenessScore: 4,
-    fatigueLevel: "high",
-    sleepHours: 5.5,
-    hasInjury: true,
-    injuryLocation: "Left Quad & Upper Traps (Cuádriceps Izq. / Trapecio)",
-    injurySeverity: "moderate",
-    injuryNotes: "Dolencia activa (4/5) en trapecio y cuádriceps izquierdo.",
-    notes: "Carga alta tras partido."
-  }
-];
-
-export const INITIAL_INVOICES: Invoice[] = [
-  {
-    id: "INV-2026-001",
-    date: "2026-12-01",
-    amount: 199.00,
-    currency: "EUR",
-    status: "paid",
-    planName: "RcTraining • Single-Coach Pro (Up to 50 Athletes)"
-  }
-];
-
-export const INITIAL_AUDIT_LOGS: AuditEvent[] = [
-  {
-    id: "audit-1",
-    timestamp: "2026-12-08 10:14:02",
-    actorName: "Emilio Pazos (Coach)",
-    action: "Assigned Fuerza Block A (PIERNACA / PECHO TRICEPS)",
-    target: "Pablo Pazos (Verin FC)",
-    status: "success"
-  },
-  {
-    id: "audit-2",
-    timestamp: "2026-12-08 20:34:18",
-    actorName: "Pablo Pazos (Athlete)",
-    action: "Logged Training Check-In & Sets",
-    target: "Verin FC • Fuerza",
-    status: "success"
-  },
-  {
-    id: "audit-3",
-    timestamp: "2026-12-08 18:10:00",
-    actorName: "Miguel Gandara (Athlete)",
-    action: "Flagged Injury: Left Quad & Upper Traps",
-    target: "Emilio Pazos Attention Queue",
-    status: "warning"
-  }
-];
-
-const STORAGE_KEY = "coachpro_state_v4";
+const STORAGE_KEY = "coachpro_state_v5";
 
 export interface CoachProState {
   currentRole: UserRole;
@@ -1406,29 +308,28 @@ export interface CoachProState {
   auditLogs: AuditEvent[];
 }
 
+/**
+ * PII-free baseline state prior to authenticated /api/bootstrap hydration.
+ * No athlete names, emails, injuries, biometrics, or club roster data ever live in public client chunks.
+ */
 export function createDefaultState(): CoachProState {
   return {
     currentRole: "athlete",
-    users: INITIAL_USERS,
-    athletes: INITIAL_ATHLETES,
+    users: [],
+    athletes: [],
     exercises: INITIAL_EXERCISES,
     programs: INITIAL_PROGRAMS,
-    activeSession: INITIAL_WORKOUT_SESSION,
-    notes: INITIAL_COACH_NOTES,
-    checkIns: INITIAL_CHECKINS,
-    messages: INITIAL_MESSAGES,
-    invoices: INITIAL_INVOICES,
-    auditLogs: INITIAL_AUDIT_LOGS
+    activeSession: { ...EMPTY_WORKOUT_SESSION, sets: [] },
+    notes: [],
+    checkIns: [],
+    messages: [],
+    invoices: [],
+    auditLogs: []
   };
 }
 
 const VALID_ROLES: UserRole[] = ["athlete", "coach", "org_admin", "platform_admin"];
 
-/**
- * Validates and repairs persisted CoachPRO state so missing or empty
- * collections (e.g. from older storage payloads or deleted templates)
- * never leave screens referencing undefined programs, days, or sessions.
- */
 export function normalizeCoachProState(
   rawState: Partial<CoachProState> | null | undefined
 ): { state: CoachProState; repaired: boolean } {
@@ -1443,40 +344,26 @@ export function normalizeCoachProState(
     ? (rawState.currentRole as UserRole)
     : ((repaired = true), defaults.currentRole);
 
-  const users =
-    Array.isArray(rawState.users) && rawState.users.length > 0
-      ? rawState.users
-      : ((repaired = true), defaults.users);
+  const users = Array.isArray(rawState.users) ? rawState.users : ((repaired = true), defaults.users);
 
   const exercises =
     Array.isArray(rawState.exercises) && rawState.exercises.length >= INITIAL_EXERCISES.length
       ? rawState.exercises
       : ((repaired = true), defaults.exercises);
 
-  let athletes: AthleteProfile[];
-  if (!Array.isArray(rawState.athletes) || rawState.athletes.length < INITIAL_ATHLETES.length) {
-    athletes = defaults.athletes;
-    repaired = true;
-  } else {
-    athletes = rawState.athletes.map((a) => {
-      const init = INITIAL_ATHLETES.find((ia) => ia.id === a.id);
-      return {
+  const athletes: AthleteProfile[] = Array.isArray(rawState.athletes)
+    ? rawState.athletes.map((a) => ({
         ...a,
-        age: a.age ?? init?.age ?? 26,
-        heightCm: a.heightCm ?? init?.heightCm ?? 178,
-        weightKg: a.weightKg ?? init?.weightKg ?? 83.5,
-        experienceLevel: a.experienceLevel ?? init?.experienceLevel ?? "Intermediate Lifter (3 yrs)",
+        age: a.age ?? 22,
+        heightCm: a.heightCm ?? 178,
+        weightKg: a.weightKg ?? 75,
+        experienceLevel: a.experienceLevel ?? "Athlete",
         scheduledWeekdays:
           Array.isArray(a.scheduledWeekdays) && a.scheduledWeekdays.length > 0
             ? a.scheduledWeekdays
-            : init?.scheduledWeekdays,
-        lastWorkoutDate:
-          a.lastWorkoutDate === "2026-10-27" && init?.lastWorkoutDate
-            ? init.lastWorkoutDate
-            : a.lastWorkoutDate
-      };
-    });
-  }
+            : ["tue", "wed", "thu", "fri"],
+      }))
+    : ((repaired = true), defaults.athletes);
 
   let programs: Program[];
   if (!Array.isArray(rawState.programs) || rawState.programs.length === 0) {
@@ -1510,7 +397,7 @@ export function normalizeCoachProState(
     typeof rawState.activeSession !== "object" ||
     !Array.isArray(rawState.activeSession.sets)
   ) {
-    activeSession = defaults.activeSession;
+    activeSession = { ...defaults.activeSession, sets: [] };
     repaired = true;
   } else {
     const matchedProgram =
@@ -1551,14 +438,11 @@ export function normalizeCoachProState(
   };
 }
 
-/**
- * Resolves the active athlete profile matching userId, defaulting safely.
- */
 export function resolveActiveAthlete(
   state: Pick<CoachProState, "athletes">,
   userId?: string
 ): AthleteProfile | undefined {
-  const athletes = Array.isArray(state.athletes) ? state.athletes : INITIAL_ATHLETES;
+  const athletes = Array.isArray(state.athletes) ? state.athletes : [];
   if (userId) {
     const direct = athletes.find((a) => a.id === userId);
     if (direct) return direct;
@@ -1566,10 +450,6 @@ export function resolveActiveAthlete(
   return athletes.find((a) => a.id === "usr-athlete-1") || athletes[0];
 }
 
-/**
- * Resolves active workout session, matching program, current day, and
- * exercise prescriptions without throwing when programs or days are empty.
- */
 export function resolveActiveSessionContext(
   state: Pick<CoachProState, "programs" | "activeSession">
 ): {
@@ -1583,7 +463,7 @@ export function resolveActiveSessionContext(
   const session: WorkoutSession =
     rawSession && Array.isArray(rawSession.sets)
       ? rawSession
-      : { ...INITIAL_WORKOUT_SESSION, ...(rawSession || {}), sets: [] };
+      : { ...EMPTY_WORKOUT_SESSION, ...(rawSession || {}), sets: [] };
 
   const programs = Array.isArray(state.programs) ? state.programs : [];
   const program = programs.find((p) => p.id === session.programId) || programs[0];
@@ -1601,25 +481,14 @@ export function loadSavedState(): CoachProState {
   }
 
   try {
+    // Purge legacy v4 storage containing static unauthenticated roster PII
+    localStorage.removeItem("coachpro_state_v4");
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const initial = createDefaultState();
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-      } catch {
-        // Ignore storage quota or private mode errors
-      }
-      return initial;
+      return createDefaultState();
     }
     const parsed = JSON.parse(raw) as Partial<CoachProState>;
-    const { state: normalized, repaired } = normalizeCoachProState(parsed);
-    if (repaired) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-      } catch {
-        // Ignore storage quota or private mode errors
-      }
-    }
+    const { state: normalized } = normalizeCoachProState(parsed);
     return normalized;
   } catch {
     return createDefaultState();
@@ -1632,6 +501,17 @@ export function saveState(state: CoachProState) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.error("Failed to save CoachPRO state", e);
+    }
+  }
+}
+
+export function clearSavedState() {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem("coachpro_state_v4");
+    } catch {
+      // Ignore storage access errors
     }
   }
 }

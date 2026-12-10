@@ -2,8 +2,16 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { UserRole, User, WorkoutSet, CoachNote, CheckIn, Program, Message, AthleteProfile, AuditEvent } from "@/types";
-import { loadSavedState, saveState, CoachProState, resolveActiveSessionContext } from "@/lib/store";
-import { addCompanionXp, awardEarnedBananas, recordCompletedWorkoutDate, recordProtectedRecoveryDate } from "@/lib/companion";
+import {
+  clearSavedState,
+  createDefaultState,
+  loadSavedState,
+  normalizeCoachProState,
+  saveState,
+  CoachProState,
+  resolveActiveSessionContext,
+} from "@/lib/store";
+import { addCompanionXp, awardEarnedBananas, loadCompanionState, recordCompletedWorkoutDate, recordProtectedRecoveryDate, saveCompanionState } from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
 import { getSavedLocale } from "@/lib/i18n";
 import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
@@ -31,7 +39,11 @@ interface AuthContextType {
   currentRole: UserRole;
   currentUser: User;
   login: (role: UserRole, email?: string) => void;
-  applyServerSession: (serverUser: ServerSessionUser, needsOnboarding?: boolean) => void;
+  applyServerSession: (
+    serverUser: ServerSessionUser,
+    needsOnboarding?: boolean,
+    isCoachEmilioSession?: boolean
+  ) => Promise<void>;
   completeOnboardingSession: (updates?: Partial<Pick<AthleteProfile, "name" | "age" | "heightCm" | "weightKg" | "trainingGoal">>) => void;
   logout: () => Promise<void>;
   setRole: (role: UserRole) => void;
@@ -55,6 +67,15 @@ interface AuthContextType {
   recordSecurityAudit: (action: string, target?: string) => void;
 }
 
+const FALLBACK_GUEST_USER: User = {
+  id: "guest",
+  name: "",
+  email: "",
+  role: "athlete",
+  organizationId: "",
+  organizationName: "",
+};
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -62,14 +83,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [needsOnboarding, setNeedsOnboarding] = useState<boolean>(false);
+  const [serverCoachAuthority, setServerCoachAuthority] = useState<boolean>(false);
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
 
-  // Sync to localStorage
+  // Sync strictly scoped authenticated state to localStorage; never persist guest PII
   useEffect(() => {
-    saveState(state);
-  }, [state]);
+    if (isAuthenticated && state.users.length > 0) {
+      saveState(state);
+    }
+  }, [state, isAuthenticated]);
 
-  const applyServerSession = (serverUser: ServerSessionUser, onboardingPending = false) => {
+  const hydrateScopedBootstrap = async (serverUser: ServerSessionUser) => {
+    try {
+      const bootRes = await fetch("/api/bootstrap", { credentials: "same-origin" });
+      if (!bootRes.ok) return;
+      const bootJson = await bootRes.json();
+      if (!bootJson?.success || !bootJson?.data?.state) return;
+
+      const companionSeed = bootJson.data.companionSeed;
+      if (companionSeed && serverUser.role === "athlete") {
+        const currentComp = loadCompanionState();
+        if (currentComp.xp === 0 && currentComp.level === 1 && companionSeed.xp > 0) {
+          saveCompanionState({
+            ...currentComp,
+            level: companionSeed.level,
+            xp: companionSeed.xp,
+            bananaInventory: companionSeed.bananas,
+            streakFreezeCount: companionSeed.streakShields,
+          });
+        }
+      }
+
+      const incoming = bootJson.data.state as Partial<CoachProState>;
+      setState((prev) => {
+        const preservedAvatars = new Map(
+          prev.users.filter((u) => u.avatarUrl).map((u) => [u.email.toLowerCase(), u.avatarUrl!])
+        );
+        const mergedUsers = (incoming.users || []).map((u) => ({
+          ...u,
+          avatarUrl: preservedAvatars.get(u.email.toLowerCase()) || u.avatarUrl,
+        }));
+        const { state: normalized } = normalizeCoachProState({
+          ...incoming,
+          currentRole: serverUser.role,
+          users: mergedUsers,
+        });
+        return normalized;
+      });
+    } catch {
+      // Preserve provisional session state cleanly if offline
+    }
+  };
+
+  const applyServerSession = async (
+    serverUser: ServerSessionUser,
+    onboardingPending = false,
+    isCoachEmilioSession = false
+  ) => {
     setState((prev) => {
       const existingUser = prev.users.find(
         (u) => u.id === serverUser.id || u.email.toLowerCase() === serverUser.email.toLowerCase()
@@ -87,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? prev.users.map((u) => (u.id === existingUser.id ? { ...u, ...normalizedUser } : u))
         : [...prev.users, normalizedUser];
 
-      // Ensure invited athlete exists in local workspace state cleanly (no orphaned UI lookups)
+      // Ensure invited athlete exists cleanly in provisional state before bootstrap completes
       let updatedAthletes = prev.athletes;
       if (serverUser.role === "athlete") {
         const athKey = serverUser.athleteId || serverUser.id;
@@ -96,7 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
         if (!hasAthlete) {
           const newAthlete: AthleteProfile = {
-            id: serverUser.id,
+            id: athKey,
             name: serverUser.name,
             email: serverUser.email,
             avatarUrl: createInitialsAvatarDataUrl(serverUser.name),
@@ -110,7 +180,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             assignedCoachId: "usr-coach-1",
             assignedCoachName: "Emilio Pazos",
             assignedProgramId: prev.programs[0]?.id || "prog-1",
-            assignedProgramTitle: prev.programs[0]?.title || "Verin FC & RcTraining — Fuerza Block A",
+            assignedProgramTitle: prev.programs[0]?.title || "Block A — Strength & Conditioning",
             scheduledWeekdays: ["tue", "wed", "thu", "fri"],
             totalWorkoutsCompleted: 0,
             adherencePercentage: 100,
@@ -136,22 +206,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     setActiveUserId(serverUser.id);
     setNeedsOnboarding(Boolean(onboardingPending));
+    setServerCoachAuthority(Boolean(isCoachEmilioSession));
     setIsAuthenticated(true);
+    await hydrateScopedBootstrap(serverUser);
   };
 
-  // Hydrate authenticated session securely from HttpOnly cookie via /api/auth/me on mount
+  // Hydrate authenticated session + role-scoped DTO securely from HttpOnly cookie on mount
   useEffect(() => {
     let active = true;
     fetch("/api/auth/me", { credentials: "same-origin" })
       .then(async (res) => {
         if (!active) return;
         if (!res.ok) {
+          clearSavedState();
+          setState(createDefaultState());
           setAuthLoading(false);
           return;
         }
         const json = await res.json();
         if (active && json?.success && json?.data?.user) {
-          applyServerSession(json.data.user, Boolean(json.data.needsOnboarding));
+          await applyServerSession(
+            json.data.user,
+            Boolean(json.data.needsOnboarding),
+            Boolean(json.data.isCoachEmilio)
+          );
         }
         if (active) setAuthLoading(false);
       })
@@ -167,12 +245,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const currentUser =
     (activeUserId ? state.users.find((u) => u.id === activeUserId) : undefined) ||
     state.users.find((u) => u.role === currentRole) ||
-    state.users[0];
+    state.users[0] ||
+    FALLBACK_GUEST_USER;
 
-  const isCoachEmilio =
+  const isCoachEmilio = Boolean(
     isAuthenticated &&
-    currentUser.role === "coach" &&
-    currentUser.email.toLowerCase() === "pazosseoaneemilio@gmail.com";
+      currentUser?.role === "coach" &&
+      serverCoachAuthority
+  );
 
   const login = (role: UserRole, email?: string) => {
     if (email) {
@@ -216,7 +296,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Clear local state cleanly even if offline
     }
+    clearSavedState();
+    setState(createDefaultState());
     setActiveUserId(null);
+    setServerCoachAuthority(false);
     setNeedsOnboarding(false);
     setIsAuthenticated(false);
   };

@@ -51,8 +51,23 @@ export function CoachDashboard({
   }, [todayIso]);
 
   const athletes = state.athletes;
-  const injuredCount = athletes.filter((a) => a.injuryStatus?.hasInjury).length;
+  const injuredAthletes = athletes.filter((a) => a.injuryStatus?.hasInjury);
+  const injuredCount = injuredAthletes.length;
   const highFatigueCount = athletes.filter((a) => a.fatigueLevel === "high" || a.fatigueLevel === "severe").length;
+  const leadAttention = injuredAthletes[0];
+  const avgSleep = athletes.length > 0
+    ? (athletes.reduce((sum, a) => sum + (a.sleepHours ?? 7.5), 0) / athletes.length).toFixed(1)
+    : "7.5";
+  const avgReadiness = athletes.length > 0
+    ? (athletes.reduce((sum, a) => sum + (a.readinessScore ?? 8), 0) / athletes.length).toFixed(1)
+    : "8.0";
+  const lowSleepPct = athletes.length > 0
+    ? Math.round((athletes.filter((a) => (a.sleepHours ?? 7.5) < 6.5).length / athletes.length) * 100)
+    : 0;
+  const midSleepPct = athletes.length > 0
+    ? Math.round((athletes.filter((a) => (a.sleepHours ?? 7.5) >= 6.5 && (a.sleepHours ?? 7.5) < 7.5).length / athletes.length) * 100)
+    : 0;
+  const goodSleepPct = Math.max(0, 100 - lowSleepPct - midSleepPct);
 
   const completedTodayCount = useMemo(
     () =>
@@ -193,7 +208,11 @@ export function CoachDashboard({
               <span>{injuredCount} {tx("Urgent", "Urgentes")}</span>
               <span className="text-sm font-normal text-muted-foreground">/ {highFatigueCount} {tx("Fatigue", "Fatiga")}</span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate">Miguel Gandara • {tx("Left Quad & Traps", "Cuádriceps Izq. / Trapecio")}</p>
+            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+              {leadAttention
+                ? `${leadAttention.name} • ${leadAttention.injuryStatus?.injuryLocation}`
+                : tx("No urgent injury alerts", "Sin alertas de lesión urgentes")}
+            </p>
           </div>
         </div>
 
@@ -204,18 +223,18 @@ export function CoachDashboard({
           </span>
           <div>
             <div className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight tabular-nums flex items-baseline gap-1">
-              <span>7.0</span>
+              <span>{avgSleep}</span>
               <span className="text-sm font-normal text-muted-foreground">hrs</span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 tabular-nums">
-              <ArrowDown className="w-3 h-3 text-destructive" aria-hidden="true" />
-              {tx("-0.5h vs 7.5h target", "-0.5h vs objetivo 7.5h")}
+              <ArrowDown className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
+              {tx("Target: 7.5h club baseline", "Objetivo: 7.5h media club")}
             </p>
           </div>
           <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden flex">
-            <div className="bg-destructive h-full" style={{ width: "25%" }} title="Miguel Gandara (5.5h)"></div>
-            <div className="bg-warning h-full" style={{ width: "35%" }} title="Iago (6.0h)"></div>
-            <div className="bg-success h-full" style={{ width: "40%" }} title="Pablo Pazos (8.0h)"></div>
+            <div className="bg-destructive h-full" style={{ width: `${lowSleepPct}%` }}></div>
+            <div className="bg-warning h-full" style={{ width: `${midSleepPct}%` }}></div>
+            <div className="bg-success h-full" style={{ width: `${goodSleepPct}%` }}></div>
           </div>
         </div>
 
@@ -225,7 +244,7 @@ export function CoachDashboard({
             {tx("Readiness", "Energía")}
           </span>
           <div className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight flex items-baseline gap-1 tabular-nums">
-            <span>6.3</span>
+            <span>{avgReadiness}</span>
             <span className="text-sm text-muted-foreground">/ 10</span>
           </div>
           <div className="grid grid-cols-5 gap-1 h-1.5">

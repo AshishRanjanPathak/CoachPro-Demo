@@ -4,6 +4,7 @@ import {
   SESSION_COOKIE_NAME,
   type SessionPayload,
   verifySignedSessionCookie,
+  verifySignedSessionCookieAsync,
 } from "@/lib/server/authVault";
 
 function isHttpsRequest(req: NextRequest): boolean {
@@ -15,6 +16,13 @@ function isHttpsRequest(req: NextRequest): boolean {
 export function getSessionFromRequest(req: NextRequest): SessionPayload | null {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   return verifySignedSessionCookie(token);
+}
+
+export async function getSessionFromRequestAsync(
+  req: NextRequest
+): Promise<SessionPayload | null> {
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  return verifySignedSessionCookieAsync(token);
 }
 
 export function attachSessionCookie(

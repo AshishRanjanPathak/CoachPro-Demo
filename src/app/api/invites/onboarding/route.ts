@@ -4,13 +4,13 @@ import { onboardingProfileInputSchema } from "@/lib/schemas/auth";
 import { completeAthleteOnboarding, getClientIpFromHeaders } from "@/lib/server/authVault";
 import {
   attachSessionCookie,
-  getSessionFromRequest,
+  getSessionFromRequestAsync,
   sanitizePublicUser,
 } from "@/lib/server/cookies";
 
 export const POST = withApiHandler(
   async (req: NextRequest, { requestId, startTime }) => {
-    const session = getSessionFromRequest(req);
+    const session = await getSessionFromRequestAsync(req);
     if (!session) {
       return apiError("Authentication required", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
     }

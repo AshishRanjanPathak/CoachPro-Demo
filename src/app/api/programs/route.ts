@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { createProgramInputSchema } from "@/lib/schemas";
 import { localBackendAdapter } from "@/services/localBackendAdapter";
-import { INITIAL_USERS } from "@/lib/store";
+import { INITIAL_USERS } from "@/lib/server/seedCatalog";
 
 export const GET = withApiHandler(async (_req, { requestId, startTime }) => {
   const result = await localBackendAdapter.program.getPrograms();

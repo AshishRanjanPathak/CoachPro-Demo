@@ -2,11 +2,11 @@ import { NextRequest } from "next/server";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { changePasswordInputSchema } from "@/lib/schemas/auth";
 import { changeUserPassword, getClientIpFromHeaders } from "@/lib/server/authVault";
-import { attachSessionCookie, getSessionFromRequest } from "@/lib/server/cookies";
+import { attachSessionCookie, getSessionFromRequestAsync } from "@/lib/server/cookies";
 
 export const POST = withApiHandler(
   async (req: NextRequest, { requestId, startTime }) => {
-    const session = getSessionFromRequest(req);
+    const session = await getSessionFromRequestAsync(req);
     if (!session) {
       return apiError("Authentication required", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
     }

@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { isCoachEmilio } from "@/lib/server/authVault";
-import { getSessionFromRequest, sanitizePublicUser } from "@/lib/server/cookies";
+import { getSessionFromRequestAsync, sanitizePublicUser } from "@/lib/server/cookies";
 
 export const GET = withApiHandler(async (req: NextRequest, { requestId, startTime }) => {
-  const session = getSessionFromRequest(req);
+  const session = await getSessionFromRequestAsync(req);
   if (!session) {
     return apiError("Not authenticated", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
   }

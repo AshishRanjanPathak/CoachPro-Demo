@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { listCoachInvitesAndAccess } from "@/lib/server/authVault";
-import { getSessionFromRequest } from "@/lib/server/cookies";
+import { getSessionFromRequestAsync } from "@/lib/server/cookies";
 
 export const GET = withApiHandler(async (req: NextRequest, { requestId, startTime }) => {
-  const session = getSessionFromRequest(req);
+  const session = await getSessionFromRequestAsync(req);
   if (!session) {
     return apiError("Authentication required", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
   }
