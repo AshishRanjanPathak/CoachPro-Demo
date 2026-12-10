@@ -130,10 +130,37 @@ export function CoachInviteManager() {
     }
   };
 
+  const parseJsonResponse = async (res: Response) => {
+    const raw = await res.text();
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as {
+        success?: boolean;
+        data?: Record<string, unknown>;
+        error?: { code?: string; message?: string };
+      };
+    } catch {
+      return null;
+    }
+  };
+
   const handleGenerateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setEmailNotice(null);
+
+    const cleanName = athleteName.trim();
+    const cleanEmail = email.trim();
+    if (cleanName.length < 2 || !cleanEmail.includes("@")) {
+      setErrorMsg(
+        tx(
+          "Please type the athlete's full name and email address above.",
+          "Escribe el nombre completo y el correo electrónico del atleta arriba."
+        )
+      );
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -143,22 +170,43 @@ export function CoachInviteManager() {
         credentials: "same-origin",
         body: JSON.stringify({
           athleteId: mode === "existing" && selectedAthleteId ? selectedAthleteId : undefined,
-          athleteName,
-          email,
-          squad,
+          athleteName: cleanName,
+          email: cleanEmail,
+          squad: squad.trim() || "Verin FC",
           channel: "whatsapp",
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error?.message || tx("Could not create invitation.", "No se pudo crear la invitación."));
+      const json = await parseJsonResponse(res);
+      if (res.status === 401) {
+        setErrorMsg(
+          tx(
+            "Session expired after update — tap Log Out in the top-right and sign back in as Emilio Pazos.",
+            "La sesión caducó tras actualizar — cierra sesión arriba a la derecha y vuelve a entrar como Emilio Pazos."
+          )
+        );
         return;
       }
-      setIssuedInvite(json.data.invite);
+      if (!res.ok || !json?.success || !json.data?.invite) {
+        setErrorMsg(
+          json?.error?.message ||
+            tx(
+              `Could not create invitation (HTTP ${res.status}).`,
+              `No se pudo crear la invitación (HTTP ${res.status}).`
+            )
+        );
+        return;
+      }
+      setIssuedInvite(json.data.invite as IssuedInvite);
       setEmailConfigured(Boolean(json.data.emailConfigured));
       loadInvites();
-    } catch {
-      setErrorMsg(tx("Network error creating invitation.", "Error de red al crear la invitación."));
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
+      setErrorMsg(
+        tx(
+          `Connection interrupted while sending invite${detail}. Refresh the page and try again.`,
+          `Se cortó la conexión al crear la invitación${detail}. Recarga la página e inténtalo otra vez.`
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -170,36 +218,47 @@ export function CoachInviteManager() {
     action: "revoke_invite" | "revoke_access" | "restore_access";
   }) => {
     setErrorMsg(null);
-    const res = await fetch("/api/invites/revoke", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    if (!res.ok || !json?.success) {
-      setErrorMsg(json?.error?.message || tx("Action failed.", "No se pudo actualizar."));
-      return;
+    try {
+      const res = await fetch("/api/invites/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(payload),
+      });
+      const json = await parseJsonResponse(res);
+      if (!res.ok || !json?.success) {
+        setErrorMsg(json?.error?.message || tx(`Action failed (HTTP ${res.status}).`, `Error al actualizar (HTTP ${res.status}).`));
+        return;
+      }
+      loadInvites();
+    } catch {
+      setErrorMsg(tx("Connection interrupted. Please refresh and retry.", "Conexión interrumpida. Recarga e inténtalo de nuevo."));
     }
-    loadInvites();
   };
 
   const handleRegenerate = async (inviteId: string) => {
     setErrorMsg(null);
-    const res = await fetch("/api/invites/regenerate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({ inviteId }),
-    });
-    const json = await res.json();
-    if (!res.ok || !json?.success) {
-      setErrorMsg(json?.error?.message || tx("Failed to regenerate invite.", "No se pudo regenerar la invitación."));
-      return;
+    try {
+      const res = await fetch("/api/invites/regenerate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ inviteId }),
+      });
+      const json = await parseJsonResponse(res);
+      if (!res.ok || !json?.success || !json.data?.invite) {
+        setErrorMsg(
+          json?.error?.message ||
+            tx(`Failed to regenerate invite (HTTP ${res.status}).`, `No se pudo regenerar la invitación (HTTP ${res.status}).`)
+        );
+        return;
+      }
+      setIssuedInvite(json.data.invite as IssuedInvite);
+      setModalOpen(true);
+      loadInvites();
+    } catch {
+      setErrorMsg(tx("Connection interrupted. Please refresh and retry.", "Conexión interrumpida. Recarga e inténtalo de nuevo."));
     }
-    setIssuedInvite(json.data.invite);
-    setModalOpen(true);
-    loadInvites();
   };
 
   const copyText = async (text: string, key: "otp" | "whatsapp" | "link") => {
@@ -479,6 +538,7 @@ export function CoachInviteManager() {
                     setSelectedAthleteId("");
                     setAthleteName("");
                     setEmail("");
+                    setErrorMsg(null);
                   }}
                   className={`py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                     mode === "new" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground"
@@ -488,7 +548,10 @@ export function CoachInviteManager() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMode("existing")}
+                  onClick={() => {
+                    setMode("existing");
+                    setErrorMsg(null);
+                  }}
                   className={`py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                     mode === "existing" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground"
                   }`}
