@@ -21,6 +21,18 @@ export interface VaultUserRecord {
   failedLoginAttempts: number;
   lockedUntil: string | null;
   passwordUpdatedAt: string | null;
+  gdprConsentAt?: string | null;
+  gdprPolicyVersion?: string | null;
+  createdAt: string;
+}
+
+export interface VaultGdprConsentEntry {
+  id: string;
+  userId: string;
+  consentType: "art9_health_data" | "terms_privacy" | "ai_processing";
+  policyVersion: string;
+  granted: boolean;
+  ipHash: string;
   createdAt: string;
 }
 
@@ -128,6 +140,7 @@ export const SESSION_COOKIE_NAME = USE_HOST_PREFIX
 export const INVITE_CLAIM_COOKIE_NAME = USE_HOST_PREFIX
   ? "__Host-bonobo_invite_claim"
   : "bonobo_invite_claim";
+export const GDPR_POLICY_VERSION = "2026-12-eu-v1";
 
 export const COACH_EMILIO_ID = "usr-coach-1";
 export const COACH_EMILIO_EMAIL = "pazosseoaneemilio@gmail.com";

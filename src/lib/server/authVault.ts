@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { isDatabaseConfigured } from "@/db";
 import { checkDistributedRateLimit } from "@/lib/rateLimit";
+import { buildScopedBootstrapPayload } from "@/lib/server/bootstrapService";
 import {
   buildWhatsappInviteMessages,
   COACH_EMILIO_EMAIL,
@@ -13,6 +14,8 @@ import {
   createInviteClaimToken,
   createSignedSessionToken,
   getClientIpFromHeaders,
+  GDPR_POLICY_VERSION,
+  hasCoachEmilioAuthority,
   hashPasswordScrypt,
   INVITE_CLAIM_COOKIE_NAME,
   INVITE_TTL_MS,
@@ -35,6 +38,7 @@ import {
   type IssuedInviteResponse,
   type SessionPayload,
   type VaultAuditEntry,
+  type VaultGdprConsentEntry,
   type VaultInviteRecord,
   type VaultUserRecord,
 } from "./authCrypto";
@@ -51,6 +55,11 @@ import {
   pgVerifyInviteCredentials,
   pgVerifySignedSessionAsync,
 } from "./repositories/postgresAuthRepository";
+import {
+  pgEraseAccountWithVerification,
+  pgExportUserGdprData,
+  type GdprExportBundle,
+} from "./repositories/postgresGdprRepository";
 
 export {
   computeInviteStatus,
@@ -58,6 +67,7 @@ export {
   createInviteClaimToken,
   createSignedSessionToken,
   getClientIpFromHeaders,
+  GDPR_POLICY_VERSION,
   hashPasswordScrypt,
   INVITE_CLAIM_COOKIE_NAME,
   isCoachEmilio,
@@ -67,6 +77,7 @@ export {
   verifyPasswordHash,
   type AccessStatus,
   type AuthenticateResult,
+  type GdprExportBundle,
   type InviteClaimPayload,
   type InviteStatus,
   type IssuedInviteResponse,
@@ -85,6 +96,8 @@ interface AuthVaultStore {
   revokedInviteHashes: string[];
   inviteAttemptsByHash: Record<string, number>;
   auditLogs: VaultAuditEntry[];
+  gdprConsents?: VaultGdprConsentEntry[];
+  erasedUserIds?: string[];
 }
 
 const VAULT_FILE_PATH = path.join(os.tmpdir(), "coachpro-bonobo-auth-vault-v1.json");
@@ -217,6 +230,8 @@ function createInitialVaultStore(): AuthVaultStore {
     usedInviteHashes: [],
     revokedInviteHashes: [],
     inviteAttemptsByHash: {},
+    gdprConsents: [],
+    erasedUserIds: [],
     auditLogs: [
       {
         id: `audit-boot-${Date.now()}`,
@@ -296,6 +311,7 @@ export function verifySignedSessionCookie(cookieVal: string | undefined): Sessio
 
   const vault = loadVaultSync();
   if (vault.revokedSessionIds.includes(payload.sid)) return null;
+  if (vault.erasedUserIds?.includes(payload.userId)) return null;
 
   const user = vault.users.find((u) => u.id === payload.userId);
   if (user) {
@@ -906,6 +922,7 @@ export async function activateInviteWithPassword(params: {
   claimCookie: string | undefined;
   password: string;
   locale: "en" | "es";
+  gdprConsent?: boolean;
   ipAddress: string;
 }): Promise<{
   ok: boolean;
@@ -915,6 +932,14 @@ export async function activateInviteWithPassword(params: {
   user?: VaultUserRecord;
   sessionToken?: string;
 }> {
+  if (params.gdprConsent === false) {
+    return {
+      ok: false,
+      status: 400,
+      code: "GDPR_CONSENT_REQUIRED",
+      message: "Explicit EU GDPR consent for training and recovery data is required to activate your account.",
+    };
+  }
   if (isDatabaseConfigured()) {
     return pgActivateInviteWithPassword(params);
   }
@@ -1005,6 +1030,8 @@ export async function activateInviteWithPassword(params: {
         failedLoginAttempts: 0,
         lockedUntil: null,
         passwordUpdatedAt: nowIso,
+        gdprConsentAt: nowIso,
+        gdprPolicyVersion: GDPR_POLICY_VERSION,
         createdAt: nowIso,
       };
       vault.users.push(user);
@@ -1018,10 +1045,34 @@ export async function activateInviteWithPassword(params: {
       user.failedLoginAttempts = 0;
       user.lockedUntil = null;
       user.passwordUpdatedAt = nowIso;
+      user.gdprConsentAt = nowIso;
+      user.gdprPolicyVersion = GDPR_POLICY_VERSION;
       user.onboardingCompletedAt = null;
     }
 
+    if (!vault.gdprConsents) {
+      vault.gdprConsents = [];
+    }
+    vault.gdprConsents.unshift({
+      id: `gdpr-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+      userId: user.id,
+      consentType: "art9_health_data",
+      policyVersion: GDPR_POLICY_VERSION,
+      granted: true,
+      ipHash: sha256Hex(params.ipAddress),
+      createdAt: nowIso,
+    });
+
     const sessionToken = createSignedSessionToken(user);
+    appendAudit(
+      vault,
+      user.id,
+      user.email,
+      "GDPR_ART9_CONSENT_RECORDED",
+      GDPR_POLICY_VERSION,
+      params.ipAddress,
+      "success"
+    );
     appendAudit(
       vault,
       user.id,
@@ -1282,4 +1333,244 @@ export async function regenerateInviteById(params: {
 export async function getRecentVaultAuditLogs(limit = 50): Promise<VaultAuditEntry[]> {
   const vault = loadVaultSync();
   return vault.auditLogs.slice(0, Math.max(1, limit));
+}
+
+export async function exportGdprUserBundle(session: SessionPayload): Promise<{
+  ok: boolean;
+  status: number;
+  code?: string;
+  message?: string;
+  bundle?: GdprExportBundle;
+}> {
+  if (isDatabaseConfigured()) {
+    return pgExportUserGdprData(session);
+  }
+
+  const vault = loadVaultSync();
+  if (vault.erasedUserIds?.includes(session.userId)) {
+    return {
+      ok: false,
+      status: 404,
+      code: "ACCOUNT_NOT_FOUND",
+      message: "Account record not found.",
+    };
+  }
+
+  const user = vault.users.find((u) => u.id === session.userId);
+  if (!user) {
+    return {
+      ok: false,
+      status: 404,
+      code: "ACCOUNT_NOT_FOUND",
+      message: "Account record not found.",
+    };
+  }
+
+  const scoped = await buildScopedBootstrapPayload(session);
+  const athlete = scoped.state.athletes[0] || null;
+  const consents = (vault.gdprConsents ?? []).filter((c) => c.userId === user.id);
+  const invites = vault.invites
+    .filter(
+      (i) =>
+        i.email.toLowerCase() === user.email.toLowerCase() ||
+        (user.athleteId ? i.athleteId === user.athleteId : false)
+    )
+    .map((inv) => ({
+      id: inv.id,
+      channel: inv.channel,
+      expiresAt: inv.expiresAt,
+      usedAt: inv.usedAt,
+      revokedAt: inv.revokedAt,
+      createdAt: inv.createdAt,
+    }));
+
+  await withVaultTransaction((txVault) => {
+    appendAudit(
+      txVault,
+      user.id,
+      user.email,
+      "GDPR_ART15_DATA_EXPORTED",
+      user.id,
+      "127.0.0.1",
+      "success"
+    );
+  });
+
+  return {
+    ok: true,
+    status: 200,
+    bundle: {
+      schemaVersion: "gdpr-art15-v1",
+      exportedAt: new Date().toISOString(),
+      dataRegion: "eu-central-1",
+      controller: {
+        club: user.organizationName,
+        headCoach: "Emilio Pazos",
+        policyVersion: user.gdprPolicyVersion ?? GDPR_POLICY_VERSION,
+      },
+      account: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        locale: user.locale,
+        accessStatus: user.accessStatus,
+        onboardingCompletedAt: user.onboardingCompletedAt,
+        gdprConsentAt: user.gdprConsentAt ?? null,
+        gdprPolicyVersion: user.gdprPolicyVersion ?? null,
+        createdAt: user.createdAt,
+      },
+      consents: consents.map((c) => ({
+        id: c.id,
+        consentType: c.consentType,
+        policyVersion: c.policyVersion,
+        accepted: c.granted,
+        acceptedAt: c.createdAt,
+      })),
+      sessions: [
+        {
+          sid: session.sid,
+          expiresAt: new Date(session.exp * 1000).toISOString(),
+          revokedAt: null,
+          lastSeenAt: new Date().toISOString(),
+          createdAt: new Date(session.iat * 1000).toISOString(),
+        },
+      ],
+      athleteProfile: athlete ? ({ ...athlete } as Record<string, unknown>) : null,
+      checkIns: scoped.state.checkIns.map((c) => ({ ...c }) as Record<string, unknown>),
+      injuries: [
+        ...(athlete?.injuryStatus?.hasInjury ? [{ ...athlete.injuryStatus }] : []),
+        ...scoped.state.checkIns
+          .filter((c) => c.hasInjury)
+          .map((c) => ({
+            checkInId: c.id,
+            date: c.date,
+            region: c.injuryLocation,
+            severity: c.injurySeverity,
+            notes: c.injuryNotes,
+          })),
+      ],
+      workoutSets: (scoped.state.activeSession?.sets ?? []).map(
+        (s) => ({ ...s }) as Record<string, unknown>
+      ),
+      companion: scoped.companionSeed ? { ...scoped.companionSeed } : null,
+      invitations: invites,
+    },
+  };
+}
+
+export async function eraseAccountWithVerification(params: {
+  session: SessionPayload;
+  currentPassword: string;
+  ipAddress: string;
+}): Promise<{ ok: boolean; status: number; code: string; message: string }> {
+  if (hasCoachEmilioAuthority(params.session)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "SINGLE_COACH_PROTECTED",
+      message:
+        "The single Head Coach account (Emilio Pazos) is protected against accidental self-deletion.",
+    };
+  }
+
+  if (isDatabaseConfigured()) {
+    return pgEraseAccountWithVerification(params);
+  }
+
+  return withVaultTransaction((vault) => {
+    const userIndex = vault.users.findIndex((u) => u.id === params.session.userId);
+    if (userIndex === -1) {
+      return {
+        ok: false,
+        status: 404,
+        code: "ACCOUNT_NOT_FOUND",
+        message: "Account record not found.",
+      };
+    }
+
+    const user = vault.users[userIndex];
+    if (!verifyPasswordHash(params.currentPassword, user.passwordHash)) {
+      user.failedLoginAttempts += 1;
+      if (user.failedLoginAttempts >= MAX_LOGIN_FAILURES) {
+        user.lockedUntil = new Date(Date.now() + LOGIN_LOCKOUT_MS).toISOString();
+      }
+      appendAudit(
+        vault,
+        user.id,
+        user.email,
+        "ACCOUNT_ERASURE_REJECTED_BAD_PASSWORD",
+        user.id,
+        params.ipAddress,
+        "warning"
+      );
+      return {
+        ok: false,
+        status: 401,
+        code: "WRONG_CURRENT_PASSWORD",
+        message: "Current password is incorrect.",
+      };
+    }
+
+    const cleanEmail = user.email.toLowerCase();
+    const anonSubject = `anon:${sha256Hex(cleanEmail).slice(0, 16)}`;
+
+    // Remove user and related invite/consent records
+    vault.users.splice(userIndex, 1);
+    if (!vault.erasedUserIds) {
+      vault.erasedUserIds = [];
+    }
+    if (!vault.erasedUserIds.includes(user.id)) {
+      vault.erasedUserIds.push(user.id);
+    }
+    if (!vault.revokedSessionIds.includes(params.session.sid)) {
+      vault.revokedSessionIds.push(params.session.sid);
+    }
+    vault.invites = vault.invites.filter(
+      (i) =>
+        i.email.toLowerCase() !== cleanEmail &&
+        (!user.athleteId || i.athleteId !== user.athleteId)
+    );
+    if (vault.gdprConsents) {
+      vault.gdprConsents = vault.gdprConsents.filter((c) => c.userId !== user.id);
+    }
+
+    const cleanName = user.name.trim().toLowerCase();
+    // Scrub identifying PII from existing vault audit logs for this subject
+    vault.auditLogs = vault.auditLogs.map((entry) => {
+      const targetLower = entry.target.toLowerCase();
+      if (
+        entry.actorUserId === user.id ||
+        entry.actorEmail.toLowerCase() === cleanEmail ||
+        targetLower.includes(cleanEmail) ||
+        (cleanName.length >= 2 && targetLower.includes(cleanName))
+      ) {
+        return {
+          ...entry,
+          actorUserId: null,
+          actorEmail: "erased@gdpr-art17.invalid",
+          target: anonSubject,
+        };
+      }
+      return entry;
+    });
+
+    // Insert anonymized GDPR Art. 17 erasure tombstone
+    appendAudit(
+      vault,
+      null,
+      "erased@gdpr-art17.invalid",
+      "GDPR_ART17_ACCOUNT_ERASED",
+      anonSubject,
+      params.ipAddress,
+      "success"
+    );
+
+    return {
+      ok: true,
+      status: 200,
+      code: "ACCOUNT_ERASED",
+      message: "Your account and personal training telemetry have been permanently deleted.",
+    };
+  });
 }

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useAuth, ServerSessionUser } from "@/domains/auth/AuthContext";
 import { useLanguage } from "@/lib/i18n";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
+import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,6 @@ import {
   EyeOff,
   KeyRound,
   Lock,
-  ShieldCheck,
   Sparkles,
   User as UserIcon,
 } from "lucide-react";
@@ -54,10 +54,11 @@ export function InviteOnboardingFlow({
     squad: string;
   } | null>(null);
 
-  // Step 2: Set Password + Language
+  // Step 2: Set Password + Language + GDPR Consent (unchecked by default)
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
+  const [gdprConsent, setGdprConsent] = useState(false);
 
   // Step 3: Profile Confirmation (Skippable)
   const [displayName, setDisplayName] = useState(currentUser?.name || "");
@@ -107,6 +108,15 @@ export function InviteOnboardingFlow({
       setErrorMsg(tx("Passwords do not match.", "Las contraseñas no coinciden."));
       return;
     }
+    if (!gdprConsent) {
+      setErrorMsg(
+        tx(
+          "Please accept the EU GDPR consent to activate your account.",
+          "Acepta el consentimiento RGPD de la UE para activar tu cuenta."
+        )
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/invites/activate", {
@@ -117,6 +127,7 @@ export function InviteOnboardingFlow({
           password,
           confirmPassword,
           locale,
+          gdprConsent,
         }),
       });
       const json = await res.json();
@@ -414,6 +425,34 @@ export function InviteOnboardingFlow({
                     }}
                     className="min-h-[48px] rounded-xl"
                   />
+                </div>
+
+                {/* EU GDPR Art. 7 / Art. 9 Explicit Opt-In Consent (Unchecked by default) */}
+                <div className="rounded-xl border border-border bg-secondary/40 p-3 space-y-2">
+                  <label
+                    htmlFor="gdpr-consent-checkbox"
+                    className="flex items-start gap-2.5 cursor-pointer select-none"
+                  >
+                    <input
+                      id="gdpr-consent-checkbox"
+                      type="checkbox"
+                      checked={gdprConsent}
+                      onChange={(e) => {
+                        setGdprConsent(e.target.checked);
+                        setErrorMsg(null);
+                      }}
+                      className="mt-0.5 h-4 w-4 rounded border-border accent-emerald-500 cursor-pointer shrink-0"
+                    />
+                    <span className="text-xs leading-relaxed text-foreground">
+                      {tx(
+                        "I explicitly consent to Coach Emilio Pazos processing my readiness, sleep, soreness, and training logs in the EU (Frankfurt) solely for athletic coaching. I can export or delete my account anytime.",
+                        "Consiento expresamente que el entrenador Emilio Pazos trate mis datos de recuperación, sueño, molestias y entrenamientos en la UE (Frankfurt) solo para mi preparación deportiva. Puedo exportar o borrar mi cuenta cuando quiera."
+                      )}
+                    </span>
+                  </label>
+                  <div className="pl-6">
+                    <EuPrivacyNoticeLink />
+                  </div>
                 </div>
 
                 {errorMsg && (

@@ -8,7 +8,15 @@ import {
   regenerateInviteById,
   listCoachInvitesAndAccess,
   verifySignedSessionCookie,
+  exportGdprUserBundle,
+  eraseAccountWithVerification,
+  getRecentVaultAuditLogs,
+  GDPR_POLICY_VERSION,
 } from "../lib/server/authVault";
+import {
+  activateInviteInputSchema,
+  deleteAccountInputSchema,
+} from "../lib/schemas/auth";
 import { calculateEstimated1RM, formatWeight } from "../lib/utils";
 import {
   INITIAL_EXERCISES,
@@ -1375,6 +1383,145 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
         canAccessAthleteData(adminMockSession, "usr-athlete-1") === false &&
         botCheckOffline.allowed === true,
       "Phase 3 ownership guards prevent cross-athlete IDOR/admin Art. 9 reads and BotID stays Hostinger-portable"
+    );
+
+    // ---------------------------------------------------------
+    // 14. PHASE 4: EU GDPR ART. 9 CONSENT, EXPORT & ACCOUNT ERASURE
+    // ---------------------------------------------------------
+    const badActivateSchema = activateInviteInputSchema.safeParse({
+      password: "Password9!",
+      confirmPassword: "Password9!",
+      locale: "es",
+      gdprConsent: false,
+    });
+    const okDeleteSchemaEn = deleteAccountInputSchema.safeParse({
+      currentPassword: "Password9!",
+      confirmText: "delete",
+    });
+    const okDeleteSchemaEs = deleteAccountInputSchema.safeParse({
+      currentPassword: "Password9!",
+      confirmText: "ELIMINAR",
+    });
+    const badDeleteSchema = deleteAccountInputSchema.safeParse({
+      currentPassword: "Password9!",
+      confirmText: "REMOVE",
+    });
+    assert(
+      !badActivateSchema.success &&
+        okDeleteSchemaEn.success &&
+        okDeleteSchemaEs.success &&
+        !badDeleteSchema.success,
+      "Phase 4 schemas enforce unchecked-by-default GDPR Art. 9 consent and DELETE/ELIMINAR erasure confirmation"
+    );
+
+    resetAuthVaultForTest();
+    const emilioAuthGdpr = await authenticateWithCredentials(
+      "pazosseoaneemilio@gmail.com",
+      "password123",
+      "127.0.0.1"
+    );
+    const emilioSessionGdpr = verifySignedSessionCookie(emilioAuthGdpr.sessionToken);
+
+    // Single Head Coach Emilio Pazos is protected against self-erasure (403)
+    const emilioEraseBlocked = await eraseAccountWithVerification({
+      session: emilioSessionGdpr!,
+      currentPassword: "password123",
+      ipAddress: "127.0.0.1",
+    });
+    assert(
+      emilioEraseBlocked.ok === false &&
+        emilioEraseBlocked.status === 403 &&
+        emilioEraseBlocked.code === "SINGLE_COACH_PROTECTED",
+      "Single Head Coach Emilio Pazos account is protected from self-erasure (403 SINGLE_COACH_PROTECTED)"
+    );
+
+    // Create fresh invite & verify explicit GDPR consent rejection + acceptance
+    const pabloInvite = await createAthleteInvite({
+      session: emilioSessionGdpr!,
+      athleteId: "ath-2",
+      athleteName: "Miguel Gandara",
+      email: "miguelcelanova@gmail.com",
+      squad: "Verin FC",
+      channel: "whatsapp",
+      originUrl: "https://coachpro-demo.vercel.app",
+      ipAddress: "10.0.0.10",
+    });
+    const miguelVerify = await verifyInviteCredentials({
+      email: "miguelcelanova@gmail.com",
+      otp: pabloInvite.invite!.otp,
+      token: pabloInvite.invite!.rawToken,
+      ipAddress: "10.0.0.11",
+    });
+    const missingConsentActivation = await activateInviteWithPassword({
+      claimCookie: miguelVerify.claimToken,
+      password: "MiguelStrong9!",
+      locale: "es",
+      gdprConsent: false,
+      ipAddress: "10.0.0.11",
+    });
+    const consentedActivation = await activateInviteWithPassword({
+      claimCookie: miguelVerify.claimToken,
+      password: "MiguelStrong9!",
+      locale: "es",
+      gdprConsent: true,
+      ipAddress: "10.0.0.11",
+    });
+    const miguelSession = verifySignedSessionCookie(consentedActivation.sessionToken);
+    assert(
+      missingConsentActivation.ok === false &&
+        missingConsentActivation.code === "GDPR_CONSENT_REQUIRED" &&
+        consentedActivation.ok &&
+        consentedActivation.user?.gdprPolicyVersion === GDPR_POLICY_VERSION &&
+        Boolean(consentedActivation.user?.gdprConsentAt) &&
+        miguelSession?.email === "miguelcelanova@gmail.com",
+      "Invite activation rejects missing GDPR consent (400) and persists Art. 9 policy timestamp upon acceptance"
+    );
+
+    // Art. 15/20 Scoped Export includes only Miguel's data and recorded consent
+    const exportRes = await exportGdprUserBundle(miguelSession!);
+    assert(
+      exportRes.ok &&
+        exportRes.bundle?.account.email === "miguelcelanova@gmail.com" &&
+        exportRes.bundle?.consents.some((c) => c.policyVersion === GDPR_POLICY_VERSION && c.accepted) &&
+        exportRes.bundle?.athleteProfile?.email === "miguelcelanova@gmail.com",
+      "GDPR Art. 15/20 export returns strictly scoped account, consent receipt, and athlete profile"
+    );
+
+    // Wrong current password rejects erasure (401), then valid password erases & invalidates cookie
+    const wrongPwErase = await eraseAccountWithVerification({
+      session: miguelSession!,
+      currentPassword: "WrongPassword1!",
+      ipAddress: "10.0.0.11",
+    });
+    const validErase = await eraseAccountWithVerification({
+      session: miguelSession!,
+      currentPassword: "MiguelStrong9!",
+      ipAddress: "10.0.0.11",
+    });
+    const miguelSessionAfterErase = verifySignedSessionCookie(consentedActivation.sessionToken);
+    const auditAfterErase = await getRecentVaultAuditLogs(20);
+    const miguelLoginAfterErase = await authenticateWithCredentials(
+      "miguelcelanova@gmail.com",
+      "MiguelStrong9!",
+      "10.0.0.11"
+    );
+    const tombstone = auditAfterErase.find((l) => l.action === "GDPR_ART17_ACCOUNT_ERASED");
+    const emailLeakInAudit = auditAfterErase.some(
+      (l) =>
+        l.actorEmail.includes("miguelcelanova") ||
+        l.target.includes("miguelcelanova")
+    );
+    assert(
+      wrongPwErase.ok === false &&
+        wrongPwErase.status === 401 &&
+        validErase.ok &&
+        validErase.code === "ACCOUNT_ERASED" &&
+        miguelSessionAfterErase === null &&
+        miguelLoginAfterErase.ok === false &&
+        Boolean(tombstone) &&
+        tombstone?.actorEmail === "erased@gdpr-art17.invalid" &&
+        !emailLeakInAudit,
+      "GDPR Art. 17 erasure verifies password, invalidates sessions immediately, blocks login, and leaves anonymized compliance tombstone"
     );
   } finally {
     if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;

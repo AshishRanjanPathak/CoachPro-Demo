@@ -23,6 +23,7 @@ import {
 } from "@/lib/accountSecurity";
 import { useLanguage } from "@/lib/i18n";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
+import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
 import {
   Dialog,
   DialogContent,
@@ -52,6 +53,7 @@ import {
   Sparkles,
   Sun,
   Moon,
+  Trash2,
   User as UserIcon,
 } from "lucide-react";
 
@@ -72,11 +74,13 @@ export function ProfileSettingsDialog({
     state,
     currentUser,
     currentRole,
+    isCoachEmilio,
     updateUserProfile,
     updateAthleteProfile,
     recordSecurityAudit,
+    logout,
   } = useAuth();
-  const { tx, isEs } = useLanguage();
+  const { tx } = useLanguage();
 
   const athlete = currentRole === "athlete" ? resolveActiveAthlete(state, currentUser.id) : undefined;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -105,11 +109,17 @@ export function ProfileSettingsDialog({
   const [pwUpdatedAt, setPwUpdatedAt] = useState<string | null>(null);
   const [sessionResetNotice, setSessionResetNotice] = useState(false);
 
-  // Shared & role preferences state
+  // Shared & role preferences + GDPR export/erasure state
   const [prefs, setPrefs] = useState<AccountPreferences>(() => loadAccountPreferences(currentUser.id));
   const [companionMode, setCompanionMode] = useState<CompanionMode>("gamified");
   const [isDarkTheme, setIsDarkTheme] = useState(true);
   const [remindersResetDone, setRemindersResetDone] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -129,6 +139,11 @@ export function ProfileSettingsDialog({
     setConfirmPassword("");
     setSessionResetNotice(false);
     setRemindersResetDone(false);
+    setDeleteOpen(false);
+    setDeletePassword("");
+    setDeleteConfirmText("");
+    setDeleteError(null);
+    setDeleteSubmitting(false);
 
     const meta = getCredentialMeta(currentUser.id);
     setPwUpdatedAt(meta.updatedAt);
@@ -274,8 +289,32 @@ export function ProfileSettingsDialog({
     saveCompanionState({ ...current, mode });
   };
 
-  const handleExportActivity = () => {
+  const handleExportActivity = async () => {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      const res = await fetch("/api/gdpr/export", {
+        method: "GET",
+        credentials: "same-origin",
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `bonobo-gdpr-data-export.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+    } catch {
+      // Fallback to scoped local snapshot when offline
+    } finally {
+      setExportBusy(false);
+    }
+
     const payload = {
+      schemaVersion: "gdpr-art15-offline-fallback",
       exportedAt: new Date().toISOString(),
       account: {
         id: currentUser.id,
@@ -294,6 +333,73 @@ export function ProfileSettingsDialog({
     a.download = `bonobo-account-${currentUser.role}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError(null);
+
+    if (!deletePassword) {
+      setDeleteError(tx("Please enter your current password.", "Introduce tu contraseña actual."));
+      return;
+    }
+
+    const normalizedConfirm = deleteConfirmText.trim().toUpperCase();
+    if (normalizedConfirm !== "DELETE" && normalizedConfirm !== "ELIMINAR") {
+      setDeleteError(
+        tx(
+          "Type DELETE to confirm permanent account erasure.",
+          "Escribe ELIMINAR para confirmar el borrado definitivo."
+        )
+      );
+      return;
+    }
+
+    setDeleteSubmitting(true);
+    try {
+      const res = await fetch("/api/gdpr/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          currentPassword: deletePassword,
+          confirmText: deleteConfirmText.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        setDeleteError(
+          json?.error?.message ||
+            tx("Unable to delete account right now.", "No se pudo eliminar la cuenta ahora.")
+        );
+        return;
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem(`coachpro_account_prefs_${currentUser.id}`);
+          localStorage.removeItem(`coachpro_sec_meta_${currentUser.id}`);
+          localStorage.removeItem("coachpro_companion_state_v1");
+          for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(`coachpro_ai_quota_${currentUser.id}`)) {
+              localStorage.removeItem(key);
+            }
+          }
+        } catch {
+          // Ignore client storage errors
+        }
+      }
+
+      onOpenChange(false);
+      await logout();
+    } catch {
+      setDeleteError(
+        tx("Network error while deleting account.", "Error de red al eliminar la cuenta.")
+      );
+    } finally {
+      setDeleteSubmitting(false);
+    }
   };
 
   const securityLogs = (state.auditLogs || [])
@@ -786,6 +892,149 @@ export function ProfileSettingsDialog({
                       ))}
                     </div>
                   </>
+                )}
+              </div>
+
+              {/* EU GDPR Privacy, Portability & Account Erasure (Art. 15 & Art. 17) */}
+              <div className="p-3.5 rounded-xl border border-destructive/25 bg-destructive/[0.04] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                      <span>{tx("EU Privacy & Account Data (GDPR)", "Privacidad UE y Tus Datos (RGPD)")}</span>
+                    </h4>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {tx("Stored in EU Frankfurt • Export or erase anytime", "Alojado en UE Frankfurt • Exporta o borra cuando quieras")}
+                    </p>
+                  </div>
+                  <EuPrivacyNoticeLink compact />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[11px] text-muted-foreground">
+                    {tx("Download full JSON archive (Art. 15 & 20)", "Descargar copia JSON completa (Art. 15 y 20)")}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={exportBusy}
+                    onClick={handleExportActivity}
+                    className="h-8 text-[11px] gap-1.5 shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{exportBusy ? tx("Exporting…", "Exportando…") : tx("Download Data", "Descargar")}</span>
+                  </Button>
+                </div>
+
+                <Separator />
+
+                {isCoachEmilio ? (
+                  <div className="p-2.5 rounded-lg bg-secondary/40 border border-border text-[11px] text-muted-foreground flex items-start gap-2">
+                    <Lock className="w-3.5 h-3.5 text-brand shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      {tx(
+                        "Single Head Coach account (Emilio Pazos) is protected against accidental self-deletion.",
+                        "La cuenta única de Entrenador Jefe (Emilio Pazos) está protegida frente a borrado accidental."
+                      )}
+                    </span>
+                  </div>
+                ) : !deleteOpen ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-destructive">
+                        {tx("Delete My Account", "Eliminar Mi Cuenta")}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {tx(
+                          "Permanently erase profile, recovery telemetry, injuries & workout logs",
+                          "Borra definitivamente perfil, recuperación, molestias y entrenamientos"
+                        )}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteOpen(true);
+                      }}
+                      className="h-8 text-[11px] text-destructive border-destructive/40 hover:bg-destructive/15 shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                      <span>{tx("Delete", "Eliminar")}</span>
+                    </Button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleDeleteAccount} className="space-y-2.5 p-3 rounded-lg bg-background/80 border border-destructive/35">
+                    <p className="text-[11px] font-semibold text-destructive">
+                      {tx(
+                        "Permanent Erasure (Cannot Be Undone)",
+                        "Borrado Definitivo (Acción Irreversible)"
+                      )}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {tx(
+                        "Enter your current password and type DELETE to erase your account and sign out.",
+                        "Introduce tu contraseña actual y escribe ELIMINAR para borrar tu cuenta y cerrar sesión."
+                      )}
+                    </p>
+                    <Input
+                      type="password"
+                      value={deletePassword}
+                      onChange={(e) => {
+                        setDeletePassword(e.target.value);
+                        setDeleteError(null);
+                      }}
+                      placeholder={tx("Current password", "Contraseña actual")}
+                      autoComplete="current-password"
+                      className="h-9 text-xs"
+                    />
+                    <Input
+                      type="text"
+                      value={deleteConfirmText}
+                      onChange={(e) => {
+                        setDeleteConfirmText(e.target.value);
+                        setDeleteError(null);
+                      }}
+                      placeholder={tx("Type DELETE to confirm", "Escribe ELIMINAR para confirmar")}
+                      className="h-9 text-xs font-mono"
+                    />
+                    {deleteError && (
+                      <div role="alert" className="text-[11px] text-destructive flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{deleteError}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={deleteSubmitting}
+                        onClick={() => {
+                          setDeleteOpen(false);
+                          setDeletePassword("");
+                          setDeleteConfirmText("");
+                          setDeleteError(null);
+                        }}
+                        className="h-8 text-[11px]"
+                      >
+                        {tx("Cancel", "Cancelar")}
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={deleteSubmitting}
+                        size="sm"
+                        className="h-8 text-[11px] bg-destructive text-destructive-foreground hover:opacity-90 cursor-pointer"
+                      >
+                        {deleteSubmitting
+                          ? tx("Erasing…", "Eliminando…")
+                          : tx("Permanently Delete Account", "Eliminar Cuenta Definitivamente")}
+                      </Button>
+                    </div>
+                  </form>
                 )}
               </div>
             </TabsContent>

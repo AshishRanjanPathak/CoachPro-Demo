@@ -5,6 +5,7 @@ import { useAuth } from "@/domains/auth/AuthContext";
 import { UserRole } from "@/types";
 import { useLanguage } from "@/lib/i18n";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
+import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
 import { InviteOnboardingFlow } from "@/components/auth/InviteOnboardingFlow";
 import {
   Dumbbell,
@@ -386,6 +387,9 @@ export function LoginPage() {
                 "Solo atletas invitados. Sin registro público — pide tu enlace privado a Emilio Pazos."
               )}
             </p>
+            <div className="flex justify-center">
+              <EuPrivacyNoticeLink compact />
+            </div>
           </div>
         </div>
       </div>

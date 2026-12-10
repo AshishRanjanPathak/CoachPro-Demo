@@ -11,5 +11,6 @@ initBotId({
     { path: "/api/invites/activate", method: "POST" },
     { path: "/api/companion/chat", method: "POST" },
     { path: "/api/companion/generate-image", method: "POST" },
+    { path: "/api/gdpr/account", method: "DELETE" },
   ],
 });

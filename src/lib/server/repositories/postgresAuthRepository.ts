@@ -5,6 +5,7 @@ import {
   athleteInvites,
   auditLogs,
   futbolistas,
+  gdprConsents,
   organizations,
   userSessions,
   users,
@@ -16,6 +17,7 @@ import {
   computeInviteStatus,
   computeOtpHmac,
   createInviteClaimToken,
+  GDPR_POLICY_VERSION,
   hashPasswordScrypt,
   INVITE_TTL_MS,
   isCoachEmilio,
@@ -137,6 +139,10 @@ function toVaultUserRecord(
     passwordUpdatedAt: userRow.passwordUpdatedAt
       ? userRow.passwordUpdatedAt.toISOString()
       : null,
+    gdprConsentAt: userRow.gdprConsentAt
+      ? userRow.gdprConsentAt.toISOString()
+      : null,
+    gdprPolicyVersion: userRow.gdprPolicyVersion ?? null,
     createdAt: userRow.createdAt.toISOString(),
   };
 }
@@ -975,6 +981,7 @@ export async function pgActivateInviteWithPassword(params: {
   claimCookie: string | undefined;
   password: string;
   locale: "en" | "es";
+  gdprConsent?: boolean;
   ipAddress: string;
 }): Promise<{
   ok: boolean;
@@ -984,6 +991,14 @@ export async function pgActivateInviteWithPassword(params: {
   user?: VaultUserRecord;
   sessionToken?: string;
 }> {
+  if (params.gdprConsent === false) {
+    return {
+      ok: false,
+      status: 400,
+      code: "GDPR_CONSENT_REQUIRED",
+      message: "Explicit EU GDPR consent for training and recovery data is required to activate your account.",
+    };
+  }
   const claim = verifyInviteClaimCookie(params.claimCookie);
   if (!claim) {
     return {
@@ -1070,6 +1085,8 @@ export async function pgActivateInviteWithPassword(params: {
         lockedUntil: null,
         passwordUpdatedAt: now,
         onboardingCompletedAt: null,
+        gdprConsentAt: now,
+        gdprPolicyVersion: GDPR_POLICY_VERSION,
       })
       .returning();
   } else {
@@ -1086,15 +1103,33 @@ export async function pgActivateInviteWithPassword(params: {
         lockedUntil: null,
         passwordUpdatedAt: now,
         onboardingCompletedAt: null,
+        gdprConsentAt: now,
+        gdprPolicyVersion: GDPR_POLICY_VERSION,
       })
       .where(eq(users.id, userRow.id))
       .returning();
   }
 
+  await db.insert(gdprConsents).values({
+    userId: userRow.id,
+    consentType: "art9_health_data",
+    policyVersion: GDPR_POLICY_VERSION,
+    accepted: true,
+    ipHash: sha256Hex(params.ipAddress),
+  });
+
   const vaultUser = toVaultUserRecord(userRow, org.name, claim.squad);
   const { sessionToken, payload } = issueSignedSession(vaultUser);
 
   await persistUserSession({ payload, sessionToken, ipAddress: params.ipAddress });
+  await logAudit({
+    actorUserId: userRow.id,
+    actorEmail: userRow.email,
+    action: "GDPR_ART9_CONSENT_RECORDED",
+    target: GDPR_POLICY_VERSION,
+    ipAddress: params.ipAddress,
+    status: "success",
+  });
   await logAudit({
     actorUserId: userRow.id,
     actorEmail: userRow.email,

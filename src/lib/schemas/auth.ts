@@ -55,12 +55,27 @@ export const activateInviteInputSchema = z
       }),
     confirmPassword: z.string().min(8).max(128),
     locale: z.enum(["en", "es"]).default("es"),
+    gdprConsent: z.boolean().refine((val) => val === true, {
+      message: "Explicit EU GDPR consent is required before activating your account",
+    }),
   })
   .strict()
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
     path: ["confirmPassword"],
   });
+
+export const deleteAccountInputSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required").max(128),
+    confirmText: z
+      .string()
+      .trim()
+      .refine((v) => v.toUpperCase() === "DELETE" || v.toUpperCase() === "ELIMINAR", {
+        message: "Type DELETE or ELIMINAR to permanently delete your account",
+      }),
+  })
+  .strict();
 
 export const revokeInviteInputSchema = z
   .object({

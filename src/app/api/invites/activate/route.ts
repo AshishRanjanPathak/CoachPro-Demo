@@ -15,13 +15,14 @@ import {
 export const POST = withApiHandler(
   async (req: NextRequest, { requestId, startTime }) => {
     const json = await req.json();
-    const { password, locale } = activateInviteInputSchema.parse(json);
+    const { password, locale, gdprConsent } = activateInviteInputSchema.parse(json);
     const claimCookie = req.cookies.get(INVITE_CLAIM_COOKIE_NAME)?.value;
 
     const result = await activateInviteWithPassword({
       claimCookie,
       password,
       locale,
+      gdprConsent,
       ipAddress: getClientIpFromHeaders(req.headers),
     });
 

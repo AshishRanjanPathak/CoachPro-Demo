@@ -9,6 +9,7 @@ const PROTECTED_API_PREFIXES = [
   "/api/workouts",
   "/api/programs",
   "/api/companion",
+  "/api/gdpr",
 ];
 
 // Explicit public invite redemption endpoints (token + email + OTP verified inside handler)
@@ -57,5 +58,6 @@ export const config = {
     "/api/workouts/:path*",
     "/api/programs/:path*",
     "/api/companion/:path*",
+    "/api/gdpr/:path*",
   ],
 };
