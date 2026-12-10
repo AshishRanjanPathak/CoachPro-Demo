@@ -44,5 +44,6 @@ export const POST = withApiHandler(
   },
   {
     rateLimit: { maxRequests: 10, windowMs: 15 * 60 * 1000 },
+    botProtection: true,
   }
 );

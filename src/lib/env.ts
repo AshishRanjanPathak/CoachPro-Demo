@@ -20,6 +20,10 @@ export const envSchema = z.object({
     .any()
     .transform((val) => val !== "false" && val !== false && val !== "0")
     .default(true),
+  ENABLE_VERCEL_BOTID: z
+    .any()
+    .transform((val) => val === true || val === "true" || val === "1")
+    .default(false),
   ENABLE_MOCK_BACKEND: z
     .any()
     .transform((val) => val === true || val === "true" || val === "1")
@@ -48,6 +52,7 @@ try {
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     SEED_DEMO_ACCOUNTS: process.env.SEED_DEMO_ACCOUNTS,
+    ENABLE_VERCEL_BOTID: process.env.ENABLE_VERCEL_BOTID,
     ENABLE_MOCK_BACKEND: process.env.ENABLE_MOCK_BACKEND,
   });
 } catch (error) {
@@ -63,6 +68,7 @@ try {
     NODE_ENV: safeNodeEnv,
     NEXT_PUBLIC_APP_URL: "http://localhost:3000",
     SEED_DEMO_ACCOUNTS: true,
+    ENABLE_VERCEL_BOTID: false,
     ENABLE_MOCK_BACKEND: true,
   };
 }

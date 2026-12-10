@@ -24,12 +24,26 @@ function getStorageKey(athleteId: string): string {
   return `coachpro_ai_quota_${athleteId}_${getTodayKey()}`;
 }
 
-const CUSTOM_API_KEY_STORAGE = "coachpro_gemini_custom_api_key";
+const LEGACY_CUSTOM_API_KEY_STORAGE = "coachpro_gemini_custom_api_key";
 
 /**
- * Retrieves the current daily usage for an athlete.
+ * Purges any legacy browser-stored Gemini API keys so secret credentials live strictly server-side.
+ */
+export function purgeLegacyClientApiKey(): void {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(LEGACY_CUSTOM_API_KEY_STORAGE);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
+
+/**
+ * Retrieves the current local UI quota preview for an athlete (server Redis quota is authoritative).
  */
 export function getDailyAiUsage(athleteId: string = "default-athlete"): DailyAiUsage {
+  purgeLegacyClientApiKey();
   const date = getTodayKey();
   let used = 0;
 
@@ -89,31 +103,9 @@ export function incrementDailyAiUsage(athleteId: string = "default-athlete"): Da
 }
 
 /**
- * Manages user-configured Gemini API Key (stored client-side in localStorage).
+ * Server-enforced quota mode: browser localStorage key storage is permanently disabled
+ * so GEMINI_API_KEY cannot be exfiltrated via XSS or third-party browser extensions.
  */
-export function saveCustomGeminiApiKey(key: string): void {
-  if (typeof window !== "undefined") {
-    if (key.trim()) {
-      localStorage.setItem(CUSTOM_API_KEY_STORAGE, key.trim());
-    } else {
-      localStorage.removeItem(CUSTOM_API_KEY_STORAGE);
-    }
-  }
-}
-
-export function getCustomGeminiApiKey(): string {
-  if (typeof window !== "undefined") {
-    return localStorage.getItem(CUSTOM_API_KEY_STORAGE) || "";
-  }
-  return "";
-}
-
-export function hasCustomGeminiApiKey(): boolean {
-  return Boolean(getCustomGeminiApiKey());
-}
-
 export function clearCustomGeminiApiKey(): void {
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(CUSTOM_API_KEY_STORAGE);
-  }
+  purgeLegacyClientApiKey();
 }

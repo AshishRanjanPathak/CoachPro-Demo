@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 import { checkDistributedRateLimit } from "@/lib/rateLimit";
+import { verifyHumanRequest } from "@/lib/server/botProtection";
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -86,6 +87,7 @@ export interface ApiHandlerOptions {
     windowMs: number;
   };
   requireSameOrigin?: boolean;
+  botProtection?: boolean;
 }
 
 function isSameOriginValid(req: NextRequest): boolean {
@@ -117,6 +119,21 @@ export function withApiHandler(handler: ApiRouteHandler, options?: ApiHandlerOpt
     if (options?.requireSameOrigin !== false && !isSameOriginValid(req)) {
       reqLogger.warn("Blocked cross-origin state mutation attempt", { path: req.nextUrl.pathname });
       return apiError("Cross-origin request rejected", "CSRF_ORIGIN_MISMATCH", 403, requestId, undefined, startTime);
+    }
+
+    if (options?.botProtection) {
+      const botCheck = await verifyHumanRequest();
+      if (!botCheck.allowed) {
+        reqLogger.warn("Blocked automated bot traffic", { path: req.nextUrl.pathname });
+        return apiError(
+          "Automated traffic rejected. Please refresh the page.",
+          botCheck.code || "BOT_CHALLENGE_FAILED",
+          403,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
     }
 
     // Rate Limiting check if configured

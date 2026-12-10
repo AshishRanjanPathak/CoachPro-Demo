@@ -10,10 +10,7 @@ import { speechController } from "@/lib/speech";
 import {
   getDailyAiUsage,
   incrementDailyAiUsage,
-  getCustomGeminiApiKey,
-  saveCustomGeminiApiKey,
-  hasCustomGeminiApiKey,
-  clearCustomGeminiApiKey,
+  purgeLegacyClientApiKey,
   DailyAiUsage
 } from "@/lib/aiQuota";
 import { BonoboAvatar } from "./BonoboAvatar";
@@ -32,7 +29,7 @@ import {
   VolumeX,
   ChevronDown,
   Info,
-  KeyRound,
+  ShieldCheck,
   Sparkles,
   Loader2
 } from "lucide-react";
@@ -58,9 +55,12 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
   const [isVoiceMuted, setIsVoiceMuted] = useState<boolean>(() => speechController.isMuted());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showKeyModal, setShowKeyModal] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState(() => getCustomGeminiApiKey());
-  const [hasSavedKey, setHasSavedKey] = useState(() => hasCustomGeminiApiKey());
   const [aiUsage, setAiUsage] = useState<DailyAiUsage>(() => getDailyAiUsage(currentUser?.id));
+  const [prevUsageUserId, setPrevUsageUserId] = useState(currentUser?.id);
+  if (prevUsageUserId !== currentUser?.id) {
+    setPrevUsageUserId(currentUser?.id);
+    setAiUsage(getDailyAiUsage(currentUser?.id));
+  }
 
   const [messages, setMessages] = useState<MessageItem[]>(() => [
     {
@@ -85,10 +85,10 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     prevMessageCountRef.current = messages.length;
   }, [messages.length]);
 
-  // Keep usage refreshed
+  // Wipe any legacy browser-stored API keys on mount
   useEffect(() => {
-    setAiUsage(getDailyAiUsage(currentUser?.id));
-  }, [currentUser?.id]);
+    purgeLegacyClientApiKey();
+  }, []);
 
   // Track speech synthesis speaking states and keep companion gear in sync
   useEffect(() => {
@@ -122,22 +122,6 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     soundController.playPop();
     const muted = speechController.toggleMute();
     setIsVoiceMuted(muted);
-  };
-
-  // Save or Clear Custom Gemini API Key
-  const handleSaveApiKey = () => {
-    soundController.playPop();
-    saveCustomGeminiApiKey(apiKeyInput);
-    setHasSavedKey(hasCustomGeminiApiKey());
-    setShowKeyModal(false);
-  };
-
-  const handleClearApiKey = () => {
-    soundController.playPop();
-    clearCustomGeminiApiKey();
-    setApiKeyInput("");
-    setHasSavedKey(false);
-    setShowKeyModal(false);
   };
 
   // Send message to Gemini AI (or fallback to local NLP)
@@ -189,19 +173,16 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
         text: m.text
       }));
 
-      const customKey = getCustomGeminiApiKey();
       const response = await fetch("/api/companion/chat", {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
-          ...(customKey ? { "x-gemini-api-key": customKey } : {})
         },
         body: JSON.stringify({
           message: text,
-          athleteId: currentUser?.id || "athlete-1",
-          athleteName: currentUser?.name || "Athlete",
+          locale,
           history: chatHistory,
-          apiKey: customKey
         })
       });
 
@@ -209,9 +190,17 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
         const data = await response.json();
         const payload = data.data || data;
 
-        // Increment daily quota on successful chat query
         const updatedUsage = incrementDailyAiUsage(currentUser?.id);
-        setAiUsage(updatedUsage);
+        setAiUsage(
+          typeof payload?.quota?.remaining === "number"
+            ? {
+                ...updatedUsage,
+                remaining: payload.quota.remaining,
+                used: Math.max(0, updatedUsage.limit - payload.quota.remaining),
+                canMakeRequest: payload.quota.remaining > 0,
+              }
+            : updatedUsage
+        );
 
         const bonoboMsg: MessageItem = {
           id: `bnb-${Date.now()}`,
@@ -428,16 +417,16 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
             {isVoiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </Button>
 
-          {/* API Key Modal Toggle */}
+          {/* Server AI Security Status Toggle */}
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setShowKeyModal(true)}
-            className={`h-8 w-8 p-0 rounded-lg ${hasSavedKey ? "text-success" : "text-muted-foreground"}`}
-            title="Configure Gemini API Key"
+            onClick={() => setShowKeyModal((prev) => !prev)}
+            className="h-8 w-8 p-0 rounded-lg text-success"
+            title={tx("Server-side AI & Privacy Info", "Seguridad e IA en Servidor")}
           >
-            <KeyRound className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5" />
           </Button>
 
           {/* Mode Switch */}
@@ -467,41 +456,28 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
 
-      {/* Inline API Key Modal */}
+      {/* Server AI & Privacy Notice Drawer */}
       {showKeyModal && (
-        <div className="p-3 bg-secondary/80 border-b border-border text-xs space-y-2 animate-in fade-in duration-150">
+        <div className="p-3 bg-secondary/80 border-b border-border text-xs space-y-1.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between">
             <span className="font-bold text-foreground flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-brand" />
-              <span>Gemini API Key (Account Auth)</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-success" />
+              <span>{tx("Server-Managed AI & Privacy", "IA Protegida en Servidor")}</span>
             </span>
             <button
+              type="button"
               onClick={() => setShowKeyModal(false)}
               className="text-[10px] text-muted-foreground hover:text-foreground"
             >
-              Close
+              {tx("Close", "Cerrar")}
             </button>
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Connect your own Gemini account key to unlock conversational voice talk and high-resolution Nano Banana companion generation. Kept securely on your device.
-          </p>
-          <div className="flex gap-2">
-            <Input
-              type="password"
-              placeholder="AIzaSy..."
-              value={apiKeyInput}
-              onChange={e => setApiKeyInput(e.target.value)}
-              className="h-8 text-xs bg-card"
-            />
-            <Button size="sm" variant="default" onClick={handleSaveApiKey} className="h-8 px-3 text-xs">
-              Save
-            </Button>
-            {hasSavedKey && (
-              <Button size="sm" variant="ghost" onClick={handleClearApiKey} className="h-8 px-2 text-xs text-destructive">
-                Remove
-              </Button>
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            {tx(
+              "All Gemini API credentials stay encrypted strictly on our EU server, requests are capped at 15/day per verified account, and your name, email, and clinical records are never sent to external AI models.",
+              "Todas las claves de Gemini se protegen exclusivamente en nuestro servidor UE, las consultas están limitadas a 15/día por cuenta y nunca se envía tu nombre, correo ni historial médico a modelos externos."
             )}
-          </div>
+          </p>
         </div>
       )}
 

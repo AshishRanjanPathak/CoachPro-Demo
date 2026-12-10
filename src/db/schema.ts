@@ -232,3 +232,32 @@ export const gdprConsents = pgTable(
   },
   (t) => [index("idx_gdpr_user").on(t.userId)]
 );
+
+export const workoutSets = pgTable(
+  "workout_sets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    exerciseId: varchar("exercise_id", { length: 80 }).notNull(),
+    exerciseName: varchar("exercise_name", { length: 160 }).notNull(),
+    setNumber: integer("set_number").notNull().default(1),
+    prescribedWeightKg: numeric("prescribed_weight_kg", { precision: 6, scale: 2 }),
+    prescribedReps: varchar("prescribed_reps", { length: 32 }),
+    completedWeightKg: numeric("completed_weight_kg", { precision: 6, scale: 2 }).notNull().default("0"),
+    completedReps: integer("completed_reps").notNull().default(0),
+    completedMinutes: numeric("completed_minutes", { precision: 6, scale: 2 }),
+    completedDistanceKm: numeric("completed_distance_km", { precision: 6, scale: 2 }),
+    isBodyweightOnly: boolean("is_bodyweight_only").notNull().default(false),
+    rpe: numeric("rpe", { precision: 3, scale: 1 }),
+    isPr: boolean("is_pr").notNull().default(false),
+    notes: text("notes"),
+    idempotencyKey: varchar("idempotency_key", { length: 120 }),
+    completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_workout_sets_fid_date").on(t.futbolistaId, t.completedAt),
+    uniqueIndex("uk_workout_sets_idempotency").on(t.futbolistaId, t.idempotencyKey),
+  ]
+);

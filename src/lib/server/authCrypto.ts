@@ -279,12 +279,16 @@ export function computeInviteStatus(
   return "pending";
 }
 
-export function isCoachEmilio(session: SessionPayload | null): session is SessionPayload {
+export function hasCoachEmilioAuthority(session: SessionPayload | null): boolean {
   return Boolean(
     session &&
       session.role === "coach" &&
       session.email.toLowerCase() === COACH_EMILIO_EMAIL
   );
+}
+
+export function isCoachEmilio(session: SessionPayload | null): session is SessionPayload {
+  return hasCoachEmilioAuthority(session);
 }
 
 export function issueSignedSession(user: VaultUserRecord): {

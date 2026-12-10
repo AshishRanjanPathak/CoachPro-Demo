@@ -5,6 +5,10 @@ const PROTECTED_API_PREFIXES = [
   "/api/invites",
   "/api/auth/change-password",
   "/api/bootstrap",
+  "/api/check-ins",
+  "/api/workouts",
+  "/api/programs",
+  "/api/companion",
 ];
 
 // Explicit public invite redemption endpoints (token + email + OTP verified inside handler)
@@ -45,5 +49,13 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/api/invites/:path*", "/api/auth/change-password", "/api/bootstrap"],
+  matcher: [
+    "/api/invites/:path*",
+    "/api/auth/change-password",
+    "/api/bootstrap",
+    "/api/check-ins/:path*",
+    "/api/workouts/:path*",
+    "/api/programs/:path*",
+    "/api/companion/:path*",
+  ],
 };

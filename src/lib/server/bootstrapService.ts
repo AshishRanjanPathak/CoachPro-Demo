@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import type { SessionPayload } from "@/lib/server/authCrypto";
+import { fetchRecentWorkoutSetsFromPostgres } from "@/lib/server/repositories/postgresDataRepository";
 import {
   INITIAL_AUDIT_LOGS,
   INITIAL_ATHLETES,
@@ -235,6 +236,7 @@ async function buildBootstrapFromPostgres(
         hasInjury: c.hasInjury,
         notes: c.notes || undefined,
       }));
+      const persistedSets = await fetchRecentWorkoutSetsFromPostgres(dbAth.id, 50);
 
       return {
         dataSource: "neon-postgres",
@@ -256,7 +258,12 @@ async function buildBootstrapFromPostgres(
           activeSession: {
             ...INITIAL_WORKOUT_SESSION,
             athleteId: dbAth.id,
-            sets: catalogBase ? INITIAL_WORKOUT_SESSION.sets : [],
+            sets:
+              persistedSets.length > 0
+                ? persistedSets
+                : catalogBase
+                  ? INITIAL_WORKOUT_SESSION.sets
+                  : [],
           },
           notes: catalogBase
             ? INITIAL_COACH_NOTES.filter(

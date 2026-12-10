@@ -78,19 +78,26 @@ export async function generateCompanionImageWithNanoBanana(params: CompanionImag
       if (imageBase64) {
         const buffer = Buffer.from(imageBase64, "base64");
         const publicDir = path.join(process.cwd(), "public", "companion");
-        if (!fs.existsSync(publicDir)) {
-          fs.mkdirSync(publicDir, { recursive: true });
-        }
-
         const targetFileName = `bonobo-${mood}.png`;
         const targetPath = path.join(publicDir, targetFileName);
-        fs.writeFileSync(targetPath, buffer);
 
-        return {
-          success: true,
-          filePath: targetPath,
-          url: `/companion/${targetFileName}?t=${Date.now()}`,
-        };
+        try {
+          if (!fs.existsSync(publicDir)) {
+            fs.mkdirSync(publicDir, { recursive: true });
+          }
+          fs.writeFileSync(targetPath, buffer);
+          return {
+            success: true,
+            filePath: targetPath,
+            url: `/companion/${targetFileName}?t=${Date.now()}`,
+          };
+        } catch {
+          // Serverless read-only filesystems (Vercel) cannot write to public/; return inline image cleanly
+          return {
+            success: true,
+            url: `data:image/png;base64,${imageBase64}`,
+          };
+        }
       }
     } catch (err: unknown) {
       lastError = err instanceof Error ? err : new Error(String(err));
