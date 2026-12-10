@@ -354,6 +354,7 @@ export function ProgramBuilder() {
         })
       );
       setPickerTargetRxId(null);
+      setVisualPickerDayId(null);
     } else {
       const newRx: ExercisePrescription = {
         id: `rx-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -374,7 +375,6 @@ export function ProgramBuilder() {
         })
       );
     }
-    setVisualPickerDayId(null);
   };
 
   // Builder: Remove single exercise prescription
@@ -1193,7 +1193,7 @@ export function ProgramBuilder() {
                             </div>
 
                             {/* Stepper Inputs: Sets, Reps, Weight */}
-                            <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0 self-stretch md:self-center">
                               <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
                                 <span className="text-[10px] font-bold text-muted-foreground uppercase">Sets</span>
                                 <input
@@ -1282,6 +1282,45 @@ export function ProgramBuilder() {
                           </div>
                         );
                       })
+                    )}
+
+                    {/* Persistent Bottom Multi-Exercise Action Bar */}
+                    {currentDay.prescriptions.length > 0 && (
+                      <div className="p-3 rounded-xl border border-dashed border-brand/40 bg-brand/[0.03] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          {tx(
+                            `${currentDay.prescriptions.length} exercise(s) on this day`,
+                            `${currentDay.prescriptions.length} ejercicio(s) en este día`
+                          )}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleAddExerciseToDay(currentDay.id)}
+                            className="h-9 px-3 text-xs gap-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{tx("Quick Add Row", "Añadir Fila")}</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="default"
+                            size="sm"
+                            onClick={() => {
+                              setVisualPickerDayId(currentDay.id);
+                              setPickerTargetRxId(null);
+                              setPickerSearch("");
+                              setPickerMuscle("all");
+                            }}
+                            className="h-9 px-3 text-xs gap-1.5 font-bold cursor-pointer shadow-xs"
+                          >
+                            <Search className="w-3.5 h-3.5" />
+                            <span>{tx("Add More Exercises", "Añadir Más Ejercicios")}</span>
+                          </Button>
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1593,7 +1632,12 @@ export function ProgramBuilder() {
               </Badge>
             </div>
             <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-              Choose a movement to add to your training schedule.
+              {pickerTargetRxId
+                ? tx("Select a replacement exercise below.", "Selecciona un ejercicio de reemplazo abajo.")
+                : tx(
+                    "Tap any exercises to add them to this day — stays open so you can add multiple in a row.",
+                    "Toca los ejercicios que quieras añadir — permanece abierto para añadir varios seguidos."
+                  )}
             </DialogDescription>
 
             {/* Search Box */}
@@ -1683,7 +1727,12 @@ export function ProgramBuilder() {
 
                     <Button
                       type="button"
-                      variant="default"
+                      variant={
+                        !pickerTargetRxId &&
+                        days.find(d => d.id === visualPickerDayId)?.prescriptions.some(rx => rx.exerciseId === ex.id)
+                          ? "secondary"
+                          : "default"
+                      }
                       size="sm"
                       onClick={() => {
                         if (visualPickerDayId) {
@@ -1692,8 +1741,18 @@ export function ProgramBuilder() {
                       }}
                       className="h-8 px-3 text-xs gap-1 font-bold cursor-pointer shadow-xs"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{pickerTargetRxId ? "Select Movement" : "Add to Day"}</span>
+                      {!pickerTargetRxId &&
+                      days.find(d => d.id === visualPickerDayId)?.prescriptions.some(rx => rx.exerciseId === ex.id) ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-success" />
+                          <span>{tx("Added (+1)", "Añadido (+1)")}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{pickerTargetRxId ? tx("Replace", "Cambiar") : tx("Add to Day", "Añadir")}</span>
+                        </>
+                      )}
                     </Button>
                   </div>
                 </div>
@@ -1701,18 +1760,27 @@ export function ProgramBuilder() {
             )}
           </div>
 
-          <DialogFooter className="mx-0 mb-0 p-3 border-t border-border/80 bg-secondary/30">
+          <DialogFooter className="mx-0 mb-0 p-3 border-t border-border/80 bg-secondary/30 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-muted-foreground">
+              {visualPickerDayId
+                ? tx(
+                    `${days.find(d => d.id === visualPickerDayId)?.prescriptions.length || 0} exercise(s) selected`,
+                    `${days.find(d => d.id === visualPickerDayId)?.prescriptions.length || 0} ejercicio(s) en el día`
+                  )
+                : ""}
+            </span>
             <Button
               type="button"
-              variant="ghost"
+              variant="default"
               size="sm"
               onClick={() => {
                 setVisualPickerDayId(null);
                 setPickerTargetRxId(null);
               }}
-              className="text-xs"
+              className="h-9 px-4 text-xs font-bold cursor-pointer"
             >
-              Cancel
+              <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+              {pickerTargetRxId ? tx("Cancel", "Cancelar") : tx("Done Adding", "Listo")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -9,132 +9,168 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { ShieldCheck, Globe, HeartPulse, Sparkles, Download, Trash2 } from "lucide-react";
+import {
+  ShieldCheck,
+  Lock,
+  HeartPulse,
+  Server,
+  Sparkles,
+  FileText,
+  Download,
+} from "lucide-react";
 
 interface EuPrivacyNoticeLinkProps {
   className?: string;
   compact?: boolean;
+  label?: string;
 }
 
 export function EuPrivacyNoticeLink({
   className = "",
   compact = false,
+  label,
 }: EuPrivacyNoticeLinkProps) {
   const { tx } = useLanguage();
   const [open, setOpen] = useState(false);
+
+  const items = [
+    {
+      icon: Lock,
+      tint: "text-[#0A84FF] bg-[#0A84FF]/12",
+      title: tx("Account & Identity Data", "Datos de Cuenta e Identidad"),
+      body: tx(
+        "Collects only your display name, verified email address, and encrypted authentication credentials required to secure private access. Phone numbers are never requested or stored.",
+        "Recopila únicamente tu nombre, correo verificado y credenciales cifradas necesarias para el acceso privado. Nunca solicitamos ni almacenamos números de teléfono."
+      ),
+    },
+    {
+      icon: HeartPulse,
+      tint: "text-[#30D158] bg-[#30D158]/12",
+      title: tx(
+        "Health & Performance Telemetry (GDPR Art. 9)",
+        "Telemetría de Salud y Rendimiento (RGPD Art. 9)"
+      ),
+      body: tx(
+        "Readiness scores, sleep duration, soreness ratings, body-map discomfort reports, and training loads are isolated within your private club workspace and accessible solely to you and your assigned coaching staff.",
+        "La disposición diaria, horas de sueño, fatiga, mapa de molestias y cargas de entrenamiento permanecen aisladas en tu club y solo son accesibles para ti y el cuerpo técnico asignado."
+      ),
+    },
+    {
+      icon: Server,
+      tint: "text-[#5E5CE6] bg-[#5E5CE6]/12",
+      title: tx(
+        "European Infrastructure & Zero Tracking",
+        "Infraestructura Europea y Cero Rastreo"
+      ),
+      body: tx(
+        "All records are encrypted in transit and stored within European Union servers (Frankfurt, fra1 / eu-central-1). The application contains zero ad networks, behavioral profiling, or data brokerage.",
+        "Todos los registros se cifran en tránsito y se almacenan en servidores de la Unión Europea (Frankfurt, fra1 / eu-central-1). Sin redes publicitarias, rastreadores ni cesión de datos."
+      ),
+    },
+    {
+      icon: Sparkles,
+      tint: "text-[#FF9F0A] bg-[#FF9F0A]/12",
+      title: tx("AI Assistant Safeguards", "Protección en Asistente IA"),
+      body: tx(
+        "AI training queries forward anonymized numeric load and recovery ranges only. Your name, email address, and club identity are stripped before external inference.",
+        "Las consultas al asistente envían solo rangos numéricos anonimizados de carga y recuperación; tu nombre, correo e identidad se omiten antes del procesamiento."
+      ),
+    },
+    {
+      icon: FileText,
+      tint: "text-[#64D2FF] bg-[#64D2FF]/12",
+      title: tx("Terms of Service", "Condiciones de Uso"),
+      body: tx(
+        "Training analytics and recovery indicators support athletic preparation and do not replace licensed medical advice or clinical diagnosis. Private invitation credentials are single-user and non-transferable.",
+        "Las métricas y análisis apoyan la preparación deportiva y no sustituyen el criterio médico profesional. Las credenciales privadas son personales e intransferibles."
+      ),
+    },
+    {
+      icon: Download,
+      tint: "text-[#32D74B] bg-[#32D74B]/12",
+      title: tx(
+        "Your Rights: Access, Portability & Erasure",
+        "Tus Derechos: Acceso, Portabilidad y Supresión"
+      ),
+      body: tx(
+        "At any time under Profile → Security, you can download a complete JSON archive of your data (Art. 15/20) or permanently delete your account and cascading health telemetry (Art. 17).",
+        "En Perfil → Seguridad puedes descargar en cualquier momento un archivo JSON completo con tus datos (Art. 15/20) o eliminar definitivamente tu cuenta y registros (Art. 17)."
+      ),
+    },
+  ];
 
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground underline decoration-border/80 underline-offset-4 transition-colors cursor-pointer ${className}`}
+        className={`inline-flex items-center gap-1.5 text-[11px] font-medium text-[#0A84FF] hover:opacity-80 active:scale-[0.98] transition-all cursor-pointer ${className}`}
       >
-        <ShieldCheck className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>
-          {compact
-            ? tx("EU Privacy Notice", "Aviso de Privacidad UE")
-            : tx("EU GDPR Privacy & Data Rights", "Privacidad RGPD UE y Tus Derechos")}
+          {label ||
+            (compact
+              ? tx("Privacy & Terms", "Privacidad y Términos")
+              : tx("See how your data is managed…", "Ver cómo se gestionan tus datos…"))}
         </span>
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[520px] max-h-[88vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <ShieldCheck className="w-5 h-5 text-brand shrink-0" />
-              <span>
-                {tx("EU Privacy Notice & Data Rights (GDPR)", "Aviso de Privacidad UE y Derechos (RGPD)")}
-              </span>
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              {tx(
-                "Policy 2026-12-eu-v1 • Written in plain language for RcTraining • Verin FC athletes.",
-                "Política 2026-12-eu-v1 • Redactada de forma clara para atletas de RcTraining • Verin FC."
-              )}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 text-xs leading-relaxed text-foreground">
-            <div className="p-3 rounded-xl bg-secondary/40 border border-border flex items-start gap-2.5">
-              <Globe className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">
-                  {tx("EU Frankfurt Hosting & Zero Phone Storage", "Alojamiento UE Frankfurt y Sin Teléfonos")}
-                </p>
-                <p className="text-muted-foreground mt-0.5">
-                  {tx(
-                    "Your data is stored inside the EU (Frankfurt, fra1 / eu-central-1). We never collect phone numbers, sell profiles, or run third-party ad trackers.",
-                    "Tus datos se alojan en la UE (Frankfurt, fra1 / eu-central-1). No recopilamos números de teléfono, no vendemos datos ni usamos rastreadores publicitarios."
-                  )}
-                </p>
+        <DialogContent className="sm:max-w-[460px] max-h-[88vh] p-0 overflow-hidden rounded-[24px] border border-white/10 bg-card/95 backdrop-blur-2xl shadow-2xl">
+          <div className="max-h-[88vh] overflow-y-auto px-5 pt-7 pb-6 space-y-5">
+            {/* Apple Privacy Header */}
+            <DialogHeader className="text-center items-center space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-[#0A84FF]/15 border border-[#0A84FF]/30 flex items-center justify-center text-[#0A84FF]">
+                <ShieldCheck className="w-6 h-6" aria-hidden="true" />
               </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-secondary/40 border border-border flex items-start gap-2.5">
-              <HeartPulse className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">
-                  {tx("Special-Category Training & Recovery Data (Art. 9)", "Datos de Salud y Recuperación (Art. 9)")}
-                </p>
-                <p className="text-muted-foreground mt-0.5">
-                  {tx(
-                    "Readiness check-ins, sleep hours, soreness ratings, pain body-map locations, and logged workout weights are strictly isolated so only you and Head Coach Emilio Pazos can view them for training decisions.",
-                    "Tus check-ins diarios, horas de sueño, fatiga, mapa de molestias y series completadas están aislados para que solo tú y el entrenador Emilio Pazos podáis verlos."
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-secondary/40 border border-border flex items-start gap-2.5">
-              <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">
-                  {tx("Bonobo AI Privacy Safeguard", "Protección en Bonobo AI")}
-                </p>
-                <p className="text-muted-foreground mt-0.5">
-                  {tx(
-                    "When you ask Bonobo AI a question, only anonymized training metrics and general readiness numbers are sent — never your name, email, or club.",
-                    "Al usar Bonobo AI solo se envían métricas numéricas anonimizadas de tu entrenamiento, nunca tu nombre, correo ni club."
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-secondary/40 border border-border space-y-2">
-              <p className="font-semibold flex items-center gap-1.5">
-                <Download className="w-3.5 h-3.5 text-brand" />
-                <span>
-                  {tx("Your Portability & Erasure Rights (Art. 15, 17, 20)", "Tus Derechos de Exportación y Borrado (Art. 15, 17, 20)")}
-                </span>
-              </p>
-              <p className="text-muted-foreground">
+              <DialogTitle className="text-xl font-semibold tracking-tight text-foreground">
+                {tx("Data, Privacy & Terms", "Datos, Privacidad y Términos")}
+              </DialogTitle>
+              <DialogDescription className="text-[12.5px] leading-relaxed text-muted-foreground max-w-[360px]">
                 {tx(
-                  "Inside Profile -> Security & Account Settings you can download a complete JSON copy of your personal archive or permanently delete your account at any time.",
-                  "En Perfil -> Seguridad y Cuenta puedes descargar una copia JSON completa de tus datos o eliminar tu cuenta de forma permanente cuando quieras."
+                  "This platform is built around data minimization: it collects only the information needed to deliver secure athletic coaching and recovery tracking.",
+                  "Esta aplicación se basa en la minimización de datos: recopila únicamente lo necesario para gestionar tu preparación física y seguimiento de recuperación."
                 )}
-              </p>
-              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                <Trash2 className="w-3 h-3 shrink-0" />
-                <span>
-                  {tx(
-                    "Account deletion cascades and erases your profile, check-ins, injuries, sets, sessions, and email — leaving only an anonymized security audit timestamp.",
-                    "Al eliminar tu cuenta se borran perfil, check-ins, lesiones, series, sesiones y tu correo, dejando solo una huella anónima sin datos personales."
-                  )}
-                </span>
+              </DialogDescription>
+            </DialogHeader>
+
+            {/* Grouped Inset List (Apple Health / Settings aesthetic) */}
+            <div className="rounded-2xl bg-secondary/45 border border-border/70 divide-y divide-border/50 overflow-hidden">
+              {items.map((item) => {
+                const IconComp = item.icon;
+                return (
+                  <div key={item.title} className="p-3.5 flex items-start gap-3">
+                    <div
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${item.tint}`}
+                    >
+                      <IconComp className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-0.5 text-left">
+                      <h4 className="text-[12.5px] font-semibold tracking-tight text-foreground">
+                        {item.title}
+                      </h4>
+                      <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                        {item.body}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer Pill Button + Policy Meta */}
+            <div className="space-y-2.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="w-full min-h-[46px] rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white font-semibold text-sm active:scale-[0.98] transition-all cursor-pointer shadow-sm"
+              >
+                {tx("Done", "Aceptar y Cerrar")}
+              </button>
+              <p className="text-[10.5px] text-center text-muted-foreground font-mono">
+                Policy 2026-12-eu-v1 • EU Frankfurt (fra1 / eu-central-1)
               </p>
             </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <Button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="min-h-[40px] rounded-xl cursor-pointer"
-            >
-              {tx("Close", "Cerrar")}
-            </Button>
           </div>
         </DialogContent>
       </Dialog>

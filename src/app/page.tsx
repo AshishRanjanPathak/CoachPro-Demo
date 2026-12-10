@@ -18,8 +18,6 @@ import { CoachProgressionCurve } from "@/components/coach/stitch/CoachProgressio
 import { ProgramBuilder } from "@/components/coach/ProgramBuilder";
 import { ExerciseLibraryView } from "@/components/coach/ExerciseLibraryView";
 import { MessagingView } from "@/components/shared/MessagingView";
-import { OrgOverview } from "@/components/admin/OrgOverview";
-import { PlatformOverview } from "@/components/admin/PlatformOverview";
 import { AthleteProfile } from "@/types";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
@@ -28,7 +26,6 @@ import {
   Users,
   BookOpen,
   Layers,
-  ShieldCheck,
   MessageSquare,
   AlertTriangle,
   Activity,
@@ -38,17 +35,16 @@ import {
 } from "lucide-react";
 
 function AppContent() {
-  const { currentRole, isAuthenticated, authLoading, needsOnboarding } = useAuth();
+  const { currentRole, isAuthenticated, authLoading, needsOnboarding, logout } = useAuth();
   const { tx } = useLanguage();
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (currentRole === "coach") return "dashboard";
-    if (currentRole === "org_admin" || currentRole === "platform_admin") return "overview";
     return "path";
   });
   const [targetedAthlete, setTargetedAthlete] = useState<AthleteProfile | null>(null);
   const [targetedRecipientId, setTargetedRecipientId] = useState<string | undefined>(undefined);
 
-  // Tabs configured strictly per role
+  // Tabs configured strictly per role (Admin UI archived to src/archive/admin for zero bundle impact)
   const getTabsForRole = () => {
     switch (currentRole) {
       case "athlete":
@@ -68,14 +64,6 @@ function AppContent() {
           { id: "exercises", label: tx("Exercise Library", "Ejercicios"), icon: <BookOpen className="w-4 h-4" /> },
           { id: "messages", label: tx("Athlete Messages", "Mensajes"), icon: <MessageSquare className="w-4 h-4" /> }
         ];
-      case "org_admin":
-        return [
-          { id: "overview", label: tx("Team Seats & Billing", "Equipo y Facturación"), icon: <Users className="w-4 h-4" /> }
-        ];
-      case "platform_admin":
-        return [
-          { id: "overview", label: tx("SaaS Metrics & Audit", "Métricas y Auditoría"), icon: <ShieldCheck className="w-4 h-4" /> }
-        ];
       default:
         return [];
     }
@@ -87,9 +75,8 @@ function AppContent() {
   const [prevRole, setPrevRole] = useState(currentRole);
   if (prevRole !== currentRole) {
     setPrevRole(currentRole);
-    if (currentRole === "athlete") setActiveTab("path");
-    else if (currentRole === "coach") setActiveTab("dashboard");
-    else setActiveTab("overview");
+    if (currentRole === "coach") setActiveTab("dashboard");
+    else setActiveTab("path");
   }
 
   const normalizedDesktopTab =
@@ -231,18 +218,25 @@ function AppContent() {
             </>
           )}
 
-          {/* ORG ADMIN INTERFACE */}
-          {currentRole === "org_admin" && (
-            <>
-              {activeTab === "overview" && <OrgOverview />}
-            </>
-          )}
-
-          {/* PLATFORM ADMIN INTERFACE */}
-          {currentRole === "platform_admin" && (
-            <>
-              {activeTab === "overview" && <PlatformOverview />}
-            </>
+          {(currentRole === "org_admin" || currentRole === "platform_admin") && (
+            <div className="max-w-md mx-auto p-6 rounded-2xl border border-border bg-card text-center space-y-3">
+              <p className="text-sm font-bold text-foreground">
+                {tx("Admin portal is archived in this workspace.", "El panel Admin está archivado en este espacio.")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {tx(
+                  "Sign in with your Coach or Athlete credentials to continue.",
+                  "Inicia sesión con tu cuenta de Entrenador o Atleta."
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="min-h-[42px] px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer"
+              >
+                {tx("Return to Login", "Volver al Acceso")}
+              </button>
+            </div>
           )}
         </ErrorBoundary>
       </main>

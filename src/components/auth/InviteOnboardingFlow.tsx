@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth, ServerSessionUser } from "@/domains/auth/AuthContext";
 import { useLanguage } from "@/lib/i18n";
+import { addCompanionXp } from "@/lib/companion";
+import { soundController } from "@/lib/audio";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
 import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
 import { Input } from "@/components/ui/input";
@@ -11,13 +15,21 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
+  Dumbbell,
   Eye,
   EyeOff,
+  Flame,
+  HeartPulse,
   KeyRound,
   Lock,
+  Minus,
+  Plus,
+  Ruler,
+  Scale,
   Sparkles,
-  User as UserIcon,
+  Zap,
 } from "lucide-react";
 
 interface InviteOnboardingFlowProps {
@@ -35,6 +47,7 @@ export function InviteOnboardingFlow({
   onBackToLogin,
   onCompleteRedirect,
 }: InviteOnboardingFlowProps) {
+  const router = useRouter();
   const {
     currentUser,
     applyServerSession,
@@ -43,6 +56,8 @@ export function InviteOnboardingFlow({
   const { locale, setLocale, tx } = useLanguage();
 
   const [step, setStep] = useState<1 | 2 | 3>(initialStep);
+  const [profileStage, setProfileStage] = useState<1 | 2 | 3>(1);
+
   const [token] = useState(initialToken);
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState("");
@@ -60,15 +75,100 @@ export function InviteOnboardingFlow({
   const [showPw, setShowPw] = useState(false);
   const [gdprConsent, setGdprConsent] = useState(false);
 
-  // Step 3: Profile Confirmation (Skippable)
+  // Step 3: Gamified Duolingo Onboarding Profile State
   const [displayName, setDisplayName] = useState(currentUser?.name || "");
-  const [age, setAge] = useState("");
-  const [heightCm, setHeightCm] = useState("");
-  const [weightKg, setWeightKg] = useState("");
-  const [trainingGoal, setTrainingGoal] = useState("");
+  const [age, setAge] = useState<number>(22);
+  const [heightCm, setHeightCm] = useState<number>(178);
+  const [weightKg, setWeightKg] = useState<number>(74);
+  const [selectedGoalId, setSelectedGoalId] = useState<string>("strength");
+  const [customGoal, setCustomGoal] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const goalOptions = [
+    {
+      id: "strength",
+      icon: Dumbbell,
+      title: tx("Explosive Strength", "Fuerza Explosiva"),
+      subtitle: tx("Build maximal force & power", "Ganar fuerza máxima y potencia"),
+      value: tx("Explosive Strength & Power", "Fuerza Explosiva y Potencia"),
+      tint: "text-[#30D158]",
+    },
+    {
+      id: "speed",
+      icon: Zap,
+      title: tx("Speed & Agility", "Velocidad y Agilidad"),
+      subtitle: tx("Sharper sprints & changes of pace", "Esprints y cambios de ritmo"),
+      value: tx("Speed & Match Agility", "Velocidad y Agilidad en Campo"),
+      tint: "text-[#FF9F0A]",
+    },
+    {
+      id: "conditioning",
+      icon: Flame,
+      title: tx("Match Stamina", "Resistencia 90'"),
+      subtitle: tx("Sustain high output all 90 mins", "Mantener ritmo alto los 90 minutos"),
+      value: tx("90-Minute Match Conditioning", "Resistencia y Ritmo 90'"),
+      tint: "text-[#0A84FF]",
+    },
+    {
+      id: "durability",
+      icon: HeartPulse,
+      title: tx("Injury Prevention", "Prevención y Salud"),
+      subtitle: tx("Bulletproof joints & recovery", "Proteger articulaciones y recuperar"),
+      value: tx("Durability & Injury Prevention", "Durabilidad y Prevención de Lesiones"),
+      tint: "text-[#BF5AF2]",
+    },
+  ];
+
+  const activeGoalLabel =
+    customGoal.trim() ||
+    goalOptions.find((g) => g.id === selectedGoalId)?.value ||
+    goalOptions[0].value;
+
+  const progressPct =
+    step === 1
+      ? 20
+      : step === 2
+      ? 45
+      : profileStage === 1
+      ? 65
+      : profileStage === 2
+      ? 85
+      : 100;
+
+  const barnabyVisual =
+    step === 3 && profileStage === 3
+      ? "/companion/bonobo-celebration.png"
+      : step === 3 && profileStage === 2
+      ? "/companion/bonobo-pumped.png"
+      : "/companion/bonobo-welcoming.png";
+
+  const barnabyLine =
+    step === 1
+      ? tx(
+          "Hey! Let's verify your private invitation link first.",
+          "¡Hola! Validemos primero tu invitación privada."
+        )
+      : step === 2
+      ? tx(
+          "Lock in a strong password and confirm your privacy settings.",
+          "Crea tu contraseña segura y confirma tus ajustes de privacidad."
+        )
+      : profileStage === 1
+      ? tx(
+          "Step 1 of 3 — Confirm your name & age to earn +25 Bonus XP!",
+          "Paso 1 de 3 — Confirma tu nombre y edad para ganar +25 XP!"
+        )
+      : profileStage === 2
+      ? tx(
+          "Awesome! Dial in your height and weight so weight prescriptions scale automatically.",
+          "¡Genial! Ajusta altura y peso para calibrar tus cargas de entreno."
+        )
+      : tx(
+          "Final tap! Pick your main focus and let's unlock your Training Path!",
+          "¡Último paso! Elige tu objetivo principal y abre tu Ruta!"
+        );
 
   const handleVerifyInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +193,7 @@ export function InviteOnboardingFlow({
       const athlete = json.data.athlete;
       setVerifiedPreview(athlete);
       setDisplayName(athlete.athleteName || "");
+      soundController.playPop();
       setStep(2);
     } catch {
       setErrorMsg(tx("Network error verifying code.", "Error de red al verificar el código."));
@@ -111,8 +212,8 @@ export function InviteOnboardingFlow({
     if (!gdprConsent) {
       setErrorMsg(
         tx(
-          "Please accept the EU GDPR consent to activate your account.",
-          "Acepta el consentimiento RGPD de la UE para activar tu cuenta."
+          "Please confirm the privacy and data processing consent before activating.",
+          "Confirma el consentimiento de privacidad y tratamiento de datos para activar tu cuenta."
         )
       );
       return;
@@ -138,6 +239,8 @@ export function InviteOnboardingFlow({
       const user: ServerSessionUser = json.data.user;
       await applyServerSession(user, true);
       setDisplayName(user.name);
+      setProfileStage(1);
+      soundController.playChime();
       setStep(3);
     } catch {
       setErrorMsg(tx("Network error activating account.", "Error de red al activar la cuenta."));
@@ -156,10 +259,10 @@ export function InviteOnboardingFlow({
       };
       if (!skip) {
         if (displayName.trim().length >= 2) payload.name = displayName.trim();
-        if (age) payload.age = Number(age);
-        if (heightCm) payload.heightCm = Number(heightCm);
-        if (weightKg) payload.weightKg = Number(weightKg);
-        if (trainingGoal.trim()) payload.trainingGoal = trainingGoal.trim();
+        payload.age = age;
+        payload.heightCm = heightCm;
+        payload.weightKg = weightKg;
+        if (activeGoalLabel) payload.trainingGoal = activeGoalLabel;
       }
 
       const res = await fetch("/api/invites/onboarding", {
@@ -174,22 +277,27 @@ export function InviteOnboardingFlow({
         return;
       }
 
+      if (!skip) {
+        addCompanionXp(25, "Athlete Onboarding Bonus");
+        soundController.playChime();
+      }
+
       completeOnboardingSession(
         skip
           ? undefined
           : {
               ...(displayName.trim().length >= 2 ? { name: displayName.trim() } : {}),
-              ...(age ? { age: Number(age) } : {}),
-              ...(heightCm ? { heightCm: Number(heightCm) } : {}),
-              ...(weightKg ? { weightKg: Number(weightKg) } : {}),
-              ...(trainingGoal.trim() ? { trainingGoal: trainingGoal.trim() } : {}),
+              age,
+              heightCm,
+              weightKg,
+              trainingGoal: activeGoalLabel,
             }
       );
 
       if (onCompleteRedirect) {
         onCompleteRedirect();
-      } else if (typeof window !== "undefined") {
-        window.location.href = "/";
+      } else {
+        router.push("/");
       }
     } catch {
       setErrorMsg(tx("Network error saving profile.", "Error de red al guardar."));
@@ -198,9 +306,19 @@ export function InviteOnboardingFlow({
     }
   };
 
+  const adjustNumber = (
+    setter: React.Dispatch<React.SetStateAction<number>>,
+    delta: number,
+    min: number,
+    max: number
+  ) => {
+    soundController.playPop();
+    setter((prev) => Math.min(max, Math.max(min, Number((prev + delta).toFixed(1)))));
+  };
+
   return (
     <div className="min-h-screen w-full bg-background text-foreground flex flex-col justify-center p-4 sm:p-6 antialiased">
-      <div className="w-full max-w-md mx-auto space-y-5">
+      <div className="w-full max-w-md mx-auto space-y-4">
         {/* Top Bar with Brand + EN/ES Switch */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -212,7 +330,7 @@ export function InviteOnboardingFlow({
                 BONOBO
               </span>
               <span className="text-[11px] text-muted-foreground">
-                Coach Emilio Pazos
+                {tx("Performance Platform", "Plataforma de Rendimiento")}
               </span>
             </div>
           </div>
@@ -221,24 +339,39 @@ export function InviteOnboardingFlow({
         </header>
 
         {/* Step Card */}
-        <div className="bg-card rounded-2xl p-5 sm:p-6 border border-border shadow-xs space-y-5">
-          {/* Progress Header */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-mono text-brand font-bold">
-              <span>{tx(`Step ${step} of 3`, `Paso ${step} de 3`)}</span>
-              <span className="text-muted-foreground">
-                {step === 1
-                  ? tx("Verify Invitation", "Verificar Invitación")
-                  : step === 2
-                  ? tx("Security & Language", "Contraseña e Idioma")
-                  : tx("Athlete Profile", "Perfil de Atleta")}
+        <div className="bg-card rounded-[24px] p-5 sm:p-6 border border-border shadow-xs space-y-5">
+          {/* Duolingo Progress Header + XP Pill */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-mono font-bold">
+              <span className="text-[#00b954]">
+                {step < 3
+                  ? tx(`Step ${step} of 3`, `Paso ${step} de 3`)
+                  : tx(`Setup ${profileStage}/3`, `Perfil ${profileStage}/3`)}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[11px]">
+                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                <span>+25 XP</span>
               </span>
             </div>
-            <div className="w-full h-2 rounded-full bg-secondary overflow-hidden">
+            <div className="w-full h-3 rounded-full bg-secondary overflow-hidden p-0.5 border border-border/50">
               <div
-                className="h-full bg-[#00b954] transition-all duration-300"
-                style={{ width: `${(step / 3) * 100}%` }}
+                className="h-full rounded-full bg-gradient-to-r from-[#00b954] to-[#4ae176] transition-all duration-300 ease-out"
+                style={{ width: `${progressPct}%` }}
               />
+            </div>
+
+            {/* Live Barnaby Speech Banner */}
+            <div className="flex items-center gap-3 pt-1">
+              <div className="w-12 h-12 rounded-2xl bg-secondary/70 border border-border overflow-hidden shrink-0">
+                <img
+                  src={barnabyVisual}
+                  alt="Barnaby companion"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="relative flex-1 rounded-2xl bg-secondary/60 border border-border/80 px-3.5 py-2.5 text-xs leading-snug text-foreground">
+                {barnabyLine}
+              </div>
             </div>
           </div>
 
@@ -246,10 +379,10 @@ export function InviteOnboardingFlow({
             <>
               <div className="space-y-1">
                 <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground">
-                  {tx("Welcome to CoachPRO", "Bienvenido a CoachPRO")}
+                  {tx("Welcome to BONOBO", "Bienvenido a BONOBO")}
                 </h1>
                 <p className="text-xs sm:text-sm text-muted-foreground">
-                  {tx("Your training journey starts here.", "Tu camino de entrenamiento empieza aquí.")}
+                  {tx("Enter your email and 6-digit private code to begin.", "Introduce tu correo y tu código privado de 6 dígitos.")}
                 </p>
               </div>
 
@@ -303,7 +436,7 @@ export function InviteOnboardingFlow({
                 <Button
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[48px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 cursor-pointer"
+                  className="w-full min-h-[48px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 transition-all cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4 mr-2" />
                   {submitting
@@ -314,7 +447,7 @@ export function InviteOnboardingFlow({
 
               <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>
-                  {tx("Invited athletes only. No public registration.", "Solo atletas invitados. Sin registro público.")}
+                  {tx("Invitation-only access.", "Acceso exclusivo por invitación.")}
                 </span>
                 {onBackToLogin ? (
                   <button
@@ -326,9 +459,9 @@ export function InviteOnboardingFlow({
                     {tx("Back", "Volver")}
                   </button>
                 ) : (
-                  <a href="/" className="text-brand font-semibold hover:underline">
+                  <Link href="/" className="text-brand font-semibold hover:underline">
                     {tx("Sign in", "Entrar")}
-                  </a>
+                  </Link>
                 )}
               </div>
             </>
@@ -348,8 +481,8 @@ export function InviteOnboardingFlow({
                 </h1>
                 <p className="text-xs text-muted-foreground">
                   {tx(
-                    "Set your personal password and choose English or Español.",
-                    "Crea tu contraseña personal y elige tu idioma preferido."
+                    "Set your private password and choose your preferred language.",
+                    "Crea tu contraseña privada y elige tu idioma preferido."
                   )}
                 </p>
               </div>
@@ -358,10 +491,13 @@ export function InviteOnboardingFlow({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setLocale("es")}
-                  className={`min-h-[48px] rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                  onClick={() => {
+                    soundController.playPop();
+                    setLocale("es");
+                  }}
+                  className={`min-h-[48px] rounded-xl border-2 border-b-4 text-xs font-bold cursor-pointer active:translate-y-0.5 transition-all ${
                     locale === "es"
-                      ? "bg-brand/15 border-brand text-brand"
+                      ? "bg-[#00b954]/15 border-[#00b954] text-[#4ae176]"
                       : "bg-secondary/50 border-border text-muted-foreground"
                   }`}
                 >
@@ -369,10 +505,13 @@ export function InviteOnboardingFlow({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLocale("en")}
-                  className={`min-h-[48px] rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                  onClick={() => {
+                    soundController.playPop();
+                    setLocale("en");
+                  }}
+                  className={`min-h-[48px] rounded-xl border-2 border-b-4 text-xs font-bold cursor-pointer active:translate-y-0.5 transition-all ${
                     locale === "en"
-                      ? "bg-brand/15 border-brand text-brand"
+                      ? "bg-[#00b954]/15 border-[#00b954] text-[#4ae176]"
                       : "bg-secondary/50 border-border text-muted-foreground"
                   }`}
                 >
@@ -427,11 +566,11 @@ export function InviteOnboardingFlow({
                   />
                 </div>
 
-                {/* EU GDPR Art. 7 / Art. 9 Explicit Opt-In Consent (Unchecked by default) */}
-                <div className="rounded-xl border border-border bg-secondary/40 p-3 space-y-2">
+                {/* Apple-Style Privacy & EU Data Processing Consent (Unchecked by default) */}
+                <div className="rounded-2xl border border-white/10 bg-secondary/45 p-3.5 space-y-2.5">
                   <label
                     htmlFor="gdpr-consent-checkbox"
-                    className="flex items-start gap-2.5 cursor-pointer select-none"
+                    className="flex items-start gap-3 cursor-pointer select-none"
                   >
                     <input
                       id="gdpr-consent-checkbox"
@@ -441,16 +580,16 @@ export function InviteOnboardingFlow({
                         setGdprConsent(e.target.checked);
                         setErrorMsg(null);
                       }}
-                      className="mt-0.5 h-4 w-4 rounded border-border accent-emerald-500 cursor-pointer shrink-0"
+                      className="mt-0.5 h-4 w-4 rounded border-border accent-[#0A84FF] cursor-pointer shrink-0"
                     />
-                    <span className="text-xs leading-relaxed text-foreground">
+                    <span className="text-[11.5px] leading-relaxed text-foreground">
                       {tx(
-                        "I explicitly consent to Coach Emilio Pazos processing my readiness, sleep, soreness, and training logs in the EU (Frankfurt) solely for athletic coaching. I can export or delete my account anytime.",
-                        "Consiento expresamente que el entrenador Emilio Pazos trate mis datos de recuperación, sueño, molestias y entrenamientos en la UE (Frankfurt) solo para mi preparación deportiva. Puedo exportar o borrar mi cuenta cuando quiera."
+                        "I agree to the BONOBO Terms of Service and explicitly consent to the processing of my recovery, sleep, soreness, and training telemetry on EU infrastructure (Frankfurt) strictly for coaching analytics. I may export or delete my account at any time.",
+                        "Acepto las Condiciones de Uso de BONOBO y consiento expresamente el tratamiento de mis datos de recuperación, sueño, molestias y cargas en servidores de la UE (Frankfurt) para mi seguimiento deportivo. Puedo exportar o eliminar mi cuenta en cualquier momento."
                       )}
                     </span>
                   </label>
-                  <div className="pl-6">
+                  <div className="pl-7">
                     <EuPrivacyNoticeLink />
                   </div>
                 </div>
@@ -465,7 +604,7 @@ export function InviteOnboardingFlow({
                 <Button
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[48px] rounded-xl bg-primary text-primary-foreground font-bold text-sm cursor-pointer"
+                  className="w-full min-h-[48px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 transition-all cursor-pointer"
                 >
                   <Lock className="w-4 h-4 mr-2" />
                   {submitting
@@ -477,118 +616,329 @@ export function InviteOnboardingFlow({
           )}
 
           {step === 3 && (
-            <>
-              <div className="space-y-1">
-                <h1 className="text-xl font-extrabold tracking-tight text-foreground">
-                  {tx("Confirm Profile & Start", "Confirma tu Perfil y Empieza")}
-                </h1>
-                <p className="text-xs text-muted-foreground">
-                  {tx(
-                    "Optional — Emilio Pazos can update missing stats anytime.",
-                    "Opcional — Emilio Pazos puede completar cualquier dato luego."
+            <div className="space-y-4">
+              {/* SUB-STEP 3.1: GAMIFIED NAME & AGE */}
+              {profileStage === 1 && (
+                <div className="space-y-4">
+                  <div>
+                    <h1 className="text-xl font-extrabold tracking-tight text-foreground">
+                      {tx("Tell Barnaby About You", "Cuéntale a Barnaby sobre Ti")}
+                    </h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {tx(
+                        "Pick your age bracket or tap +/- — zero typing hassle.",
+                        "Elige tu edad con un toque — sin escribir de más."
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="onb-name" className="text-xs font-semibold block">
+                      {tx("Athlete Name", "Nombre de Atleta")}
+                    </label>
+                    <Input
+                      id="onb-name"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      className="min-h-[46px] rounded-xl font-semibold"
+                    />
+                  </div>
+
+                  {/* Quick Age Bracket Chips */}
+                  <div className="space-y-2">
+                    <span className="text-xs font-semibold block">
+                      {tx("Age", "Edad")}
+                    </span>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[
+                        { label: "18", val: 18 },
+                        { label: "22", val: 22 },
+                        { label: "26", val: 26 },
+                        { label: "31", val: 31 },
+                      ].map((preset) => {
+                        const active = age === preset.val;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              soundController.playPop();
+                              setAge(preset.val);
+                            }}
+                            className={`min-h-[42px] rounded-xl border-2 border-b-4 text-xs font-bold tabular-nums active:translate-y-0.5 transition-all cursor-pointer ${
+                              active
+                                ? "bg-[#00b954]/15 border-[#00b954] text-[#4ae176]"
+                                : "bg-secondary/50 border-border text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {preset.label} {tx("yrs", "años")}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Fine-Tune Big Tactile Stepper */}
+                    <div className="flex items-center justify-between p-3 rounded-2xl bg-secondary/50 border border-border">
+                      <button
+                        type="button"
+                        aria-label={tx("Decrease age", "Restar edad")}
+                        onClick={() => adjustNumber(setAge, -1, 12, 95)}
+                        className="w-11 h-11 rounded-xl bg-card border-2 border-border border-b-4 flex items-center justify-center active:translate-y-0.5 cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <div className="text-center">
+                        <span className="text-2xl font-extrabold font-mono tabular-nums text-foreground">
+                          {age}
+                        </span>
+                        <span className="text-xs text-muted-foreground ml-1.5">
+                          {tx("years", "años")}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={tx("Increase age", "Sumar edad")}
+                        onClick={() => adjustNumber(setAge, 1, 12, 95)}
+                        className="w-11 h-11 rounded-xl bg-card border-2 border-border border-b-4 flex items-center justify-center active:translate-y-0.5 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      soundController.playPop();
+                      setProfileStage(2);
+                    }}
+                    className="w-full min-h-[48px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 transition-all cursor-pointer"
+                  >
+                    <span>{tx("Next: Body Stats", "Siguiente: Estatura y Peso")}</span>
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </div>
+              )}
+
+              {/* SUB-STEP 3.2: TACTILE HEIGHT & WEIGHT CARDS */}
+              {profileStage === 2 && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h1 className="text-xl font-extrabold tracking-tight text-foreground">
+                        {tx("Calibrate Your Baseline", "Calibra tu Base Física")}
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {tx("Tap +/- to adjust height & weight.", "Toca +/- para ajustar altura y peso.")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProfileStage(1)}
+                      className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Height Card */}
+                  <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold flex items-center gap-1.5 text-foreground">
+                        <Ruler className="w-4 h-4 text-[#0A84FF]" />
+                        {tx("Height", "Altura")}
+                      </span>
+                      <span className="text-lg font-extrabold font-mono tabular-nums text-foreground">
+                        {heightCm} <span className="text-xs text-muted-foreground font-normal">cm</span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setHeightCm, -5, 120, 240)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        -5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setHeightCm, -1, 120, 240)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        -1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setHeightCm, 1, 120, 240)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setHeightCm, 5, 120, 240)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        +5
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Weight Card */}
+                  <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold flex items-center gap-1.5 text-foreground">
+                        <Scale className="w-4 h-4 text-[#30D158]" />
+                        {tx("Body Weight", "Peso Corporal")}
+                      </span>
+                      <span className="text-lg font-extrabold font-mono tabular-nums text-foreground">
+                        {weightKg} <span className="text-xs text-muted-foreground font-normal">kg</span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setWeightKg, -5, 35, 250)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        -5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setWeightKg, -0.5, 35, 250)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        -0.5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setWeightKg, 0.5, 35, 250)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        +0.5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustNumber(setWeightKg, 5, 35, 250)}
+                        className="min-h-[40px] rounded-xl bg-card border border-border border-b-2 text-xs font-bold active:translate-y-0.5 cursor-pointer"
+                      >
+                        +5
+                      </button>
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      soundController.playPop();
+                      setProfileStage(3);
+                    }}
+                    className="w-full min-h-[48px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 transition-all cursor-pointer"
+                  >
+                    <span>{tx("Next: Training Goal", "Siguiente: Objetivo")}</span>
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </div>
+              )}
+
+              {/* SUB-STEP 3.3: DUOLINGO GOAL TILES + +25 XP LAUNCH */}
+              {profileStage === 3 && (
+                <div className="space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h1 className="text-xl font-extrabold tracking-tight text-foreground">
+                        {tx("Choose Your Main Goal", "Elige tu Objetivo Principal")}
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {tx("Finish setup to claim +25 Onboarding XP.", "Completa este paso y gana +25 XP.")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProfileStage(2)}
+                      className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    {goalOptions.map((opt) => {
+                      const IconComp = opt.icon;
+                      const selected = !customGoal.trim() && selectedGoalId === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundController.playPop();
+                            setSelectedGoalId(opt.id);
+                            setCustomGoal("");
+                          }}
+                          className={`p-3 rounded-2xl border-2 border-b-4 text-left flex items-center justify-between gap-3 active:translate-y-0.5 transition-all cursor-pointer ${
+                            selected
+                              ? "bg-[#00b954]/12 border-[#00b954]"
+                              : "bg-secondary/45 border-border hover:border-border/80"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-card border border-border flex items-center justify-center shrink-0">
+                              <IconComp className={`w-5 h-5 ${opt.tint}`} />
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-foreground">{opt.title}</p>
+                              <p className="text-[11px] text-muted-foreground">{opt.subtitle}</p>
+                            </div>
+                          </div>
+                          {selected && (
+                            <div className="w-6 h-6 rounded-full bg-[#00b954] text-[#002109] flex items-center justify-center shrink-0">
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <Input
+                    value={customGoal}
+                    onChange={(e) => setCustomGoal(e.target.value)}
+                    placeholder={tx("Or type custom goal (optional)…", "O escribe un objetivo personalizado…")}
+                    className="h-10 text-xs rounded-xl"
+                  />
+
+                  {errorMsg && (
+                    <div role="alert" className="p-3 rounded-xl bg-destructive/15 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{errorMsg}</span>
+                    </div>
                   )}
-                </p>
-              </div>
 
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold block">{tx("Display Name", "Nombre")}</label>
-                  <Input
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="min-h-[44px] rounded-xl"
-                  />
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold block">{tx("Age", "Edad")}</label>
-                    <Input
-                      type="number"
-                      placeholder="22"
-                      value={age}
-                      onChange={(e) => setAge(e.target.value)}
-                      className="min-h-[44px] rounded-xl"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold block">{tx("Height (cm)", "Altura")}</label>
-                    <Input
-                      type="number"
-                      placeholder="178"
-                      value={heightCm}
-                      onChange={(e) => setHeightCm(e.target.value)}
-                      className="min-h-[44px] rounded-xl"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold block">{tx("Weight (kg)", "Peso")}</label>
-                    <Input
-                      type="number"
-                      step="0.5"
-                      placeholder="75"
-                      value={weightKg}
-                      onChange={(e) => setWeightKg(e.target.value)}
-                      className="min-h-[44px] rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold block">{tx("Training Focus (Optional)", "Objetivo (Opcional)")}</label>
-                  <Input
-                    value={trainingGoal}
-                    onChange={(e) => setTrainingGoal(e.target.value)}
-                    placeholder={tx("Strength & match durability", "Fuerza y prevención en campo")}
-                    className="min-h-[44px] rounded-xl"
-                  />
-                </div>
-
-                {/* Short Walkthrough Callout */}
-                <div className="p-3.5 rounded-xl bg-secondary/50 border border-border space-y-1.5 text-xs">
-                  <p className="font-bold text-foreground flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-brand" />
-                    <span>{tx("Quick App Guide", "Guía Rápida")}</span>
-                  </p>
-                  <p className="text-muted-foreground leading-relaxed">
-                    {tx(
-                      "• Tap today's glowing node on your Path to log sets (or tap 'Done as Planned' in 1 tap). Report soreness anytime in Coach & Recovery.",
-                      "• Toca el nodo activo en Ruta para registrar series (o 'Hecho Según Plan' en 1 toque). Reporta molestias en Coach y Salud."
-                    )}
-                  </p>
-                </div>
-
-                {errorMsg && (
-                  <div role="alert" className="p-3 rounded-xl bg-destructive/15 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
-
-                <div className="space-y-2 pt-1">
                   <Button
                     type="button"
                     disabled={submitting}
                     onClick={() => handleFinishOnboarding(false)}
-                    className="w-full min-h-[48px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] cursor-pointer"
+                    className="w-full min-h-[50px] rounded-xl bg-[#00b954] hover:bg-[#00a64b] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 transition-all cursor-pointer"
                   >
-                    <UserIcon className="w-4 h-4 mr-2" />
-                    {tx("Enter Training Path", "Entrar a Mi Ruta de Entreno")}
+                    <Sparkles className="w-4 h-4 mr-2" />
+                    {submitting
+                      ? tx("Launching Path…", "Abriendo Ruta…")
+                      : tx("Claim +25 XP & Enter Path", "Reclamar +25 XP y Empezar")}
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Button>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={submitting}
-                    onClick={() => handleFinishOnboarding(true)}
-                    className="w-full min-h-[44px] text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    {tx("Skip for now — Coach Emilio can fill later", "Omitir por ahora — Emilio lo completa luego")}
-                  </Button>
                 </div>
-              </div>
-            </>
+              )}
+
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={submitting}
+                onClick={() => handleFinishOnboarding(true)}
+                className="w-full min-h-[40px] text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                {tx("Skip setup & enter Path directly", "Omitir y entrar directo a mi Ruta")}
+              </Button>
+            </div>
           )}
         </div>
       </div>

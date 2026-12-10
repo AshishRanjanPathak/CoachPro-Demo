@@ -10,7 +10,6 @@ import { InviteOnboardingFlow } from "@/components/auth/InviteOnboardingFlow";
 import {
   Dumbbell,
   Activity,
-  Shield,
   Eye,
   EyeOff,
   ArrowRight,
@@ -22,7 +21,7 @@ import {
 export function LoginPage() {
   const { applyServerSession } = useAuth();
   const { tx } = useLanguage();
-  const [selectedRole, setSelectedRole] = useState<"athlete" | "coach" | "admin">("athlete");
+  const [selectedRole, setSelectedRole] = useState<"athlete" | "coach">("athlete");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -55,22 +54,11 @@ export function LoginPage() {
       placeholderEmail: tx("coach@club.com", "coach@club.com"),
       icon: <Activity className="w-4 h-4" />
     },
-    admin: {
-      actualRole: "platform_admin" as UserRole,
-      title: tx("Admin", "Admin"),
-      copy: tx(
-        "Manage your organization, team seats, and access security logs.",
-        "Administra tu organización, accesos de atletas y registros de seguridad."
-      ),
-      btnText: tx("Sign in to Platform Admin", "Entrar a Panel Admin"),
-      placeholderEmail: tx("admin@club.com", "admin@club.com"),
-      icon: <Shield className="w-4 h-4" />
-    }
   };
 
   const currentInfo = roleMeta[selectedRole];
 
-  const handleRoleSelect = (roleKey: "athlete" | "coach" | "admin") => {
+  const handleRoleSelect = (roleKey: "athlete" | "coach") => {
     setSelectedRole(roleKey);
     setErrorMsg(null);
   };
@@ -195,9 +183,9 @@ export function LoginPage() {
           <div
             role="radiogroup"
             aria-label="Portal access role"
-            className="p-1 rounded-xl bg-secondary/80 border border-border grid grid-cols-3 gap-1 shadow-xs"
+            className="p-1 rounded-xl bg-secondary/80 border border-border grid grid-cols-2 gap-1 shadow-xs"
           >
-            {(["athlete", "coach", "admin"] as const).map((rKey) => {
+            {(["athlete", "coach"] as const).map((rKey) => {
               const meta = roleMeta[rKey];
               const isChecked = selectedRole === rKey;
               return (
@@ -383,8 +371,8 @@ export function LoginPage() {
             </button>
             <p className="text-[11px] text-center text-muted-foreground">
               {tx(
-                "Invited athletes only. No public registration — contact Coach Emilio Pazos for your private link.",
-                "Solo atletas invitados. Sin registro público — pide tu enlace privado a Emilio Pazos."
+                "Invitation-only performance portal. Contact your coaching staff for access.",
+                "Portal privado solo por invitación. Solicita acceso a tu cuerpo técnico."
               )}
             </p>
             <div className="flex justify-center">

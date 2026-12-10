@@ -4,19 +4,13 @@ import React from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { useLanguage } from "@/lib/i18n";
-import { 
-  Home,
-  Dumbbell, 
-  TrendingUp, 
-  HeartPulse, 
-  Users, 
-  Layers, 
-  MessageSquare, 
-  ShieldCheck, 
-  CreditCard,
+import {
+  TrendingUp,
+  Users,
+  Layers,
+  MessageSquare,
   AlertTriangle,
   Activity,
-  Sparkles,
   Route,
   Trophy,
   User
@@ -75,16 +69,6 @@ export function MobileNav({ activeTab, onTabChange }: MobileNavProps) {
       { id: "telemetry", label: tx("Strength", "Fuerza"), icon: <TrendingUp className="w-5 h-5" /> },
       { id: "builder", label: tx("Programs", "Programas"), icon: <Layers className="w-5 h-5" /> },
       { id: "messages", label: tx("Chat", "Chat"), icon: <MessageSquare className="w-5 h-5" />, badge: unreadMessages },
-    ];
-  } else if (currentRole === "org_admin") {
-    navItems = [
-      { id: "overview", label: tx("Team", "Equipo"), icon: <Users className="w-5 h-5" /> },
-      { id: "billing", label: tx("Billing", "Facturas"), icon: <CreditCard className="w-5 h-5" /> },
-    ];
-  } else if (currentRole === "platform_admin") {
-    navItems = [
-      { id: "overview", label: tx("Metrics", "Métricas"), icon: <ShieldCheck className="w-5 h-5" /> },
-      { id: "audit", label: tx("Audit", "Auditoría"), icon: <TrendingUp className="w-5 h-5" /> },
     ];
   }
 

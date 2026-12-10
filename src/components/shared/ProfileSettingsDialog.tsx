@@ -900,11 +900,14 @@ export function ProfileSettingsDialog({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                      <span>{tx("EU Privacy & Account Data (GDPR)", "Privacidad UE y Tus Datos (RGPD)")}</span>
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#0A84FF]" aria-hidden="true" />
+                      <span>{tx("Data, Privacy & Terms (GDPR)", "Datos, Privacidad y Términos (RGPD)")}</span>
                     </h4>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {tx("Stored in EU Frankfurt • Export or erase anytime", "Alojado en UE Frankfurt • Exporta o borra cuando quieras")}
+                      {tx(
+                        "Stored in EU Frankfurt • Export or delete your data anytime",
+                        "Alojado en UE Frankfurt • Exporta o elimina tus datos cuando quieras"
+                      )}
                     </p>
                   </div>
                   <EuPrivacyNoticeLink compact />
