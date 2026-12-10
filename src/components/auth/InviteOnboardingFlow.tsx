@@ -40,6 +40,33 @@ interface InviteOnboardingFlowProps {
   onCompleteRedirect?: () => void;
 }
 
+interface ParsedOnboardingResponse {
+  success?: boolean;
+  data?: {
+    athlete?: {
+      athleteId: string;
+      athleteName: string;
+      email: string;
+      squad: string;
+    };
+    user?: ServerSessionUser;
+  };
+  error?: {
+    code?: string;
+    message?: string;
+  };
+}
+
+async function parseOnboardingJson(res: Response): Promise<ParsedOnboardingResponse | null> {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as ParsedOnboardingResponse;
+  } catch {
+    return null;
+  }
+}
+
 export function InviteOnboardingFlow({
   initialToken = "",
   initialEmail = "",
@@ -185,9 +212,15 @@ export function InviteOnboardingFlow({
           ...(token ? { token } : {}),
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error?.message || tx("Could not verify invitation.", "No se pudo verificar la invitación."));
+      const json = await parseOnboardingJson(res);
+      if (!res.ok || !json?.success || !json.data?.athlete) {
+        setErrorMsg(
+          json?.error?.message ||
+            tx(
+              `Could not verify invitation (HTTP ${res.status}).`,
+              `No se pudo verificar la invitación (HTTP ${res.status}).`
+            )
+        );
         return;
       }
       const athlete = json.data.athlete;
@@ -196,7 +229,7 @@ export function InviteOnboardingFlow({
       soundController.playPop();
       setStep(2);
     } catch {
-      setErrorMsg(tx("Network error verifying code.", "Error de red al verificar el código."));
+      setErrorMsg(tx("Connection error verifying code.", "Error de conexión al verificar el código."));
     } finally {
       setSubmitting(false);
     }
@@ -231,9 +264,15 @@ export function InviteOnboardingFlow({
           gdprConsent,
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error?.message || tx("Could not activate account.", "No se pudo activar tu cuenta."));
+      const json = await parseOnboardingJson(res);
+      if (!res.ok || !json?.success || !json.data?.user) {
+        setErrorMsg(
+          json?.error?.message ||
+            tx(
+              `Could not activate account (HTTP ${res.status}).`,
+              `No se pudo activar tu cuenta (HTTP ${res.status}).`
+            )
+        );
         return;
       }
       const user: ServerSessionUser = json.data.user;
@@ -243,7 +282,7 @@ export function InviteOnboardingFlow({
       soundController.playChime();
       setStep(3);
     } catch {
-      setErrorMsg(tx("Network error activating account.", "Error de red al activar la cuenta."));
+      setErrorMsg(tx("Connection error activating account.", "Error de conexión al activar la cuenta."));
     } finally {
       setSubmitting(false);
     }
@@ -257,11 +296,15 @@ export function InviteOnboardingFlow({
         skip,
         locale,
       };
+      const cleanAge = Math.max(12, Math.min(95, Math.round(Number(age) || 22)));
+      const cleanHeight = Math.max(120, Math.min(240, Math.round(Number(heightCm) || 178)));
+      const cleanWeight = Number(Math.max(35, Math.min(250, Number(weightKg) || 74)).toFixed(1));
+
       if (!skip) {
         if (displayName.trim().length >= 2) payload.name = displayName.trim();
-        payload.age = age;
-        payload.heightCm = heightCm;
-        payload.weightKg = weightKg;
+        payload.age = cleanAge;
+        payload.heightCm = cleanHeight;
+        payload.weightKg = cleanWeight;
         if (activeGoalLabel) payload.trainingGoal = activeGoalLabel;
       }
 
@@ -271,9 +314,17 @@ export function InviteOnboardingFlow({
         credentials: "same-origin",
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await parseOnboardingJson(res);
       if (!res.ok || !json?.success) {
-        setErrorMsg(json?.error?.message || tx("Could not save onboarding profile.", "No se pudo guardar tu perfil."));
+        setErrorMsg(
+          json?.error?.message ||
+            (res.status === 401
+              ? tx("Your session expired — please sign in again.", "Tu sesión caducó — vuelve a iniciar sesión.")
+              : tx(
+                  `Could not save onboarding profile (HTTP ${res.status}).`,
+                  `No se pudo guardar tu perfil (HTTP ${res.status}).`
+                ))
+        );
         return;
       }
 
@@ -287,9 +338,9 @@ export function InviteOnboardingFlow({
           ? undefined
           : {
               ...(displayName.trim().length >= 2 ? { name: displayName.trim() } : {}),
-              age,
-              heightCm,
-              weightKg,
+              age: cleanAge,
+              heightCm: cleanHeight,
+              weightKg: cleanWeight,
               trainingGoal: activeGoalLabel,
             }
       );

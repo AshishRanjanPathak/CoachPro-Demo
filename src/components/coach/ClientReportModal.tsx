@@ -5,6 +5,8 @@ import { AthleteProfile, Program } from "@/types";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/domains/auth/AuthContext";
+import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 import { Printer, Download, Share2, Award, Calendar, CheckCircle2 } from "lucide-react";
 
 interface ClientReportModalProps {
@@ -15,8 +17,21 @@ interface ClientReportModalProps {
 }
 
 export function ClientReportModal({ open, onOpenChange, athlete, program }: ClientReportModalProps) {
+  const { state } = useAuth();
   const reportRef = useRef<HTMLDivElement>(null);
-  const [reportDateStr, setReportDateStr] = React.useState("October 27, 2026");
+  const [reportDateStr, setReportDateStr] = React.useState("");
+
+  const athleteSets = React.useMemo(
+    () =>
+      (state.activeSession?.sets || []).filter(
+        (s) => !s.athleteId || s.athleteId === athlete.id
+      ),
+    [state.activeSession?.sets, athlete.id]
+  );
+  const topPrs = React.useMemo(
+    () => buildPersonalRecordsFromSets(athleteSets).slice(0, 3),
+    [athleteSets]
+  );
 
   React.useEffect(() => {
     setReportDateStr(new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }));

@@ -18,6 +18,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { Trophy, TrendingUp, Calendar, Filter, Dumbbell, Award, ArrowUpRight, Search, X } from "lucide-react";
+import { buildExerciseHistoryFromSets } from "@/lib/workoutAnalytics";
 
 interface IndividualProgressAnalyticsProps {
   athlete: AthleteProfile;
@@ -48,88 +49,47 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
   const deltaKgRef = useRef<HTMLSpanElement | null>(null);
   const volumeRef = useRef<HTMLSpanElement | null>(null);
 
-  // Dynamic realistic data generation based on selected exercise and date range
+  // Derive progression telemetry strictly from logged workout sets for this athlete
   const analyticsData = useMemo(() => {
-    const exName = selectedExercise?.name?.toLowerCase() || "";
-    let baseWeight = 100;
-    let baseReps = 5;
-
-    if (exName.includes("squat") || exName.includes("leg press")) {
-      baseWeight = 125;
-      baseReps = 5;
-    } else if (exName.includes("bench") || exName.includes("chest")) {
-      baseWeight = 90;
-      baseReps = 6;
-    } else if (exName.includes("deadlift") || exName.includes("rdl")) {
-      baseWeight = 160;
-      baseReps = 4;
-    } else if (exName.includes("press") || exName.includes("shoulder")) {
-      baseWeight = 55;
-      baseReps = 5;
-    } else if (exName.includes("pull-up") || exName.includes("chin-up") || exName.includes("dip")) {
-      baseWeight = 10;
-      baseReps = 6;
-    } else if (exName.includes("row") || exName.includes("lat")) {
-      baseWeight = 75;
-      baseReps = 8;
-    } else if (exName.includes("curl") || exName.includes("tricep") || exName.includes("extension")) {
-      baseWeight = 32.5;
-      baseReps = 10;
-    }
-
-    // Full 20-point chronological progression dataset (ALL: 10 months)
-    const fullDataset = [
-      { date: "Jan 12", step: 0, reps: baseReps },
-      { date: "Jan 26", step: 1.0, reps: baseReps },
-      { date: "Feb 09", step: 2.0, reps: baseReps + 1 },
-      { date: "Feb 23", step: 2.5, reps: baseReps },
-      { date: "Mar 09", step: 3.5, reps: baseReps },
-      { date: "Mar 23", step: 4.5, reps: baseReps + 1 },
-      { date: "Apr 06", step: 5.0, reps: baseReps },
-      { date: "Apr 20", step: 6.0, reps: baseReps },
-      { date: "May 04", step: 7.0, reps: baseReps + 1 },
-      { date: "May 18", step: 8.0, reps: baseReps },
-      { date: "Jun 01", step: 9.0, reps: baseReps },
-      { date: "Jun 15", step: 10.0, reps: baseReps + 1 },
-      { date: "Jul 06", step: 11.0, reps: baseReps },
-      { date: "Aug 10", step: 12.5, reps: baseReps },
-      { date: "Sep 07", step: 13.5, reps: baseReps },
-      { date: "Sep 21", step: 15.0, reps: baseReps + 1 },
-      { date: "Oct 05", step: 16.0, reps: baseReps },
-      { date: "Oct 12", step: 17.5, reps: baseReps },
-      { date: "Oct 19", step: 18.5, reps: baseReps + 1 },
-      { date: "Oct 26", step: 20.0, reps: baseReps },
-    ].map((pt) => {
-      const weight = Math.round((baseWeight + pt.step) * 2) / 2;
-      // Epley formula: 1RM = weight * (1 + reps / 30)
-      const est1rm = Math.round(weight * (1 + pt.reps / 30) * 10) / 10;
-      // Volume = weight * reps * sets (default 4 sets)
-      const volume = Math.round(weight * pt.reps * 4);
-      return {
-        date: pt.date,
-        weight,
-        reps: pt.reps,
-        est1rm,
-        volume,
-      };
-    });
+    const setsForAthlete = (state.activeSession?.sets || []).filter(
+      (s) => s.athleteId === athlete.id || (!s.athleteId && state.activeSession?.athleteId === athlete.id)
+    );
+    const fullDataset = buildExerciseHistoryFromSets(
+      setsForAthlete,
+      selectedExercise?.id || "ex-1",
+      selectedExercise?.trackingMethod,
+      selectedExercise?.name
+    ).map((pt) => ({
+      date: pt.date,
+      weight: pt.weight,
+      reps: pt.reps,
+      est1rm: pt.est1rm,
+      volume: pt.tonnage,
+    }));
 
     if (dateRange === "1M") return fullDataset.slice(-4);
     if (dateRange === "3M") return fullDataset.slice(-8);
     if (dateRange === "6M") return fullDataset.slice(-14);
     return fullDataset;
-  }, [selectedExercise, dateRange]);
+  }, [state.activeSession?.sets, state.activeSession?.athleteId, athlete.id, selectedExercise, dateRange]);
 
-  const peakWeight = useMemo(() => Math.max(...analyticsData.map((d) => d.weight)), [analyticsData]);
-  const peak1RM = useMemo(() => Math.max(...analyticsData.map((d) => d.est1rm)), [analyticsData]);
+  const peakWeight = useMemo(
+    () => (analyticsData.length > 0 ? Math.max(...analyticsData.map((d) => d.weight)) : 0),
+    [analyticsData]
+  );
+  const peak1RM = useMemo(
+    () => (analyticsData.length > 0 ? Math.max(...analyticsData.map((d) => d.est1rm)) : 0),
+    [analyticsData]
+  );
   const totalVolume = useMemo(() => analyticsData.reduce((acc, d) => acc + d.volume, 0), [analyticsData]);
-  const firstPoint = analyticsData[0]?.weight || 100;
-  const lastPoint = analyticsData[analyticsData.length - 1]?.weight || 100;
-  const progressDeltaKg = Math.round((lastPoint - firstPoint) * 10) / 10;
-  const progressPct = firstPoint > 0 ? Math.round((progressDeltaKg / firstPoint) * 1000) / 10 : 0;
+  const firstPoint = analyticsData[0]?.weight || 0;
+  const lastPoint = analyticsData[analyticsData.length - 1]?.weight || 0;
+  const progressDeltaKg = analyticsData.length >= 2 ? Math.round((lastPoint - firstPoint) * 10) / 10 : 0;
+  const progressPct = analyticsData.length >= 2 && firstPoint > 0 ? Math.round((progressDeltaKg / firstPoint) * 1000) / 10 : 0;
 
   // Compute metric-specific Y-axis domain to prevent Recharts flat lines or clipping
   const yDomain = useMemo(() => {
+    if (analyticsData.length === 0) return [0, 100];
     const values = analyticsData.map((d) => {
       if (selectedMetric === "volume") return d.volume;
       if (selectedMetric === "reps") return d.reps;
@@ -303,64 +263,74 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
           </div>
         </CardHeader>
         <CardContent>
-          <div className="h-64 w-full pt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                key={chartKey}
-                data={analyticsData}
-                margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="metricGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--foreground)" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.7} />
-                <XAxis dataKey="date" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} />
-                <YAxis
-                  stroke="var(--muted-foreground)"
-                  fontSize={11}
-                  tickLine={false}
-                  domain={yDomain}
-                  tickFormatter={(val) => (selectedMetric === "volume" && val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${val}`)}
-                />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload;
-                      return (
-                        <div className="bg-card border border-border p-3 rounded-lg shadow-lg text-xs space-y-1">
-                          <p className="font-bold text-foreground font-mono">{data.date}</p>
-                          <p className="text-brand font-semibold tabular-nums">Load: {data.weight}&nbsp;kg × {data.reps}&nbsp;reps</p>
-                          <p className="text-foreground tabular-nums">Est. 1RM: {data.est1rm}&nbsp;kg</p>
-                          <p className="text-muted-foreground tabular-nums">Volume: {data.volume}&nbsp;kg</p>
-                        </div>
-                      );
+          {analyticsData.length > 0 ? (
+            <div className="h-64 w-full pt-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  key={chartKey}
+                  data={analyticsData}
+                  margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="metricGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--foreground)" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.7} />
+                  <XAxis dataKey="date" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} />
+                  <YAxis
+                    stroke="var(--muted-foreground)"
+                    fontSize={11}
+                    tickLine={false}
+                    domain={yDomain}
+                    tickFormatter={(val) => (selectedMetric === "volume" && val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${val}`)}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const data = payload[0].payload;
+                        return (
+                          <div className="bg-card border border-border p-3 rounded-lg shadow-lg text-xs space-y-1">
+                            <p className="font-bold text-foreground font-mono">{data.date}</p>
+                            <p className="text-brand font-semibold tabular-nums">Load: {data.weight}&nbsp;kg × {data.reps}&nbsp;reps</p>
+                            <p className="text-foreground tabular-nums">Est. 1RM: {data.est1rm}&nbsp;kg</p>
+                            <p className="text-muted-foreground tabular-nums">Volume: {data.volume}&nbsp;kg</p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={
+                      selectedMetric === "volume"
+                        ? "volume"
+                        : selectedMetric === "reps"
+                        ? "reps"
+                        : selectedMetric === "maxWeight"
+                        ? "weight"
+                        : "est1rm"
                     }
-                    return null;
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={
-                    selectedMetric === "volume"
-                      ? "volume"
-                      : selectedMetric === "reps"
-                      ? "reps"
-                      : selectedMetric === "maxWeight"
-                      ? "weight"
-                      : "est1rm"
-                  }
-                  stroke="var(--foreground)"
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#metricGrad)"
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+                    stroke="var(--foreground)"
+                    strokeWidth={2.5}
+                    fillOpacity={1}
+                    fill="url(#metricGrad)"
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="h-44 rounded-xl border border-dashed border-border bg-secondary/20 flex flex-col items-center justify-center text-center px-4">
+              <Dumbbell className="w-5 h-5 text-muted-foreground mb-1.5" aria-hidden="true" />
+              <p className="text-xs font-semibold text-foreground">No logged sets yet</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {athlete.name} has not recorded any sets for {selectedExercise.name} yet.
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -373,34 +343,40 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="h-44 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                key={`volume-bar-${selectedExercise.id}-${dateRange}`}
-                data={analyticsData}
-                margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.7} />
-                <XAxis dataKey="date" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} />
-                <YAxis
-                  stroke="var(--muted-foreground)"
-                  fontSize={11}
-                  tickLine={false}
-                  tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${val}`)}
-                />
-                <Tooltip
-                  formatter={(value: any) => [`${value} kg`, "Session Tonnage"]}
-                  contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: "8px", fontSize: "12px", color: "var(--foreground)" }}
-                />
-                <Bar
-                  dataKey="volume"
-                  fill="var(--foreground)"
-                  radius={[4, 4, 0, 0]}
-                  isAnimationActive={false}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {analyticsData.length > 0 ? (
+            <div className="h-44 w-full pt-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  key={`volume-bar-${selectedExercise.id}-${dateRange}`}
+                  data={analyticsData}
+                  margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.7} />
+                  <XAxis dataKey="date" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} />
+                  <YAxis
+                    stroke="var(--muted-foreground)"
+                    fontSize={11}
+                    tickLine={false}
+                    tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${val}`)}
+                  />
+                  <Tooltip
+                    formatter={(value: any) => [`${value} kg`, "Session Tonnage"]}
+                    contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: "8px", fontSize: "12px", color: "var(--foreground)" }}
+                  />
+                  <Bar
+                    dataKey="volume"
+                    fill="var(--foreground)"
+                    radius={[4, 4, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="h-28 rounded-xl border border-dashed border-border bg-secondary/20 flex items-center justify-center text-xs text-muted-foreground">
+              Session tonnage bars will appear once sets are logged.
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -432,22 +408,30 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
               </TableRow>
             </TableHeader>
             <TableBody>
-              {analyticsData.map((row, i) => (
-                <TableRow key={`${row.date}-${row.weight}-${i}`}>
-                  <TableCell className="font-mono text-xs text-foreground font-semibold">{row.date}</TableCell>
-                  <TableCell className="font-bold tabular-nums text-foreground">{row.weight} kg</TableCell>
-                  <TableCell className="tabular-nums text-foreground">{row.reps} reps</TableCell>
-                  <TableCell className="font-semibold text-brand tabular-nums">{row.est1rm} kg</TableCell>
-                  <TableCell className="tabular-nums text-muted-foreground">{row.volume} kg</TableCell>
-                  <TableCell>
-                    {i === analyticsData.length - 1 ? (
-                      <Badge variant="default" className="text-[10px] py-0">Latest PR</Badge>
-                    ) : (
-                      <Badge variant="secondary" className="text-[10px] py-0">Verified</Badge>
-                    )}
+              {analyticsData.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-6 text-xs text-muted-foreground">
+                    No workout entries recorded for this exercise yet.
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                analyticsData.map((row, i) => (
+                  <TableRow key={`${row.date}-${row.weight}-${i}`}>
+                    <TableCell className="font-mono text-xs text-foreground font-semibold">{row.date}</TableCell>
+                    <TableCell className="font-bold tabular-nums text-foreground">{row.weight} kg</TableCell>
+                    <TableCell className="tabular-nums text-foreground">{row.reps} reps</TableCell>
+                    <TableCell className="font-semibold text-brand tabular-nums">{row.est1rm} kg</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">{row.volume} kg</TableCell>
+                    <TableCell>
+                      {i === analyticsData.length - 1 ? (
+                        <Badge variant="default" className="text-[10px] py-0">Latest PR</Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-[10px] py-0">Verified</Badge>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </CardContent>

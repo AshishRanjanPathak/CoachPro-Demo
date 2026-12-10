@@ -37,11 +37,18 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
   const sorted = [...(state.athletes || [])].sort(
     (a, b) => (a.priorityRank || 99) - (b.priorityRank || 99)
   );
-  const p1Athlete = sorted[0];
-  const p2Athlete = sorted[1];
-  const p3Athlete = sorted[2];
+  const flaggedAthletes = sorted.filter(
+    (a) =>
+      a.injuryStatus?.hasInjury ||
+      a.fatigueLevel === "high" ||
+      a.fatigueLevel === "severe" ||
+      (a.readinessScore > 0 && a.readinessScore <= 5)
+  );
+  const p1Athlete = flaggedAthletes[0];
+  const p2Athlete = flaggedAthletes[1];
+  const p3Athlete = sorted.find((a) => a.id !== p1Athlete?.id && a.id !== p2Athlete?.id);
 
-  if (!p1Athlete) {
+  if (sorted.length === 0) {
     return null;
   }
 
@@ -75,7 +82,8 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
       </div>
 
       <div className="grid grid-cols-1 gap-4">
-        {/* Priority 1 */}
+        {/* Priority 1 (Only when flagged) */}
+        {p1Athlete && (
         <div className="bg-card rounded-xl p-4 sm:p-5 relative overflow-hidden border border-border border-l-2 border-l-destructive">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start gap-3 sm:gap-4">
@@ -104,11 +112,15 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-muted-foreground mt-2 tabular-nums">
                   <span>
                     {tx("Sleep:", "Sueño:")}{" "}
-                    <strong className="text-destructive">{p1Athlete.sleepHours ?? 6.0} hrs</strong>
+                    <strong className="text-destructive">
+                      {(p1Athlete.sleepHours ?? 0) > 0 ? `${p1Athlete.sleepHours} hrs` : "—"}
+                    </strong>
                   </span>
                   <span>
                     {tx("Readiness:", "Preparación:")}{" "}
-                    <strong className="text-destructive">{p1Athlete.readinessScore}.0 / 10</strong>
+                    <strong className="text-destructive">
+                      {p1Athlete.readinessScore > 0 ? `${p1Athlete.readinessScore}.0 / 10` : "—"}
+                    </strong>
                   </span>
                   <span>
                     {tx("Fatigue:", "Fatiga:")}{" "}
@@ -188,6 +200,7 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
             </div>
           )}
         </div>
+        )}
 
         {p2Athlete && (
           <div className="bg-card rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border border-warning/30 shadow-xs">
@@ -212,11 +225,15 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-muted-foreground mt-1.5">
                   <span>
                     {tx("Sleep:", "Sueño:")}{" "}
-                    <strong className="text-warning">{p2Athlete.sleepHours ?? 6.5} hrs</strong>
+                    <strong className="text-warning">
+                      {(p2Athlete.sleepHours ?? 0) > 0 ? `${p2Athlete.sleepHours} hrs` : "—"}
+                    </strong>
                   </span>
                   <span>
                     {tx("Readiness:", "Preparación:")}{" "}
-                    <strong className="text-warning">{p2Athlete.readinessScore}.0 / 10</strong>
+                    <strong className="text-warning">
+                      {p2Athlete.readinessScore > 0 ? `${p2Athlete.readinessScore}.0 / 10` : "—"}
+                    </strong>
                   </span>
                 </div>
               </div>
@@ -260,10 +277,15 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
                 </div>
                 <p className="text-xs sm:text-sm text-success mt-1 font-semibold flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  {tx(
-                    `High Readiness (${p3Athlete.readinessScore}.0/10) • ${p3Athlete.totalWorkoutsCompleted} Sessions Logged`,
-                    `Preparación Óptima (${p3Athlete.readinessScore}.0/10) • ${p3Athlete.totalWorkoutsCompleted} Sesiones`
-                  )}
+                  {p3Athlete.readinessScore > 0
+                    ? tx(
+                        `High Readiness (${p3Athlete.readinessScore}.0/10) • ${p3Athlete.totalWorkoutsCompleted} Sessions Logged`,
+                        `Preparación Óptima (${p3Athlete.readinessScore}.0/10) • ${p3Athlete.totalWorkoutsCompleted} Sesiones`
+                      )
+                    : tx(
+                        `Cleared for training • ${p3Athlete.totalWorkoutsCompleted} Sessions Logged`,
+                        `Apto para entrenar • ${p3Athlete.totalWorkoutsCompleted} Sesiones registradas`
+                      )}
                 </p>
               </div>
             </div>

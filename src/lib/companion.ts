@@ -127,9 +127,9 @@ export function resolveDisplayStage(state: Pick<CompanionState, "level" | "selec
 const DEFAULT_COMPANION_STATE: CompanionState = {
   name: "Barnaby",
   level: 1,
-  xp: 35,
+  xp: 0,
   xpToNextLevel: 100,
-  totalXp: 35,
+  totalXp: 0,
   mood: "happy",
   mode: "gamified",
   theme: "jungle",
@@ -139,15 +139,15 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
   unlockedProps: ["none", "banana", "tiny_dumbbell"],
   unlockedThemes: ["obsidian", "jungle"],
   selectedForm: "auto",
-  bananaInventory: 2,
-  totalBananasEarned: 2,
+  bananaInventory: 0,
+  totalBananasEarned: 0,
   snacksFedToday: 0,
   lastFedDate: getTodayIsoDate(),
-  waterStreakDays: 3,
+  waterStreakDays: 0,
   hasHydratedToday: false,
-  dailyXpToday: 25,
+  dailyXpToday: 0,
   dailyXpGoal: 80,
-  streakFreezeCount: 1,
+  streakFreezeCount: 0,
   completedWorkoutDates: [],
   protectedRecoveryDates: [],
 };
@@ -155,6 +155,16 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
 const STORAGE_KEY = "coachpro_bonobo_state";
 
 let inMemoryCompanionState: CompanionState | null = null;
+
+export function clearCompanionState(): void {
+  inMemoryCompanionState = null;
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage restriction
+  }
+}
 
 export function loadCompanionState(): CompanionState {
   if (typeof window === "undefined") return inMemoryCompanionState || DEFAULT_COMPANION_STATE;

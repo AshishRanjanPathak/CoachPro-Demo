@@ -1098,6 +1098,10 @@ export async function completeAthleteOnboarding(params: {
   session: SessionPayload;
   locale?: "en" | "es";
   name?: string;
+  age?: number;
+  heightCm?: number;
+  weightKg?: number;
+  trainingGoal?: string;
   ipAddress: string;
 }): Promise<{ ok: boolean; status: number; user?: VaultUserRecord; sessionToken?: string }> {
   if (isDatabaseConfigured()) {

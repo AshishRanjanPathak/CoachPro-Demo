@@ -80,7 +80,7 @@ export function AthleteHomeDashboard({
   const [dismissedReminders, setDismissedReminders] = useState<AthleteReminderId[]>([]);
   const [coachNudge, setCoachNudge] = useState<CoachNudgeRecord | null>(null);
   const [quickCompleteMsg, setQuickCompleteMsg] = useState<string | null>(null);
-  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 83.5);
+  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 74);
   const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm || 178);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -127,12 +127,12 @@ export function AthleteHomeDashboard({
     setTimeout(() => setQuickCompleteMsg(null), 4500);
   };
 
-  const weightKg = athlete?.weightKg || 83.5;
-  const weightLbs = Math.round(weightKg * 2.20462);
-  const adherence = athlete?.adherencePercentage ?? 94;
-  const streak = athlete?.currentStreakDays ?? 5;
-  const totalWorkouts = athlete?.totalWorkoutsCompleted ?? 24;
-  const readiness = athlete?.readinessScore ?? 9;
+  const weightKg = athlete?.weightKg || 0;
+  const weightLbs = weightKg > 0 ? Math.round(weightKg * 2.20462) : 0;
+  const adherence = athlete?.adherencePercentage ?? 0;
+  const streak = athlete?.currentStreakDays ?? 0;
+  const totalWorkouts = athlete?.totalWorkoutsCompleted ?? 0;
+  const readiness = athlete?.readinessScore ?? 0;
 
   const toggleCompanionMode = () => {
     const nextMode: CompanionMode =
@@ -402,11 +402,17 @@ export function AthleteHomeDashboard({
             {tx("Readiness", "Energía")}
           </span>
           <div className="text-xl font-bold text-foreground tabular-nums mt-1">
-            {readiness}
-            <span className="text-xs font-normal text-muted-foreground">/10</span>
+            {readiness > 0 ? (
+              <>
+                {readiness}
+                <span className="text-xs font-normal text-muted-foreground">/10</span>
+              </>
+            ) : (
+              "—"
+            )}
           </div>
           <span className="text-[11px] text-success font-medium mt-0.5 truncate tabular-nums">
-            {athlete?.sleepHours || 7.5}h {tx("sleep", "sueño")}
+            {athlete?.sleepHours ? `${athlete.sleepHours}h ${tx("sleep", "sueño")}` : tx("No check-in yet", "Sin chequeo aún")}
           </span>
         </div>
 
@@ -434,11 +440,17 @@ export function AthleteHomeDashboard({
             <Edit3 className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
           </span>
           <div className="text-xl font-bold text-foreground tabular-nums mt-1">
-            {weightKg}
-            <span className="text-xs font-normal text-muted-foreground ml-1">kg</span>
+            {weightKg > 0 ? (
+              <>
+                {weightKg}
+                <span className="text-xs font-normal text-muted-foreground ml-1">kg</span>
+              </>
+            ) : (
+              "—"
+            )}
           </div>
           <span className="text-[11px] text-muted-foreground mt-0.5 truncate tabular-nums">
-            ~{weightLbs} lbs
+            {weightLbs > 0 ? `~${weightLbs} lbs` : tx("Tap to set", "Toca para editar")}
           </span>
         </button>
 
@@ -451,7 +463,7 @@ export function AthleteHomeDashboard({
             <span className="text-xs font-normal text-muted-foreground">%</span>
           </div>
           <span className="text-[11px] text-muted-foreground font-medium mt-0.5 truncate tabular-nums">
-            {athlete?.recentPrCount ?? 3} PRs
+            {athlete?.recentPrCount ?? 0} PRs
           </span>
         </div>
       </div>

@@ -53,8 +53,9 @@ export function CoachSleepTable({ onSelectAthlete, onOpenMessages }: CoachSleepT
               {displayedAthletes.map((ath) => {
                 const isInjured = ath.status === "needs_attention" || ath.injuryStatus?.hasInjury;
                 const initials = (ath.name || "A").split(" ").map(n => n[0]).join("");
-                const sleepH = ath.sleepHours || (ath.readinessScore >= 8 ? 8.2 : ath.readinessScore <= 4 ? 5.5 : 7.0);
-                const sleepPct = Math.min(100, Math.round((sleepH / 9) * 100));
+                const sleepH = ath.sleepHours || 0;
+                const sleepPct = sleepH > 0 ? Math.min(100, Math.round((sleepH / 9) * 100)) : 0;
+                const hasCheckIn = sleepH > 0 || (ath.readinessScore ?? 0) > 0;
 
                 return (
                   <tr key={ath.id} className="hover:bg-secondary/30 transition-colors">
@@ -72,38 +73,48 @@ export function CoachSleepTable({ onSelectAthlete, onOpenMessages }: CoachSleepT
                       </div>
                     </td>
                     <td className="py-3.5 px-4 min-w-[130px]">
-                      <div className="flex items-center gap-2">
-                        <span className={`font-mono font-bold ${sleepH < 6.5 ? "text-destructive" : sleepH < 7.5 ? "text-warning" : "text-success"}`}>
-                          {sleepH}h
-                        </span>
-                        <div className="w-16 bg-secondary h-1.5 rounded-full overflow-hidden">
-                          <div className={`h-full ${sleepH < 6.5 ? "bg-destructive" : sleepH < 7.5 ? "bg-warning" : "bg-success"}`} style={{ width: `${sleepPct}%` }}></div>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-mono text-muted-foreground">
-                        {sleepH < 6.5 ? `${tx("Deficit", "Déficit")} (-${(7.5 - sleepH).toFixed(1)}h)` : tx("Target met", "Meta cumplida")}
-                      </span>
+                      {sleepH > 0 ? (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <span className={`font-mono font-bold ${sleepH < 6.5 ? "text-destructive" : sleepH < 7.5 ? "text-warning" : "text-success"}`}>
+                              {sleepH}h
+                            </span>
+                            <div className="w-16 bg-secondary h-1.5 rounded-full overflow-hidden">
+                              <div className={`h-full ${sleepH < 6.5 ? "bg-destructive" : sleepH < 7.5 ? "bg-warning" : "bg-success"}`} style={{ width: `${sleepPct}%` }}></div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono text-muted-foreground">
+                            {sleepH < 6.5 ? `${tx("Deficit", "Déficit")} (-${(7.5 - sleepH).toFixed(1)}h)` : tx("Target met", "Meta cumplida")}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs font-mono text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-semibold border ${
-                        ath.readinessScore <= 5
-                          ? "bg-destructive/15 text-destructive border-destructive/20"
-                          : ath.readinessScore <= 7
-                          ? "bg-warning/15 text-warning border-warning/20"
-                          : "bg-success/15 text-success border-success/20"
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${ath.readinessScore <= 5 ? "bg-destructive" : ath.readinessScore <= 7 ? "bg-warning" : "bg-success"}`}></span>
-                        {ath.readinessScore}.0 / 10
-                      </span>
+                      {hasCheckIn && ath.readinessScore > 0 ? (
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-semibold border ${
+                          ath.readinessScore <= 5
+                            ? "bg-destructive/15 text-destructive border-destructive/20"
+                            : ath.readinessScore <= 7
+                            ? "bg-warning/15 text-warning border-warning/20"
+                            : "bg-success/15 text-success border-success/20"
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${ath.readinessScore <= 5 ? "bg-destructive" : ath.readinessScore <= 7 ? "bg-warning" : "bg-success"}`}></span>
+                          {ath.readinessScore}.0 / 10
+                        </span>
+                      ) : (
+                        <span className="text-xs font-mono text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 font-mono">
                       <span className={ath.fatigueLevel === "high" || ath.fatigueLevel === "severe" ? "text-destructive font-bold capitalize" : "text-foreground capitalize"}>
-                        {ath.fatigueLevel}
+                        {hasCheckIn ? ath.fatigueLevel : "—"}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 font-mono">
-                      <span className={ath.readinessScore <= 5 ? "text-destructive font-bold" : "text-muted-foreground"}>
-                        {ath.readinessScore <= 5 ? "4 / 5" : "2 / 5"}
+                      <span className={hasCheckIn && ath.readinessScore <= 5 ? "text-destructive font-bold" : "text-muted-foreground"}>
+                        {hasCheckIn ? (ath.readinessScore <= 5 ? "4 / 5" : "2 / 5") : "—"}
                       </span>
                     </td>
                     <td className="py-3.5 px-4">

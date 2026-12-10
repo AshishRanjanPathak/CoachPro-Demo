@@ -19,10 +19,15 @@ export function CoachActivityFeed() {
   const avgAdherence =
     athletes.length > 0
       ? Math.round(
-          athletes.reduce((sum, a) => sum + (a.adherencePercentage ?? 90), 0) / athletes.length
+          athletes.reduce((sum, a) => sum + (a.adherencePercentage ?? 0), 0) / athletes.length
         )
       : 0;
   const totalSessionsLogged = athletes.reduce((sum, a) => sum + (a.totalWorkoutsCompleted || 0), 0);
+  const completedSetsTarget = Math.max(1, athletes.length * 3);
+  const sessionsCompletionPct =
+    totalSessionsLogged > 0
+      ? Math.min(100, Math.round((totalSessionsLogged / completedSetsTarget) * 100))
+      : 0;
 
   return (
     <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -64,7 +69,7 @@ export function CoachActivityFeed() {
               </span>
             </div>
             <div className="w-full bg-secondary h-2 rounded-full overflow-hidden flex">
-              <div className="bg-success h-full rounded-full" style={{ width: "87.7%" }}></div>
+              <div className="bg-success h-full rounded-full" style={{ width: `${sessionsCompletionPct}%` }}></div>
             </div>
           </div>
         </div>
@@ -79,7 +84,7 @@ export function CoachActivityFeed() {
             </p>
           ) : (
             topAdherence.map((ath) => {
-              const pct = ath.adherencePercentage ?? 90;
+              const pct = ath.adherencePercentage ?? 0;
               return (
                 <div key={ath.id} className="flex items-center justify-between text-xs gap-2">
                   <span className="text-foreground font-medium truncate">{ath.name}</span>

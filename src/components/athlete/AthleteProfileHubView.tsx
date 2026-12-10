@@ -133,7 +133,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
     <div className="mx-auto max-w-[480px] space-y-5 pb-6">
       <AthleteStatusBar
         blockTitle={blockShortTitle}
-        streakDays={athlete?.currentStreakDays || 5}
+        streakDays={athlete?.currentStreakDays ?? 0}
         companion={companion}
         todayCompleted={todayWorkoutDone}
         onOpenGuidebook={() => onNavigateTab?.("path")}

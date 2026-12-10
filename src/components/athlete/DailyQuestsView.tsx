@@ -385,7 +385,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
 
   const unlockedThemes = companion.unlockedThemes || ["obsidian", "jungle"];
   const bananas = companion.bananaInventory || 0;
-  const freezeCount = companion.streakFreezeCount ?? 1;
+  const freezeCount = companion.streakFreezeCount ?? 0;
   const blockShortTitle = program?.title
     ? program.title.split(" ").slice(0, 3).join(" ")
     : tx("Block A • Week 2", "Bloque A • Sem 2");
@@ -407,7 +407,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
 
       <AthleteStatusBar
         blockTitle={blockShortTitle}
-        streakDays={athlete?.currentStreakDays || 5}
+        streakDays={athlete?.currentStreakDays ?? 0}
         companion={companion}
         todayCompleted={isWorkoutDone}
         onOpenGuidebook={() => onNavigateTab("path")}

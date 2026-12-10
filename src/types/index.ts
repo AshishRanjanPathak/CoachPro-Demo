@@ -130,6 +130,7 @@ export interface Program {
 
 export interface WorkoutSet {
   id: string;
+  athleteId?: string;
   exerciseId: string;
   exerciseName: string;
   setNumber: number;

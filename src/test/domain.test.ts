@@ -16,7 +16,13 @@ import {
 import {
   activateInviteInputSchema,
   deleteAccountInputSchema,
+  onboardingProfileInputSchema,
 } from "../lib/schemas/auth";
+import {
+  buildExerciseHistoryFromSets,
+  buildPersonalRecordsFromSets,
+} from "../lib/workoutAnalytics";
+import type { AthleteProfile, WorkoutSession } from "../types";
 import { calculateEstimated1RM, formatWeight } from "../lib/utils";
 import {
   INITIAL_EXERCISES,
@@ -928,16 +934,50 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Weekly schedule computes Mon-Sun athlete counts and daily exercise prescriptions accurately"
   );
 
+  const pabloAth = INITIAL_ATHLETES.find((a) => a.id === "usr-athlete-1") || INITIAL_ATHLETES[0];
+  const sampleCompletedAthlete: AthleteProfile = {
+    ...INITIAL_ATHLETES[0],
+    lastWorkoutDate: todayIso,
+  };
+  const samplePartialSession: WorkoutSession = {
+    ...INITIAL_WORKOUT_SESSION,
+    athleteId: pabloAth.id,
+    sets: [
+      {
+        id: "set-partial-1",
+        exerciseId: "ex-1",
+        exerciseName: "Barbell Back Squat",
+        setNumber: 1,
+        completedWeightKg: 100,
+        completedReps: 5,
+        completedAt: `${todayIso}T10:00:00.000Z`,
+      },
+    ],
+  };
   const doneOrLogged = getAthletesLoggedOrCompletedToday(
-    INITIAL_ATHLETES,
+    [pabloAth, sampleCompletedAthlete],
     INITIAL_PROGRAMS,
-    INITIAL_WORKOUT_SESSION,
+    samplePartialSession,
     todayIso
   );
   assert(
-    doneOrLogged.some((e) => e.logStatus === "completed") &&
-      doneOrLogged.some((e) => e.logStatus === "logged_partial" && e.athlete.id === "usr-athlete-1"),
+    doneOrLogged.some((e) => e.logStatus === "completed" && e.athlete.id === sampleCompletedAthlete.id) &&
+      doneOrLogged.some((e) => e.logStatus === "logged_partial" && e.athlete.id === pabloAth.id),
     "Daily completion aggregator separates completed athletes and partial active loggers cleanly"
+  );
+
+  // Zero-Fake-Data invariant check: seeded roster & empty workout session contain no fabricated logs
+  assert(
+    INITIAL_WORKOUT_SESSION.sets.length === 0 &&
+      INITIAL_ATHLETES.every(
+        (a) =>
+          a.totalWorkoutsCompleted === 0 &&
+          a.currentStreakDays === 0 &&
+          a.adherencePercentage === 0 &&
+          a.recentPrCount === 0 &&
+          (a.sleepHours ?? 0) === 0
+      ),
+    "Seeded club roster and initial workout session start clean without fabricated metrics"
   );
 
   const nudgedReminders = getAthleteReminders({
@@ -1529,6 +1569,43 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     if (prevRedisUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevRedisUrl;
     if (prevRedisToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevRedisToken;
   }
+
+  // Analytics & Biometric Onboarding Persistence Checks
+  const emptyPrs = buildPersonalRecordsFromSets([]);
+  const emptyHistory = buildExerciseHistoryFromSets([], "Barbell Back Squat");
+  const sampleAnalyticsSets = buildExerciseHistoryFromSets(
+    [
+      {
+        id: "set-an-1",
+        exerciseId: "ex-1",
+        exerciseName: "Barbell Back Squat",
+        setNumber: 1,
+        completedWeightKg: 100,
+        completedReps: 5,
+        rpe: 8,
+        isPr: true,
+        completedAt: "2026-12-10T10:00:00.000Z",
+      },
+    ],
+    "Barbell Back Squat"
+  );
+  const onboardingBiometricsParsed = onboardingProfileInputSchema.safeParse({
+    skip: false,
+    name: "Ashish Pathak",
+    age: 24,
+    heightCm: 177,
+    weightKg: 65,
+    trainingGoal: "Explosive Strength & Power",
+    locale: "en",
+  });
+  assert(
+    emptyPrs.length === 0 &&
+      emptyHistory.length === 0 &&
+      sampleAnalyticsSets.length === 1 &&
+      sampleAnalyticsSets[0].est1rm > 100 &&
+      onboardingBiometricsParsed.success,
+    "Analytics helpers produce zero fake records when empty, compute real 1RM from logged sets, and validate onboarding biometrics"
+  );
 
   return { passed, failed, results };
 }

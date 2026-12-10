@@ -170,6 +170,7 @@ export async function persistCheckInToPostgres(params: {
 function mapWorkoutRow(row: typeof workoutSets.$inferSelect): WorkoutSet {
   return {
     id: row.id,
+    athleteId: row.futbolistaId,
     exerciseId: row.exerciseId,
     exerciseName: row.exerciseName,
     setNumber: row.setNumber,
@@ -256,6 +257,18 @@ export async function fetchRecentWorkoutSetsFromPostgres(
     .select()
     .from(workoutSets)
     .where(eq(workoutSets.futbolistaId, futbolistaId))
+    .orderBy(desc(workoutSets.completedAt))
+    .limit(limit);
+  return rows.map(mapWorkoutRow);
+}
+
+export async function fetchAllRecentWorkoutSetsFromPostgres(
+  limit = 300
+): Promise<WorkoutSet[]> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(workoutSets)
     .orderBy(desc(workoutSets.completedAt))
     .limit(limit);
   return rows.map(mapWorkoutRow);

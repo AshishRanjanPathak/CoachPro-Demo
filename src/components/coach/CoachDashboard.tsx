@@ -55,19 +55,21 @@ export function CoachDashboard({
   const injuredCount = injuredAthletes.length;
   const highFatigueCount = athletes.filter((a) => a.fatigueLevel === "high" || a.fatigueLevel === "severe").length;
   const leadAttention = injuredAthletes[0];
-  const avgSleep = athletes.length > 0
-    ? (athletes.reduce((sum, a) => sum + (a.sleepHours ?? 7.5), 0) / athletes.length).toFixed(1)
-    : "7.5";
-  const avgReadiness = athletes.length > 0
-    ? (athletes.reduce((sum, a) => sum + (a.readinessScore ?? 8), 0) / athletes.length).toFixed(1)
-    : "8.0";
-  const lowSleepPct = athletes.length > 0
-    ? Math.round((athletes.filter((a) => (a.sleepHours ?? 7.5) < 6.5).length / athletes.length) * 100)
+  const sleepCheckIns = athletes.filter((a) => (a.sleepHours ?? 0) > 0);
+  const readinessCheckIns = athletes.filter((a) => (a.readinessScore ?? 0) > 0);
+  const avgSleep = sleepCheckIns.length > 0
+    ? (sleepCheckIns.reduce((sum, a) => sum + (a.sleepHours ?? 0), 0) / sleepCheckIns.length).toFixed(1)
+    : "—";
+  const avgReadiness = readinessCheckIns.length > 0
+    ? (readinessCheckIns.reduce((sum, a) => sum + a.readinessScore, 0) / readinessCheckIns.length).toFixed(1)
+    : "—";
+  const lowSleepPct = sleepCheckIns.length > 0
+    ? Math.round((sleepCheckIns.filter((a) => (a.sleepHours ?? 0) < 6.5).length / sleepCheckIns.length) * 100)
     : 0;
-  const midSleepPct = athletes.length > 0
-    ? Math.round((athletes.filter((a) => (a.sleepHours ?? 7.5) >= 6.5 && (a.sleepHours ?? 7.5) < 7.5).length / athletes.length) * 100)
+  const midSleepPct = sleepCheckIns.length > 0
+    ? Math.round((sleepCheckIns.filter((a) => (a.sleepHours ?? 0) >= 6.5 && (a.sleepHours ?? 0) < 7.5).length / sleepCheckIns.length) * 100)
     : 0;
-  const goodSleepPct = Math.max(0, 100 - lowSleepPct - midSleepPct);
+  const goodSleepPct = sleepCheckIns.length > 0 ? Math.max(0, 100 - lowSleepPct - midSleepPct) : 0;
 
   const completedTodayCount = useMemo(
     () =>

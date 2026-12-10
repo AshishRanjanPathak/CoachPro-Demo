@@ -690,18 +690,22 @@ export function AthleteRoster() {
                         {athlete.squad || "General Cohort"}
                       </td>
                       <td className="py-2 px-3">
-                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold ${
-                          athlete.readinessScore <= 5
-                            ? "bg-destructive/15 text-destructive border border-destructive/20"
-                            : athlete.readinessScore <= 7
-                            ? "bg-warning/15 text-warning border border-warning/20"
-                            : "bg-success/15 text-success border border-success/20"
-                        }`}>
-                          <Zap className="w-3 h-3" aria-hidden="true" /> {athlete.readinessScore}&nbsp;/&nbsp;10
-                        </span>
+                        {athlete.readinessScore > 0 ? (
+                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold ${
+                            athlete.readinessScore <= 5
+                              ? "bg-destructive/15 text-destructive border border-destructive/20"
+                              : athlete.readinessScore <= 7
+                              ? "bg-warning/15 text-warning border border-warning/20"
+                              : "bg-success/15 text-success border border-success/20"
+                          }`}>
+                            <Zap className="w-3 h-3" aria-hidden="true" /> {athlete.readinessScore}&nbsp;/&nbsp;10
+                          </span>
+                        ) : (
+                          <span className="text-xs font-mono text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="py-2 px-3 font-mono tabular-nums text-muted-foreground">
-                        {athlete.sleepHours || 7.5}h
+                        {(athlete.sleepHours ?? 0) > 0 ? `${athlete.sleepHours}h` : "—"}
                       </td>
                       <td className="py-2 px-3">
                         <div className="flex items-center gap-2">

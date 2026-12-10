@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   BookOpen,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -254,7 +255,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
       <div className="space-y-4 max-w-4xl mx-auto">
         <AthleteStatusBar
           blockTitle={blockShortTitle}
-          streakDays={athlete?.currentStreakDays || 5}
+          streakDays={athlete?.currentStreakDays ?? 0}
           companion={companion}
           todayCompleted={isCompleted}
           onOpenGuidebook={() => setGuidebookOpen(true)}
@@ -284,7 +285,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
       {/* Duolingo-Style Slim Status Strip */}
       <AthleteStatusBar
         blockTitle={blockShortTitle}
-        streakDays={athlete?.currentStreakDays || 5}
+        streakDays={athlete?.currentStreakDays ?? 0}
         companion={companion}
         todayCompleted={isCompleted}
         onOpenGuidebook={() => setGuidebookOpen(true)}
@@ -386,23 +387,44 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                     type="button"
                     onClick={() =>
                       flashBanner(
-                        tx(
-                          `${node.title}: Completed (${node.subtitle})`,
-                          `${node.title}: Completado (${node.subtitle})`
-                        )
+                        node.completed
+                          ? tx(
+                              `${node.title}: Completed (${node.subtitle})`,
+                              `${node.title}: Completado (${node.subtitle})`
+                            )
+                          : tx(
+                              `${node.title}: No sets logged yet (${node.subtitle})`,
+                              `${node.title}: Sin series registradas (${node.subtitle})`
+                            )
                       )
                     }
                     aria-label={`${node.title} ${node.eyebrow}`}
-                    className="w-[62px] h-[62px] rounded-full bg-[#00b954] text-[#002109] border-b-4 border-[#005321] active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer shadow-sm"
+                    className={`w-[62px] h-[62px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center cursor-pointer shadow-sm ${
+                      node.completed
+                        ? "bg-[#00b954] text-[#002109] border-[#005321]"
+                        : "bg-secondary text-muted-foreground border-border"
+                    }`}
                   >
-                    <Check className="w-7 h-7 stroke-[3]" aria-hidden="true" />
+                    {node.completed ? (
+                      <Check className="w-7 h-7 stroke-[3]" aria-hidden="true" />
+                    ) : (
+                      <Calendar className="w-6 h-6" aria-hidden="true" />
+                    )}
                   </button>
-                  <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-warning text-[#2a1700] border-2 border-background flex items-center justify-center">
-                    <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  </div>
+                  {node.completed && (
+                    <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-warning text-[#2a1700] border-2 border-background flex items-center justify-center">
+                      <Star className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    </div>
+                  )}
                 </div>
                 <div className="bg-card border border-border rounded-xl px-3 py-1.5 text-center shadow-2xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 dark:text-[#4ae176]">
+                  <p
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
+                      node.completed
+                        ? "text-emerald-500 dark:text-[#4ae176]"
+                        : "text-muted-foreground"
+                    }`}
+                  >
                     {node.eyebrow}
                   </p>
                   <p className="text-xs font-bold text-foreground">{node.title}</p>

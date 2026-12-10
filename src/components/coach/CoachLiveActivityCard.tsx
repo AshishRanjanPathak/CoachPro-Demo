@@ -11,10 +11,30 @@ export function CoachLiveActivityCard() {
   const { state } = useAuth();
   const session = state.activeSession;
   const auditLogs = state.auditLogs;
+  const athletes = state.athletes || [];
 
-  // Calculate live volume and adherence metrics
+  // Calculate live volume and adherence metrics strictly from logged telemetry
   const totalCompletedSets = session.sets.length;
   const recentSets = [...session.sets].reverse().slice(0, 4);
+  const avgAdherence =
+    athletes.length > 0
+      ? Math.round(athletes.reduce((sum, a) => sum + (a.adherencePercentage || 0), 0) / athletes.length)
+      : 0;
+  const loggedTonnageKg = Math.round(
+    session.sets.reduce((sum, s) => sum + (s.completedWeightKg || 0) * Math.max(0, s.completedReps || 0), 0)
+  );
+  const prescribedVolumeKg = Math.max(
+    1,
+    Math.round(
+      (state.programs[0]?.days || [])
+        .flatMap((d) => d.prescriptions)
+        .reduce((sum, rx) => {
+          const repsNum = parseInt(String(rx.repTarget || "8").split("-")[0], 10) || 8;
+          return sum + (rx.targetLoadKg || 0) * rx.sets * repsNum;
+        }, 0)
+    )
+  );
+  const volumePct = loggedTonnageKg > 0 ? Math.min(100, Math.round((loggedTonnageKg / prescribedVolumeKg) * 100)) : 0;
 
   return (
     <Card className="border-border shadow-xs">
@@ -28,7 +48,7 @@ export function CoachLiveActivityCard() {
               <Badge variant="outline" className="text-[10px] font-mono tracking-wider uppercase">
                 Live Feed
               </Badge>
-              <span className="text-xs text-muted-foreground">Workout Logs</span>
+              <span className="text-xs text-muted-foreground">Workout Logs ({totalCompletedSets})</span>
             </div>
             <CardTitle className="text-base sm:text-lg">Recent Activity & Live Training Logs</CardTitle>
             <CardDescription className="text-xs">
@@ -46,11 +66,11 @@ export function CoachLiveActivityCard() {
               <span className="font-semibold text-foreground flex items-center gap-1.5">
                 <TrendingUp className="w-3.5 h-3.5 text-brand" /> Weekly Roster Adherence
               </span>
-              <span className="font-bold text-foreground tabular-nums">82%</span>
+              <span className="font-bold text-foreground tabular-nums">{avgAdherence}%</span>
             </div>
-            <Progress value={82} className="h-2 bg-secondary" />
+            <Progress value={avgAdherence} className="h-2 bg-secondary" />
             <div className="flex justify-between text-[10px] text-muted-foreground">
-              <span>Current: 82%</span>
+              <span>Current: {avgAdherence}%</span>
               <span className="text-brand font-medium">Target: 85%+</span>
             </div>
           </div>
@@ -58,14 +78,18 @@ export function CoachLiveActivityCard() {
           <div className="space-y-1.5">
             <div className="flex justify-between items-center text-xs">
               <span className="font-semibold text-foreground flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-warning" /> Weekly Prescribed Volume
+                <Flame className="w-3.5 h-3.5 text-warning" /> Logged Training Tonnage
               </span>
-              <span className="font-bold text-foreground tabular-nums">48,250 / 55,000 kg (87%)</span>
+              <span className="font-bold text-foreground tabular-nums">
+                {loggedTonnageKg.toLocaleString()} kg ({volumePct}%)
+              </span>
             </div>
-            <Progress value={87} className="h-2 bg-secondary" />
+            <Progress value={volumePct} className="h-2 bg-secondary" />
             <div className="flex justify-between text-[10px] text-muted-foreground">
               <span>Tonnage Lifted</span>
-              <span className="text-success font-medium">On Track</span>
+              <span className={loggedTonnageKg > 0 ? "text-success font-medium" : "text-muted-foreground"}>
+                {loggedTonnageKg > 0 ? "Active" : "Awaiting logs"}
+              </span>
             </div>
           </div>
         </div>

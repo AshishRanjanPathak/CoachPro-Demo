@@ -305,7 +305,7 @@ export function WorkoutLessonRunner({
       readinessScore: feeling === "easy" ? 9 : feeling === "solid" ? 7 : 5,
       sorenessScore: feeling === "brutal" ? 4 : feeling === "solid" ? 2 : 1,
       fatigueLevel: feeling === "brutal" ? "high" : feeling === "solid" ? "moderate" : "low",
-      sleepHours: athlete?.sleepHours || 7.5,
+      sleepHours: athlete?.sleepHours && athlete.sleepHours > 0 ? athlete.sleepHours : 7.5,
       hasInjury: Boolean(athlete?.injuryStatus?.hasInjury),
       notes: `Post-workout rating: ${feeling.toUpperCase()} (${session.dayName})`,
     });
@@ -410,7 +410,7 @@ export function WorkoutLessonRunner({
                   <Flame className="w-4 h-4 text-warning fill-warning" aria-hidden="true" />
                 </div>
                 <span className="text-lg font-extrabold text-warning tabular-nums leading-tight">
-                  {athlete?.currentStreakDays || 1}{tx("-Day", "d")}
+                  {Math.max(1, athlete?.currentStreakDays || 0)}{tx("-Day", "d")}
                 </span>
                 <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">
                   {tx("Streak 🔥", "Racha 🔥")}

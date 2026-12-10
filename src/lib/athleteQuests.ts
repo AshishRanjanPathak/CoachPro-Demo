@@ -143,13 +143,18 @@ export function buildTrainingPathNodes({
   const isTodayDone =
     session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
   const weekCompletedDates = new Set(companion.completedWorkoutDates || []);
-  const sessionsThisWeekCount = Math.max(
-    weekCompletedDates.size + (isTodayDone ? 1 : 0),
-    isTodayDone ? 3 : 2
-  );
+  const todayIso = weekDates[todayWeekday]?.isoDate;
+  const sessionsThisWeekCount =
+    weekCompletedDates.size +
+    (isTodayDone && (!todayIso || !weekCompletedDates.has(todayIso)) ? 1 : 0);
   const chestClaimed = companion.claimedBonusChestWeek === weekKey;
-  const chestUnlocked = sessionsThisWeekCount >= 3 || isTodayDone;
+  const chestUnlocked = sessionsThisWeekCount >= 3;
 
+  const pastIso = weekDates[pastDay]?.isoDate;
+  const pastSessionDone = Boolean(
+    (pastIso && weekCompletedDates.has(pastIso)) ||
+      (pastIso && athlete?.lastWorkoutDate === pastIso)
+  );
   const pastLabel = `${getWeekdayLabel(pastDay, locale, "short")} ${weekDates[pastDay].shortDateLabel}`;
   const todayLabel = `${getWeekdayLabel(todayWeekday, locale, "short")} ${weekDates[todayWeekday].shortDateLabel}`;
   const futureLabel = `${getWeekdayLabel(futureDay, locale, "short")} ${weekDates[futureDay].shortDateLabel}`;
@@ -161,13 +166,19 @@ export function buildTrainingPathNodes({
     {
       id: "node-past-session",
       kind: "completed",
-      eyebrow: isEs ? "REGISTRADO" : "LOGGED",
+      eyebrow: pastSessionDone
+        ? isEs
+          ? "REGISTRADO"
+          : "LOGGED"
+        : isEs
+          ? "SIN REGISTRO"
+          : "UNLOGGED",
       title: pastLabel,
       subtitle: programDays[0]?.name || (isEs ? "Bloque Base" : "Foundation Block"),
       weekday: pastDay,
       dateLabel: weekDates[pastDay].shortDateLabel,
       align: "left",
-      completed: true,
+      completed: pastSessionDone,
     },
     {
       id: "node-today-session",
@@ -294,8 +305,7 @@ export function buildStreakCalendarWeek(params: {
     } else if (protectedDates.has(info.isoDate)) {
       status = "protected";
     } else if (isPast && isScheduled) {
-      // Seed realistic past completion for demo continuity unless freeze protected
-      status = "completed";
+      status = "rest";
     } else if (isPast && !isScheduled) {
       status = "rest";
     }

@@ -11,7 +11,15 @@ import {
   CoachProState,
   resolveActiveSessionContext,
 } from "@/lib/store";
-import { addCompanionXp, awardEarnedBananas, loadCompanionState, recordCompletedWorkoutDate, recordProtectedRecoveryDate, saveCompanionState } from "@/lib/companion";
+import {
+  addCompanionXp,
+  awardEarnedBananas,
+  clearCompanionState,
+  loadCompanionState,
+  recordCompletedWorkoutDate,
+  recordProtectedRecoveryDate,
+  saveCompanionState,
+} from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
 import { getSavedLocale } from "@/lib/i18n";
 import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
@@ -103,12 +111,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const companionSeed = bootJson.data.companionSeed;
       if (companionSeed && serverUser.role === "athlete") {
         const currentComp = loadCompanionState();
-        if (currentComp.xp === 0 && currentComp.level === 1 && companionSeed.xp > 0) {
+        if (currentComp.xp === 0 && currentComp.level === 1 && currentComp.bananaInventory === 0) {
           saveCompanionState({
             ...currentComp,
             level: companionSeed.level,
             xp: companionSeed.xp,
+            totalXp: companionSeed.xp,
             bananaInventory: companionSeed.bananas,
+            totalBananasEarned: companionSeed.bananas,
             streakFreezeCount: companionSeed.streakShields,
           });
         }
@@ -172,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             avatarUrl: createInitialsAvatarDataUrl(serverUser.name),
             status: "active",
             squad: serverUser.squad || "Verin FC",
-            sleepHours: 7.5,
+            sleepHours: 0,
             age: 22,
             heightCm: 178,
             weightKg: 74,
@@ -183,13 +193,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             assignedProgramTitle: prev.programs[0]?.title || "Block A — Strength & Conditioning",
             scheduledWeekdays: ["tue", "wed", "thu", "fri"],
             totalWorkoutsCompleted: 0,
-            adherencePercentage: 100,
+            adherencePercentage: 0,
             currentStreakDays: 0,
             lastWorkoutDate: "",
             recentPrCount: 0,
             trainingGoal: "Fuerza y acondicionamiento",
             fatigueLevel: "low",
-            readinessScore: 8,
+            readinessScore: 0,
             injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild", details: "", flaggedAt: "" },
             priorityRank: 5,
           };
@@ -297,6 +307,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Clear local state cleanly even if offline
     }
     clearSavedState();
+    clearCompanionState();
     setState(createDefaultState());
     setActiveUserId(null);
     setServerCoachAuthority(false);

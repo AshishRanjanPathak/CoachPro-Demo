@@ -21,6 +21,10 @@ export const POST = withApiHandler(
     const res = await completeAthleteOnboarding({
       session,
       name: parsed.name,
+      age: parsed.age,
+      heightCm: parsed.heightCm,
+      weightKg: parsed.weightKg,
+      trainingGoal: parsed.trainingGoal,
       locale: parsed.locale,
       ipAddress: getClientIpFromHeaders(req.headers),
     });

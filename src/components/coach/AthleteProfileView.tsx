@@ -331,14 +331,20 @@ export function AthleteProfileView({ athlete, onBack }: AthleteProfileViewProps)
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {state.activeSession.sets.length > 0 ? (
+              {(() => {
+                const athleteSets = state.activeSession.sets.filter(
+                  (set) =>
+                    set.athleteId === athlete.id ||
+                    (!set.athleteId && state.activeSession.athleteId === athlete.id)
+                );
+                return athleteSets.length > 0 ? (
                 <div className="border border-border rounded-lg overflow-hidden">
                   <div className="p-3 bg-secondary/60 border-b border-border flex justify-between items-center text-xs">
                     <span className="font-semibold text-foreground">{state.activeSession.dayName}</span>
                     <span className="text-muted-foreground">Recent Session</span>
                   </div>
                   <div className="divide-y divide-border">
-                    {state.activeSession.sets.map((set) => (
+                    {athleteSets.map((set) => (
                       <div key={set.id} className="p-3 flex items-center justify-between text-xs bg-card">
                         <div>
                           <span className="font-semibold text-foreground">{set.exerciseName}</span>
@@ -355,9 +361,10 @@ export function AthleteProfileView({ athlete, onBack }: AthleteProfileViewProps)
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground py-6 text-center">
-                  No active session recorded today yet.
+                  No workout sets recorded by this athlete yet.
                 </p>
-              )}
+              );
+              })()}
             </CardContent>
           </Card>
         </TabsContent>

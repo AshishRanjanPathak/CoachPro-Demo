@@ -16,7 +16,6 @@ import {
   Message,
   WeekdayKey
 } from "@/types";
-import { getTodayIsoDate } from "@/lib/coachSchedule";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import { INITIAL_EXERCISES } from "@/lib/store";
 export { INITIAL_EXERCISES };
@@ -1016,26 +1015,19 @@ function defaultWeekdaysForAthlete(ath: AthleteProfile): WeekdayKey[] {
   return ["tue", "wed", "thu", "fri", "sun"];
 }
 
-function getDemoTodayIso(): string {
-  return getTodayIsoDate();
-}
-
-const TODAY_DEMO_COMPLETED_IDS = new Set([
-  "ath-5",
-  "ath-7",
-  "ath-9",
-  "ath-15",
-  "ath-16",
-  "ath-20",
-  "ath-28",
-]);
-
 export const INITIAL_ATHLETES: AthleteProfile[] = BASE_INITIAL_ATHLETES.map((ath) => {
-  const todayIso = getDemoTodayIso();
   return {
     ...ath,
+    status: ath.injuryStatus?.hasInjury ? "needs_attention" : "active",
+    sleepHours: 0,
     scheduledWeekdays: defaultWeekdaysForAthlete(ath),
-    lastWorkoutDate: TODAY_DEMO_COMPLETED_IDS.has(ath.id) ? todayIso : ath.lastWorkoutDate,
+    totalWorkoutsCompleted: 0,
+    adherencePercentage: 0,
+    currentStreakDays: 0,
+    lastWorkoutDate: "",
+    recentPrCount: 0,
+    fatigueLevel: "low",
+    readinessScore: 0,
   };
 });
 
@@ -1047,159 +1039,17 @@ export const INITIAL_WORKOUT_SESSION: WorkoutSession = {
   dayName: "Day 1: Lower Body Strength (Squat Focus)",
   dayNumber: 1,
   status: "in_progress",
-  startedAt: "2026-12-08T18:30:00.000Z",
-  sets: [
-    {
-      id: "set-1",
-      exerciseId: "ex-1",
-      exerciseName: "Barbell Back Squat",
-      setNumber: 1,
-      prescribedWeightKg: 140,
-      prescribedReps: 5,
-      completedWeightKg: 140,
-      completedReps: 5,
-      rpe: 7.5,
-      isPr: false,
-      completedAt: "2026-10-27T08:45:00.000Z"
-    },
-    {
-      id: "set-2",
-      exerciseId: "ex-1",
-      exerciseName: "Barbell Back Squat",
-      setNumber: 2,
-      prescribedWeightKg: 140,
-      prescribedReps: 5,
-      completedWeightKg: 142.5,
-      completedReps: 5,
-      rpe: 8,
-      isPr: true,
-      completedAt: "2026-10-27T08:50:00.000Z"
-    }
-  ]
+  startedAt: "",
+  sets: [],
 };
 
-export const INITIAL_MESSAGES: Message[] = [
-  {
-    id: "msg-1",
-    conversationId: "conv-pablo-emilio",
-    senderId: "usr-athlete-1",
-    senderName: "Pablo Pazos",
-    senderRole: "athlete",
-    recipientId: "usr-coach-1",
-    content: "Emilio, completé la sesión de Fuerza y Sentadilla bien hoy; cero molestia en la ingle.",
-    timestamp: "2026-12-08 20:35",
-    isRead: true
-  },
-  {
-    id: "msg-2",
-    conversationId: "conv-pablo-emilio",
-    senderId: "usr-coach-1",
-    senderName: "Emilio Pazos",
-    senderRole: "coach",
-    recipientId: "usr-athlete-1",
-    content: "Buen trabajo Pablo. Seguimos con esta carga esta semana y cuidando la movilidad de cadera.",
-    timestamp: "2026-12-08 20:50",
-    isRead: true
-  },
-  {
-    id: "msg-3",
-    conversationId: "conv-miguel-emilio",
-    senderId: "ath-2",
-    senderName: "Miguel Gandara",
-    senderRole: "athlete",
-    recipientId: "usr-coach-1",
-    content: "Emilio, sigo con sobrecarga en el cuádriceps izquierdo y el trapecio tras el último partido.",
-    timestamp: "2026-12-08 18:10",
-    isRead: false
-  }
-];
+export const INITIAL_MESSAGES: Message[] = [];
 
-export const INITIAL_COACH_NOTES: CoachNote[] = [
-  {
-    id: "note-1",
-    athleteId: "usr-athlete-1",
-    coachId: "usr-coach-1",
-    authorName: "Emilio Pazos",
-    content: "Pablo Pazos mantiene gran regularidad semanal (Verin FC). Controlar carga acumulada en ingle izquierda.",
-    isPrivate: false,
-    createdAt: "2026-12-08T19:30:00Z"
-  },
-  {
-    id: "note-2",
-    athleteId: "ath-2",
-    coachId: "usr-coach-1",
-    authorName: "Emilio Pazos",
-    content: "URGENTE: Miguel Gandara presenta dolencia 4/5 en cuádriceps izquierdo y trapecio. Aplicar descarga preventiva en PIERNACA.",
-    isPrivate: true,
-    createdAt: "2026-12-08T18:20:00Z"
-  }
-];
+export const INITIAL_COACH_NOTES: CoachNote[] = [];
 
-export const INITIAL_CHECKINS: CheckIn[] = [
-  {
-    id: "chk-1",
-    athleteId: "usr-athlete-1",
-    athleteName: "Pablo Pazos",
-    date: "2026-12-08",
-    readinessScore: 8,
-    sorenessScore: 2,
-    fatigueLevel: "low",
-    sleepHours: 8.0,
-    hasInjury: false,
-    notes: "Buenas sensaciones, ingle estable."
-  },
-  {
-    id: "chk-2",
-    athleteId: "ath-2",
-    athleteName: "Miguel Gandara",
-    date: "2026-12-08",
-    readinessScore: 4,
-    sorenessScore: 4,
-    fatigueLevel: "high",
-    sleepHours: 5.5,
-    hasInjury: true,
-    injuryLocation: "Left Quad & Upper Traps (Cuádriceps Izq. / Trapecio)",
-    injurySeverity: "moderate",
-    injuryNotes: "Dolencia activa (4/5) en trapecio y cuádriceps izquierdo.",
-    notes: "Carga alta tras partido."
-  }
-];
+export const INITIAL_CHECKINS: CheckIn[] = [];
 
-export const INITIAL_INVOICES: Invoice[] = [
-  {
-    id: "INV-2026-001",
-    date: "2026-12-01",
-    amount: 199.00,
-    currency: "EUR",
-    status: "paid",
-    planName: "RcTraining • Single-Coach Pro (Up to 50 Athletes)"
-  }
-];
+export const INITIAL_INVOICES: Invoice[] = [];
 
-export const INITIAL_AUDIT_LOGS: AuditEvent[] = [
-  {
-    id: "audit-1",
-    timestamp: "2026-12-08 10:14:02",
-    actorName: "Emilio Pazos (Coach)",
-    action: "Assigned Fuerza Block A (PIERNACA / PECHO TRICEPS)",
-    target: "Pablo Pazos (Verin FC)",
-    status: "success"
-  },
-  {
-    id: "audit-2",
-    timestamp: "2026-12-08 20:34:18",
-    actorName: "Pablo Pazos (Athlete)",
-    action: "Logged Training Check-In & Sets",
-    target: "Verin FC • Fuerza",
-    status: "success"
-  },
-  {
-    id: "audit-3",
-    timestamp: "2026-12-08 18:10:00",
-    actorName: "Miguel Gandara (Athlete)",
-    action: "Flagged Injury: Left Quad & Upper Traps",
-    target: "Emilio Pazos Attention Queue",
-    status: "warning"
-  }
-];
+export const INITIAL_AUDIT_LOGS: AuditEvent[] = [];
 

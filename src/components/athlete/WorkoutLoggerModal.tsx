@@ -347,10 +347,17 @@ export function WorkoutLoggerModal({
       const setsToRecord: Omit<WorkoutSet, "id" | "completedAt">[] = [];
       const currentNextSet = loggedSetsForExercise.length + 1;
 
-      // PR detection logic: if lifting heavier than prescribed or personal record
+      // PR detection logic: beat prior logged weight on this exercise or prescribed target load
+      const bestPreviousWeight = loggedSetsForExercise.reduce(
+        (max, s) => Math.max(max, s.completedWeightKg || 0),
+        0
+      );
       const isPr: boolean = Boolean(
-        (category === "barbell" && weight >= 142.5) ||
-        (activeRx?.targetLoadKg !== undefined && weight > activeRx.targetLoadKg)
+        !isWeightSkipped &&
+          !isPureBodyweight &&
+          weight > 0 &&
+          ((bestPreviousWeight > 0 && weight > bestPreviousWeight) ||
+            (activeRx?.targetLoadKg !== undefined && weight > activeRx.targetLoadKg))
       );
       setIsPrAchieved(isPr);
 

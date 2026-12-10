@@ -17,6 +17,17 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
   const athletes = state.athletes;
   const checkIns = state.checkIns;
 
+  const sleepEntries = athletes.filter((a) => (a.sleepHours ?? 0) > 0);
+  const readinessEntries = athletes.filter((a) => (a.readinessScore ?? 0) > 0);
+  const avgSleepDisplay =
+    sleepEntries.length > 0
+      ? `${(sleepEntries.reduce((s, a) => s + (a.sleepHours ?? 0), 0) / sleepEntries.length).toFixed(1)} hrs`
+      : "—";
+  const avgReadinessDisplay =
+    readinessEntries.length > 0
+      ? `${(readinessEntries.reduce((s, a) => s + a.readinessScore, 0) / readinessEntries.length).toFixed(1)} / 10`
+      : "—";
+
   return (
     <Card className="border-border shadow-xs">
       <CardHeader className="pb-3">
@@ -44,7 +55,7 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
               <span>Avg Sleep</span>
               <Moon className="w-3.5 h-3.5 text-brand" />
             </div>
-            <div className="text-xl font-bold text-foreground tabular-nums mt-1">6.9 hrs</div>
+            <div className="text-xl font-bold text-foreground tabular-nums mt-1">{avgSleepDisplay}</div>
             <div className="text-[10px] text-muted-foreground mt-0.5">Target: 8.0+ hrs</div>
           </div>
 
@@ -53,7 +64,7 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
               <span>Avg Readiness</span>
               <Zap className="w-3.5 h-3.5 text-warning" />
             </div>
-            <div className="text-xl font-bold text-foreground tabular-nums mt-1">6.3 / 10</div>
+            <div className="text-xl font-bold text-foreground tabular-nums mt-1">{avgReadinessDisplay}</div>
             <div className="text-[10px] text-muted-foreground mt-0.5">Roster average</div>
           </div>
 
@@ -97,10 +108,11 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
               <tbody className="divide-y divide-border">
                 {athletes.map((ath) => {
                   const checkIn = checkIns.find(c => c.athleteId === ath.id);
-                  const sleepHours = checkIn ? checkIn.sleepHours : ath.id === "ath-2" ? 5.5 : ath.id === "ath-3" ? 6.5 : 8.2;
-                  const readiness = ath.readinessScore || 7;
+                  const sleepHours = checkIn ? checkIn.sleepHours : (ath.sleepHours ?? 0);
+                  const readiness = checkIn ? checkIn.readinessScore : (ath.readinessScore ?? 0);
+                  const hasCheckIn = Boolean(checkIn) || sleepHours > 0 || readiness > 0;
                   const hasInjury = ath.injuryStatus?.hasInjury;
-                  const sleepPct = Math.min(100, (sleepHours / 9) * 100);
+                  const sleepPct = sleepHours > 0 ? Math.min(100, (sleepHours / 9) * 100) : 0;
 
                   return (
                     <tr key={ath.id} className="hover:bg-secondary/30 transition-colors">
@@ -119,51 +131,65 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
                       </td>
 
                       <td className="px-3 py-3 min-w-[140px]">
-                        <div className="space-y-1">
-                          <div className="flex justify-between items-center text-[11px]">
-                            <span className="font-medium tabular-nums">{sleepHours} hrs</span>
-                            <span className={`text-[10px] font-semibold ${sleepHours < 6.5 ? "text-destructive" : sleepHours < 7.5 ? "text-warning" : "text-success"}`}>
-                              {sleepHours < 6.5 ? "Deficit" : sleepHours < 7.5 ? "Suboptimal" : "Optimal"}
-                            </span>
+                        {sleepHours > 0 ? (
+                          <div className="space-y-1">
+                            <div className="flex justify-between items-center text-[11px]">
+                              <span className="font-medium tabular-nums">{sleepHours} hrs</span>
+                              <span className={`text-[10px] font-semibold ${sleepHours < 6.5 ? "text-destructive" : sleepHours < 7.5 ? "text-warning" : "text-success"}`}>
+                                {sleepHours < 6.5 ? "Deficit" : sleepHours < 7.5 ? "Suboptimal" : "Optimal"}
+                              </span>
+                            </div>
+                            <Progress value={sleepPct} className="h-1.5" />
                           </div>
-                          <Progress value={sleepPct} className="h-1.5" />
-                        </div>
+                        ) : (
+                          <span className="text-xs font-mono text-muted-foreground">—</span>
+                        )}
                       </td>
 
                       <td className="px-3 py-3 min-w-[110px]">
-                        <div className="space-y-1">
-                          <div className="flex justify-between items-center text-[11px]">
-                            <span className="font-semibold tabular-nums">{readiness} / 10</span>
+                        {hasCheckIn && readiness > 0 ? (
+                          <div className="space-y-1">
+                            <div className="flex justify-between items-center text-[11px]">
+                              <span className="font-semibold tabular-nums">{readiness} / 10</span>
+                            </div>
+                            <div className="w-full bg-secondary rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className={`h-full ${readiness <= 4 ? "bg-destructive" : readiness <= 6 ? "bg-warning" : "bg-success"}`}
+                                style={{ width: `${readiness * 10}%` }}
+                              />
+                            </div>
                           </div>
-                          <div className="w-full bg-secondary rounded-full h-1.5 overflow-hidden">
-                            <div
-                              className={`h-full ${readiness <= 4 ? "bg-destructive" : readiness <= 6 ? "bg-warning" : "bg-success"}`}
-                              style={{ width: `${readiness * 10}%` }}
-                            />
-                          </div>
-                        </div>
+                        ) : (
+                          <span className="text-xs font-mono text-muted-foreground">—</span>
+                        )}
                       </td>
 
                       <td className="px-3 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <Badge
-                            variant={
-                              ath.fatigueLevel === "high" || ath.fatigueLevel === "severe"
-                                ? "destructive"
-                                : "outline"
-                            }
-                            className={
-                              ath.fatigueLevel === "moderate"
-                                ? "capitalize text-[10px] px-1.5 py-0 border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                                : "capitalize text-[10px] px-1.5 py-0"
-                            }
-                          >
-                            {ath.fatigueLevel}
-                          </Badge>
-                          <span className="text-[10px] text-muted-foreground">
-                            Soreness: {checkIn ? checkIn.sorenessScore : ath.fatigueLevel === "high" ? 4 : 2}/5
-                          </span>
-                        </div>
+                        {hasCheckIn ? (
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant={
+                                ath.fatigueLevel === "high" || ath.fatigueLevel === "severe"
+                                  ? "destructive"
+                                  : "outline"
+                              }
+                              className={
+                                ath.fatigueLevel === "moderate"
+                                  ? "capitalize text-[10px] px-1.5 py-0 border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                  : "capitalize text-[10px] px-1.5 py-0"
+                              }
+                            >
+                              {ath.fatigueLevel}
+                            </Badge>
+                            {checkIn && (
+                              <span className="text-[10px] text-muted-foreground">
+                                Soreness: {checkIn.sorenessScore}/5
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs font-mono text-muted-foreground">—</span>
+                        )}
                       </td>
 
                       <td className="px-3 py-3">

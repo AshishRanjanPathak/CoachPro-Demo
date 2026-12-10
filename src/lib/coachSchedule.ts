@@ -220,16 +220,6 @@ export function resolveAthleteTodayLog(
     };
   }
 
-  // Deterministic realistic partial-log demo status for active mid-session athletes
-  if (athlete.status === "needs_attention" && athlete.priorityRank === 1 && athlete.adherencePercentage >= 70) {
-    return {
-      logStatus: "logged_partial",
-      loggedSetsCount: 2,
-      plannedSetsCount,
-      lastExerciseName: prescriptions[0]?.exerciseName,
-    };
-  }
-
   return {
     logStatus: "pending",
     loggedSetsCount: 0,

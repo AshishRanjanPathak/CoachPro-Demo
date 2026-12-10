@@ -26,7 +26,7 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | undefined>(undefined);
   const [detailModalExercise, setDetailModalExercise] = useState<{ id: string; name: string } | null>(null);
   const [loggerMode, setLoggerMode] = useState<"quick_set" | "batch">("quick_set");
-  const [currentDateStr, setCurrentDateStr] = useState("Tuesday, Oct 27");
+  const [currentDateStr, setCurrentDateStr] = useState("");
 
   React.useEffect(() => {
     setCurrentDateStr(new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }));

@@ -1153,6 +1153,10 @@ export async function pgCompleteAthleteOnboarding(params: {
   session: SessionPayload;
   locale?: "en" | "es";
   name?: string;
+  age?: number;
+  heightCm?: number;
+  weightKg?: number;
+  trainingGoal?: string;
   ipAddress: string;
 }): Promise<{ ok: boolean; status: number; user?: VaultUserRecord; sessionToken?: string }> {
   if (!UUID_RE.test(params.session.userId)) {
@@ -1186,12 +1190,33 @@ export async function pgCompleteAthleteOnboarding(params: {
 
   let squad: string | undefined;
   if (updatedUser.futbolistaId) {
+    const athleteUpdate: {
+      nombreCompleto: string;
+      onboardingCompletado: boolean;
+      edad?: number;
+      alturaCm?: number;
+      pesoKg?: string;
+      trainingGoal?: string;
+    } = {
+      nombreCompleto: nextName,
+      onboardingCompletado: true,
+    };
+    if (typeof params.age === "number" && Number.isFinite(params.age)) {
+      athleteUpdate.edad = Math.max(12, Math.min(95, Math.round(params.age)));
+    }
+    if (typeof params.heightCm === "number" && Number.isFinite(params.heightCm)) {
+      athleteUpdate.alturaCm = Math.max(120, Math.min(240, Math.round(params.heightCm)));
+    }
+    if (typeof params.weightKg === "number" && Number.isFinite(params.weightKg)) {
+      athleteUpdate.pesoKg = Math.max(35, Math.min(250, params.weightKg)).toFixed(2);
+    }
+    if (typeof params.trainingGoal === "string" && params.trainingGoal.trim().length > 0) {
+      athleteUpdate.trainingGoal = params.trainingGoal.trim().slice(0, 300);
+    }
+
     const [athRow] = await db
       .update(futbolistas)
-      .set({
-        nombreCompleto: nextName,
-        onboardingCompletado: true,
-      })
+      .set(athleteUpdate)
       .where(eq(futbolistas.id, updatedUser.futbolistaId))
       .returning();
     squad = athRow?.squad;

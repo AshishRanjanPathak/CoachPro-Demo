@@ -2,8 +2,8 @@
 
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { AthleteProfile, Exercise, ExercisePrescription, Program, WorkoutSet } from "@/types";
-import { calculateEstimated1RM } from "@/lib/utils";
+import { AthleteProfile, Exercise, WorkoutSet } from "@/types";
+import { buildExerciseHistoryFromSets } from "@/lib/workoutAnalytics";
 import {
   CatalogExercise,
   mergeExerciseCatalog,
@@ -39,188 +39,31 @@ export interface TelemetryPoint {
 type MetricKey = "est1rm" | "weight" | "tonnage" | "reps";
 type TimeRange = "1M" | "3M" | "6M" | "ALL";
 
-function getAthleteSeedFactor(athleteId: string): number {
-  if (athleteId === "ath-2") return 0.82;
-  if (athleteId === "ath-3") return 0.94;
-  if (athleteId === "ath-5") return 0.72;
-  if (athleteId === "ath-4" || athleteId === "ath-6") return 1.05;
-  if (athleteId === "usr-athlete-1") return 1.0;
-  const charSum = athleteId.split("").reduce((acc, c) => acc + c.charCodeAt(0), 0);
-  return 0.75 + ((charSum % 40) / 100);
-}
-
-function getBaseExerciseParams(
-  exercise: Exercise,
-  athlete: AthleteProfile,
-  prescription?: ExercisePrescription
-): { baseWeight: number; baseReps: number; defaultSets: number } {
-  const factor = getAthleteSeedFactor(athlete.id);
-  const name = exercise.name.toLowerCase();
-  const parsedPrescribedReps = prescription ? parseInt(String(prescription.repTarget).split("-")[0], 10) : NaN;
-  const reps = !Number.isNaN(parsedPrescribedReps) && parsedPrescribedReps > 0 ? parsedPrescribedReps : null;
-
-  if (prescription?.targetLoadKg && prescription.targetLoadKg > 0) {
-    const scaled = athlete.id === "usr-athlete-1"
-      ? prescription.targetLoadKg
-      : Math.round(prescription.targetLoadKg * factor * 2) / 2;
-    return {
-      baseWeight: scaled,
-      baseReps: reps || 5,
-      defaultSets: prescription.sets || 4,
-    };
-  }
-
-  if (exercise.trackingMethod === "isometric") {
-    return { baseWeight: 0, baseReps: reps || 45, defaultSets: prescription?.sets || 3 };
-  }
-  if (exercise.trackingMethod === "distance_duration") {
-    return { baseWeight: 5, baseReps: prescription?.targetDurationMinutes || 25, defaultSets: 1 };
-  }
-  if (exercise.trackingMethod === "bodyweight_reps") {
-    return { baseWeight: 0, baseReps: reps || 12, defaultSets: prescription?.sets || 3 };
-  }
-  if (name.includes("leg press")) {
-    return { baseWeight: Math.round(180 * factor * 2) / 2, baseReps: reps || 10, defaultSets: 3 };
-  }
-  if (name.includes("curl") || name.includes("extension")) {
-    return { baseWeight: Math.round(25 * factor * 2) / 2, baseReps: reps || 10, defaultSets: 3 };
-  }
-  if (name.includes("lunge")) {
-    return { baseWeight: Math.round(24 * factor * 2) / 2, baseReps: reps || 10, defaultSets: 3 };
-  }
-  if (name.includes("deadlift") && !name.includes("romanian")) {
-    return { baseWeight: Math.round(170 * factor * 2) / 2, baseReps: reps || 3, defaultSets: 4 };
-  }
-  if (name.includes("romanian") || name.includes("rdl")) {
-    return { baseWeight: Math.round(100 * factor * 2) / 2, baseReps: reps || 8, defaultSets: 3 };
-  }
-  if (name.includes("squat") || name.includes("leg press")) {
-    return { baseWeight: Math.round(135 * factor * 2) / 2, baseReps: reps || 5, defaultSets: 4 };
-  }
-  if (name.includes("bench")) {
-    return { baseWeight: Math.round(97.5 * factor * 2) / 2, baseReps: reps || 5, defaultSets: 4 };
-  }
-  if (name.includes("overhead") || name.includes("shoulder press")) {
-    return { baseWeight: Math.round(62.5 * factor * 2) / 2, baseReps: reps || 5, defaultSets: 4 };
-  }
-  if (name.includes("pull-up") || name.includes("dip")) {
-    return { baseWeight: Math.round(12.5 * factor * 2) / 2, baseReps: reps || 6, defaultSets: 3 };
-  }
-  if (name.includes("row") || name.includes("lat")) {
-    return { baseWeight: Math.round(72.5 * factor * 2) / 2, baseReps: reps || 8, defaultSets: 3 };
-  }
-  return { baseWeight: Math.round(50 * factor * 2) / 2, baseReps: reps || 8, defaultSets: 3 };
-}
-
 function buildClientExerciseHistory(
-  athlete: AthleteProfile,
   exercise: Exercise,
-  program: Program | undefined,
   liveSets: WorkoutSet[],
   range: TimeRange
 ): TelemetryPoint[] {
-  const prescription = program?.days
-    .flatMap((d) => d.prescriptions)
-    .find((rx) => rx.exerciseId === exercise.id || rx.exerciseName === exercise.name);
+  const realPoints: TelemetryPoint[] = buildExerciseHistoryFromSets(
+    liveSets,
+    exercise.id,
+    exercise.trackingMethod,
+    exercise.name
+  ).map((pt) => ({
+    date: pt.date,
+    weight: pt.weight,
+    reps: pt.reps,
+    rpe: pt.rpe,
+    est1rm: pt.est1rm,
+    tonnage: pt.tonnage,
+    source: "live",
+    isPr: pt.isPr,
+  }));
 
-  const { baseWeight, baseReps, defaultSets } = getBaseExerciseParams(exercise, athlete, prescription);
-  const isIsometric = exercise.trackingMethod === "isometric";
-  const isCardio = exercise.trackingMethod === "distance_duration";
-  const isBodyweight = baseWeight === 0 && (exercise.trackingMethod === "bodyweight_reps" || isIsometric);
-
-  const seedHash = (athlete.id.length * 7 + exercise.id.length * 13) % 3;
-  const baselineTimeline = [
-    { date: "Oct 14", loadDelta: -15, repOffset: 0, rpe: 7.5 },
-    { date: "Oct 28", loadDelta: -12.5, repOffset: 0, rpe: 8.0 },
-    { date: "Nov 11", loadDelta: -10, repOffset: 0, rpe: 8.0 },
-    { date: "Nov 25", loadDelta: -7.5, repOffset: seedHash === 1 ? 1 : 0, rpe: 8.5 },
-    { date: "Dec 09", loadDelta: -7.5, repOffset: 1, rpe: 8.5 },
-    { date: "Jan 06", loadDelta: -5, repOffset: 0, rpe: 8.0 },
-    { date: "Jan 20", loadDelta: -2.5, repOffset: 0, rpe: 8.5 },
-    { date: "Feb 03", loadDelta: 0, repOffset: 0, rpe: 8.0 },
-    { date: "Feb 17", loadDelta: 2.5, repOffset: 0, rpe: 8.5 },
-    { date: "Mar 03", loadDelta: 5, repOffset: seedHash === 2 ? 1 : 0, rpe: 9.0 },
-  ];
-
-  const baselinePoints: TelemetryPoint[] = baselineTimeline.map((pt, idx) => {
-    if (isCardio) {
-      const distanceKm = Math.round((3.0 + idx * 0.25 + seedHash * 0.2) * 10) / 10;
-      const mins = baseReps + idx;
-      return {
-        date: pt.date,
-        weight: distanceKm,
-        reps: mins,
-        rpe: pt.rpe,
-        est1rm: distanceKm,
-        tonnage: mins,
-        source: "baseline",
-        isPr: idx === baselineTimeline.length - 1,
-      };
-    }
-
-    const reps = isIsometric
-      ? Math.max(15, baseReps + idx * 5)
-      : Math.max(1, baseReps + pt.repOffset + (isBodyweight ? Math.floor(idx / 2) : 0));
-    const weight = isBodyweight
-      ? 0
-      : Math.max(5, Math.round((baseWeight - 5 + pt.loadDelta) * 2) / 2);
-    const est1rm = isBodyweight ? reps : calculateEstimated1RM(weight, reps);
-    const tonnage = isBodyweight
-      ? reps * defaultSets
-      : Math.round(weight * reps * defaultSets);
-
-    return {
-      date: pt.date,
-      weight,
-      reps,
-      rpe: pt.rpe,
-      est1rm,
-      tonnage,
-      source: "baseline",
-      isPr: idx === baselineTimeline.length - 1,
-    };
-  });
-
-  // Merge any live logged sets from activeSession matching this athlete & exercise
-  const matchingLiveSets = liveSets.filter(
-    (s) => s.exerciseId === exercise.id || s.exerciseName.toLowerCase() === exercise.name.toLowerCase()
-  );
-
-  if (matchingLiveSets.length > 0) {
-    // Group live sets cleanly into session best / aggregate entry
-    const topSet = matchingLiveSets.reduce((best, s) => {
-      const bestScore = s.completedWeightKg * (1 + s.completedReps / 30);
-      const prevScore = best.completedWeightKg * (1 + best.completedReps / 30);
-      return bestScore >= prevScore ? s : best;
-    }, matchingLiveSets[0]);
-
-    const liveTonnage = matchingLiveSets.reduce(
-      (sum, s) => sum + (s.completedWeightKg > 0 ? s.completedWeightKg * s.completedReps : s.completedReps),
-      0
-    );
-    const parsedDate = topSet.completedAt ? new Date(topSet.completedAt) : new Date();
-    const formattedDate = Number.isNaN(parsedDate.getTime())
-      ? "Today"
-      : parsedDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-    baselinePoints.push({
-      date: `${formattedDate} (Live)`,
-      weight: topSet.completedWeightKg,
-      reps: topSet.completedReps,
-      rpe: topSet.rpe || 8.5,
-      est1rm: topSet.completedWeightKg > 0
-        ? calculateEstimated1RM(topSet.completedWeightKg, topSet.completedReps)
-        : topSet.completedReps,
-      tonnage: Math.round(liveTonnage),
-      source: "live",
-      isPr: Boolean(topSet.isPr),
-    });
-  }
-
-  if (range === "1M") return baselinePoints.slice(-4);
-  if (range === "3M") return baselinePoints.slice(-6);
-  if (range === "6M") return baselinePoints.slice(-8);
-  return baselinePoints;
+  if (range === "1M") return realPoints.slice(-4);
+  if (range === "3M") return realPoints.slice(-8);
+  if (range === "6M") return realPoints.slice(-14);
+  return realPoints;
 }
 
 export function CoachProgressionCurve() {
@@ -273,7 +116,12 @@ export function CoachProgressionCurve() {
 
   const athleteLiveSets = useMemo(() => {
     if (!currentAthlete) return [];
-    return state.activeSession?.athleteId === currentAthlete.id ? state.activeSession.sets : [];
+    const sets = state.activeSession?.sets || [];
+    return sets.filter(
+      (s) =>
+        s.athleteId === currentAthlete.id ||
+        (!s.athleteId && state.activeSession?.athleteId === currentAthlete.id)
+    );
   }, [state.activeSession, currentAthlete]);
 
   const fullCatalog = useMemo(
@@ -351,13 +199,11 @@ export function CoachProgressionCurve() {
   const historyPoints = useMemo(() => {
     if (!currentAthlete || !selectedExercise) return [];
     return buildClientExerciseHistory(
-      currentAthlete,
       selectedExercise,
-      athleteProgram,
       athleteLiveSets,
       selectedRange
     );
-  }, [currentAthlete, selectedExercise, athleteProgram, athleteLiveSets, selectedRange]);
+  }, [currentAthlete, selectedExercise, athleteLiveSets, selectedRange]);
 
   const isIsometric = selectedExercise?.trackingMethod === "isometric";
   const isCardio = selectedExercise?.trackingMethod === "distance_duration";
@@ -750,59 +596,74 @@ export function CoachProgressionCurve() {
         </CardHeader>
 
         <CardContent className="pt-2">
-          <div className="h-72 sm:h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                key={`${currentAthlete.id}-${selectedExercise.id}-${activeMetricKey}-${selectedRange}`}
-                data={historyPoints}
-                margin={{ top: 14, right: 16, left: 0, bottom: 4 }}
-              >
-                <defs>
-                  <linearGradient id="coachTelemetryFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--foreground)" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  axisLine={{ stroke: "var(--border)" }}
-                  tickLine={false}
-                  interval="preserveStartEnd"
-                  minTickGap={24}
-                />
-                <YAxis
-                  domain={yDomain}
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={48}
-                  tickFormatter={(val) => `${val} ${unitSuffix}`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "var(--card)",
-                    borderColor: "var(--border)",
-                    borderRadius: "10px",
-                    fontSize: "12px",
-                    color: "var(--foreground)",
-                  }}
-                  formatter={(value: unknown) => [`${value} ${unitSuffix}`, activeMetricKey === "est1rm" ? "Est. 1RM" : activeMetricKey === "weight" ? "Weight" : activeMetricKey === "tonnage" ? "Volume" : "Reps"]}
-                  labelStyle={{ color: "var(--muted-foreground)", fontWeight: 600, marginBottom: 4 }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={activeMetricKey}
-                  stroke="var(--foreground)"
-                  strokeWidth={2.5}
-                  fill="url(#coachTelemetryFill)"
-                  dot={{ r: 4, fill: "var(--card)", stroke: "var(--foreground)", strokeWidth: 2 }}
-                  activeDot={{ r: 6, fill: "var(--foreground)", stroke: "var(--card)", strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {historyPoints.length > 0 ? (
+            <div className="h-72 sm:h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  key={`${currentAthlete.id}-${selectedExercise.id}-${activeMetricKey}-${selectedRange}`}
+                  data={historyPoints}
+                  margin={{ top: 14, right: 16, left: 0, bottom: 4 }}
+                >
+                  <defs>
+                    <linearGradient id="coachTelemetryFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--foreground)" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    axisLine={{ stroke: "var(--border)" }}
+                    tickLine={false}
+                    interval="preserveStartEnd"
+                    minTickGap={24}
+                  />
+                  <YAxis
+                    domain={yDomain}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={48}
+                    tickFormatter={(val) => `${val} ${unitSuffix}`}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--card)",
+                      borderColor: "var(--border)",
+                      borderRadius: "10px",
+                      fontSize: "12px",
+                      color: "var(--foreground)",
+                    }}
+                    formatter={(value: unknown) => [`${value} ${unitSuffix}`, activeMetricKey === "est1rm" ? "Est. 1RM" : activeMetricKey === "weight" ? "Weight" : activeMetricKey === "tonnage" ? "Volume" : "Reps"]}
+                    labelStyle={{ color: "var(--muted-foreground)", fontWeight: 600, marginBottom: 4 }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={activeMetricKey}
+                    stroke="var(--foreground)"
+                    strokeWidth={2.5}
+                    fill="url(#coachTelemetryFill)"
+                    dot={{ r: 4, fill: "var(--card)", stroke: "var(--foreground)", strokeWidth: 2 }}
+                    activeDot={{ r: 6, fill: "var(--foreground)", stroke: "var(--card)", strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="h-52 rounded-xl border border-dashed border-border bg-secondary/20 flex flex-col items-center justify-center text-center px-4">
+              <Dumbbell className="w-6 h-6 text-muted-foreground mb-2" aria-hidden="true" />
+              <p className="text-sm font-semibold text-foreground">
+                {tx("No logged sessions yet", "Sin sesiones registradas aún")}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                {tx(
+                  `${currentAthlete.name} has not logged any sets for this exercise yet.`,
+                  `${currentAthlete.name} todavía no ha registrado series para este ejercicio.`
+                )}
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -840,7 +701,14 @@ export function CoachProgressionCurve() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {[...historyPoints].reverse().map((row, idx) => (
+                {historyPoints.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={!isBodyweightOnly && !isCardio ? 7 : 6} className="text-center py-6 text-xs text-muted-foreground">
+                      {tx("No sessions recorded for this movement yet.", "Aún no hay sesiones registradas para este movimiento.")}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  [...historyPoints].reverse().map((row, idx) => (
                   <TableRow key={`${row.date}-${idx}`}>
                     <TableCell className="font-mono text-xs font-medium">{row.date}</TableCell>
                     <TableCell className="font-bold tabular-nums">
@@ -870,7 +738,8 @@ export function CoachProgressionCurve() {
                       )}
                     </TableCell>
                   </TableRow>
-                ))}
+                  ))
+                )}
               </TableBody>
             </Table>
           </div>
