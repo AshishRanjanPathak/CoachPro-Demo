@@ -1,0 +1,234 @@
+import {
+  pgTable,
+  pgEnum,
+  uuid,
+  varchar,
+  text,
+  integer,
+  numeric,
+  boolean,
+  timestamp,
+  date,
+  jsonb,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export const userRoleEnum = pgEnum("user_role", [
+  "admin",
+  "coach",
+  "atleta",
+  "platform_admin",
+]);
+
+export const accessStatusEnum = pgEnum("access_status", [
+  "invited",
+  "active",
+  "suspended",
+  "revoked",
+]);
+
+export const localeEnum = pgEnum("locale", ["en", "es"]);
+
+export const organizations = pgTable("organizations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  slug: varchar("slug", { length: 64 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  dataRegion: varchar("data_region", { length: 32 }).notNull().default("eu-central-1"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const futbolistas = pgTable(
+  "futbolistas",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    legacySqlId: integer("legacy_sql_id"),
+    organizationId: uuid("organization_id").references(() => organizations.id, {
+      onDelete: "cascade",
+    }),
+    nombreCompleto: varchar("nombre_completo", { length: 120 }).notNull(),
+    email: varchar("email", { length: 120 }),
+    edad: integer("edad").notNull().default(22),
+    posicion: varchar("posicion", { length: 40 }).notNull().default("mediocampista"),
+    pesoKg: numeric("peso_kg", { precision: 5, scale: 2 }).notNull().default("75.00"),
+    alturaCm: integer("altura_cm").notNull().default(178),
+    porcentajeGrasa: numeric("porcentaje_grasa", { precision: 4, scale: 2 }).default("10.00"),
+    piernaHabil: varchar("pierna_habil", { length: 20 }).notNull().default("derecha"),
+    nivelCondicion: integer("nivel_condicion").notNull().default(7),
+    squad: varchar("squad", { length: 60 }).notNull().default("Verin FC"),
+    diasSesion: varchar("dias_sesion", { length: 24 }).default("2,3,4,5"),
+    trainingGoal: text("training_goal"),
+    onboardingCompletado: boolean("onboarding_completado").notNull().default(false),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("uk_futbolistas_email").on(t.email),
+    index("idx_futbolistas_squad").on(t.squad),
+  ]
+);
+
+export const users = pgTable(
+  "usuarios",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    legacySqlId: integer("legacy_sql_id"),
+    organizationId: uuid("organization_id").references(() => organizations.id, {
+      onDelete: "cascade",
+    }),
+    futbolistaId: uuid("futbolista_id").references(() => futbolistas.id, {
+      onDelete: "set null",
+    }),
+    nombre: varchar("nombre", { length: 120 }).notNull(),
+    email: varchar("email", { length: 120 }).notNull().unique(),
+    passwordHash: text("password_hash"),
+    passwordVersion: integer("password_version").notNull().default(1),
+    rol: userRoleEnum("rol").notNull().default("atleta"),
+    accessStatus: accessStatusEnum("access_status").notNull().default("invited"),
+    locale: localeEnum("locale").notNull().default("es"),
+    onboardingCompletedAt: timestamp("onboarding_completed_at", { withTimezone: true }),
+    gdprConsentAt: timestamp("gdpr_consent_at", { withTimezone: true }),
+    gdprPolicyVersion: varchar("gdpr_policy_version", { length: 24 }),
+    failedLoginAttempts: integer("failed_login_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    passwordUpdatedAt: timestamp("password_updated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_usuarios_rol").on(t.rol),
+    index("idx_usuarios_access").on(t.accessStatus),
+  ]
+);
+
+export const athleteInvites = pgTable(
+  "athlete_invites",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    invitedByUserId: uuid("invited_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    email: varchar("email", { length: 120 }).notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    nonceHex: varchar("nonce_hex", { length: 64 }).notNull(),
+    otpHmac: varchar("otp_hmac", { length: 64 }).notNull(),
+    channel: varchar("channel", { length: 20 }).notNull().default("whatsapp"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    attemptsCount: integer("attempts_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_invites_email").on(t.email),
+    index("idx_invites_futbolista").on(t.futbolistaId),
+  ]
+);
+
+export const userSessions = pgTable(
+  "user_sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sid: varchar("sid", { length: 80 }).notNull().unique(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    ipHash: varchar("ip_hash", { length: 64 }),
+    userAgent: varchar("user_agent", { length: 255 }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_sessions_user").on(t.userId)]
+);
+
+export const dolenciasAtleta = pgTable(
+  "dolencias_atleta",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    zona: varchar("zona", { length: 100 }).notNull(),
+    vista: varchar("vista", { length: 20 }).notNull().default("frontal"),
+    intensidad: integer("intensidad").notNull().default(1),
+    nota: text("nota"),
+    fechaInicio: date("fecha_inicio").notNull(),
+    fechaResolucion: date("fecha_resolucion"),
+    resuelta: boolean("resuelta").notNull().default(false),
+    revisada: boolean("revisada").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_dolencias_fid_resuelta").on(t.futbolistaId, t.resuelta)]
+);
+
+export const atletaCheckins = pgTable(
+  "atleta_checkins",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    fecha: date("fecha").notNull(),
+    readinessScore: integer("readiness_score").notNull().default(8),
+    sorenessScore: integer("soreness_score").notNull().default(2),
+    fatigueLevel: varchar("fatigue_level", { length: 20 }).notNull().default("low"),
+    sleepHours: numeric("sleep_hours", { precision: 4, scale: 1 }).notNull().default("7.5"),
+    hasInjury: boolean("has_injury").notNull().default(false),
+    notes: text("notes"),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("uk_checkin_athlete_date").on(t.futbolistaId, t.fecha)]
+);
+
+export const bonoboCompanion = pgTable("bonobo_companion", {
+  futbolistaId: uuid("futbolista_id")
+    .primaryKey()
+    .references(() => futbolistas.id, { onDelete: "cascade" }),
+  nombre: varchar("nombre", { length: 60 }).notNull().default("Barnaby"),
+  nivel: integer("nivel").notNull().default(1),
+  xp: integer("xp").notNull().default(0),
+  platanos: integer("platanos").notNull().default(0),
+  fase: varchar("fase", { length: 30 }).notNull().default("Rookie"),
+  rachaEscudos: integer("racha_escudos").notNull().default(1),
+  hidratadoFecha: date("hidratado_fecha"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorEmail: varchar("actor_email", { length: 120 }),
+    accion: varchar("accion", { length: 80 }).notNull(),
+    objetivo: varchar("objetivo", { length: 160 }),
+    ipHash: varchar("ip_hash", { length: 64 }),
+    status: varchar("status", { length: 20 }).notNull().default("success"),
+    metadata: jsonb("metadata"),
+    creadoEn: timestamp("creado_en", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_audit_actor").on(t.actorUserId),
+    index("idx_audit_accion").on(t.accion, t.creadoEn),
+  ]
+);
+
+export const gdprConsents = pgTable(
+  "gdpr_consents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    consentType: varchar("consent_type", { length: 48 }).notNull(), // e.g. 'art9_health_data'
+    policyVersion: varchar("policy_version", { length: 24 }).notNull(),
+    accepted: boolean("accepted").notNull().default(true),
+    ipHash: varchar("ip_hash", { length: 64 }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_gdpr_user").on(t.userId)]
+);

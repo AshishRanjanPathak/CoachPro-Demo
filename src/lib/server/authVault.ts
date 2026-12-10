@@ -1518,3 +1518,8 @@ export function getClientIpFromHeaders(headers: Headers): string {
   if (fwd) return fwd.split(",")[0].trim();
   return headers.get("x-real-ip") || "127.0.0.1";
 }
+
+export async function getRecentVaultAuditLogs(limit = 50): Promise<VaultAuditEntry[]> {
+  const vault = loadVaultSync();
+  return vault.auditLogs.slice(0, Math.max(1, limit));
+}

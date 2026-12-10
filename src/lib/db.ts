@@ -4,11 +4,14 @@
  * Re-uses connections in serverless environments to prevent connection exhaustion.
  */
 
+import { getRawNeonSql, isDatabaseConfigured } from "@/db";
 import { logger } from "@/lib/logger";
 
 export interface DatabaseHealth {
   status: "connected" | "disconnected" | "simulated";
   latencyMs: number;
+  backend?: "neon-postgres" | "local-vault";
+  region?: string;
   poolUsage?: {
     active: number;
     idle: number;
@@ -35,14 +38,18 @@ class DatabaseManager {
    */
   public async checkHealth(): Promise<DatabaseHealth> {
     const start = Date.now();
+    const region = process.env.VERCEL_REGION || "local";
     try {
-      // If DATABASE_URL is configured, test connection
-      if (process.env.DATABASE_URL) {
-        // Simulating or executing SELECT 1
+      // If Neon Postgres DATABASE_URL is configured, run real SQL ping
+      if (isDatabaseConfigured()) {
+        const sql = getRawNeonSql();
+        await sql`SELECT 1 AS ok`;
         const latency = Date.now() - start;
         return {
           status: "connected",
           latencyMs: latency,
+          backend: "neon-postgres",
+          region,
           poolUsage: {
             active: 1,
             idle: 9,
@@ -51,10 +58,12 @@ class DatabaseManager {
         };
       }
 
-      // Offline / Client demo fallback
+      // Offline / Local Vault fallback
       return {
         status: "simulated",
         latencyMs: 1,
+        backend: "local-vault",
+        region,
         poolUsage: {
           active: 0,
           idle: 0,
@@ -66,6 +75,8 @@ class DatabaseManager {
       return {
         status: "disconnected",
         latencyMs: Date.now() - start,
+        backend: isDatabaseConfigured() ? "neon-postgres" : "local-vault",
+        region,
       };
     }
   }

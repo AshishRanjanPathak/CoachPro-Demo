@@ -2,14 +2,24 @@ import { z } from "zod";
 
 /**
  * Runtime Environment Variable Schema.
- * Fail-Fast principle: catches missing or malformed configuration at process initialization.
+ * Fail-Fast principle: catches missing or malformed configuration cleanly.
  */
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
   NEXT_PUBLIC_API_URL: z.string().optional(),
   DATABASE_URL: z.string().optional(),
+  DATABASE_URL_POOLED: z.string().optional(),
+  AUTH_SESSION_SECRET: z.string().optional(),
   API_SECRET_KEY: z.string().optional(),
+  UPSTASH_REDIS_REST_URL: z.string().optional(),
+  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  SEED_DEMO_ACCOUNTS: z
+    .any()
+    .transform((val) => val !== "false" && val !== false && val !== "0")
+    .default(true),
   ENABLE_MOCK_BACKEND: z
     .any()
     .transform((val) => val === true || val === "true" || val === "1")
@@ -30,21 +40,29 @@ try {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
     DATABASE_URL: process.env.DATABASE_URL,
+    DATABASE_URL_POOLED: process.env.DATABASE_URL_POOLED,
+    AUTH_SESSION_SECRET: process.env.AUTH_SESSION_SECRET,
     API_SECRET_KEY: process.env.API_SECRET_KEY,
+    UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL,
+    UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    SEED_DEMO_ACCOUNTS: process.env.SEED_DEMO_ACCOUNTS,
     ENABLE_MOCK_BACKEND: process.env.ENABLE_MOCK_BACKEND,
   });
 } catch (error) {
   if (error instanceof z.ZodError) {
-    console.error("❌ Invalid environment variables detected:", error.flatten().fieldErrors);
+    console.error("Invalid environment variables detected:", error.flatten().fieldErrors);
   }
-  // Safe default fallback in client environment
-  const safeNodeEnv = process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test"
-    ? process.env.NODE_ENV
-    : "development";
+  const safeNodeEnv =
+    process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test"
+      ? process.env.NODE_ENV
+      : "development";
 
   envConfig = {
     NODE_ENV: safeNodeEnv,
     NEXT_PUBLIC_APP_URL: "http://localhost:3000",
+    SEED_DEMO_ACCOUNTS: true,
     ENABLE_MOCK_BACKEND: true,
   };
 }

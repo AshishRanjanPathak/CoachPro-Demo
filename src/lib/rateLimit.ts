@@ -4,9 +4,63 @@
  * In a distributed setup, this seamlessly swaps with Upstash / Redis.
  */
 
+import { Redis } from "@upstash/redis";
+
 interface RateLimitConfig {
   maxRequests: number; // e.g. 60 requests
   windowMs: number;    // e.g. 60_000 (1 minute)
+}
+
+export function isRedisConfigured(): boolean {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim() || "";
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || "";
+  return url.startsWith("https://") && token.length > 0;
+}
+
+let cachedRedisClient: Redis | null = null;
+
+function getRedisClient(): Redis | null {
+  if (!isRedisConfigured()) return null;
+  if (!cachedRedisClient) {
+    cachedRedisClient = new Redis({
+      url: process.env.UPSTASH_REDIS_REST_URL!.trim(),
+      token: process.env.UPSTASH_REDIS_REST_TOKEN!.trim(),
+    });
+  }
+  return cachedRedisClient;
+}
+
+/**
+ * Distributed edge/serverless rate limiter powered by Upstash Redis when configured,
+ * with automatic graceful fallback to local in-memory rate limiting during offline dev/tests.
+ */
+export async function checkDistributedRateLimit(
+  identifier: string,
+  config: RateLimitConfig = { maxRequests: 60, windowMs: 60_000 }
+): Promise<RateLimitResult> {
+  const redis = getRedisClient();
+  if (!redis) {
+    return checkRateLimit(identifier, config);
+  }
+
+  const bucket = Math.floor(Date.now() / config.windowMs);
+  const key = `coachpro:rl:${bucket}:${identifier}`;
+  const reset = (bucket + 1) * config.windowMs;
+
+  try {
+    const count = await redis.incr(key);
+    if (count === 1) {
+      await redis.pexpire(key, config.windowMs);
+    }
+    return {
+      success: count <= config.maxRequests,
+      limit: config.maxRequests,
+      remaining: Math.max(0, config.maxRequests - count),
+      reset,
+    };
+  } catch {
+    return checkRateLimit(identifier, config);
+  }
 }
 
 interface RateLimitRecord {

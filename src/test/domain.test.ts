@@ -36,8 +36,16 @@ import {
   createProgramInputSchema
 } from "../lib/schemas";
 import { localBackendAdapter } from "../services/localBackendAdapter";
-import { checkRateLimit } from "../lib/rateLimit";
+import {
+  checkRateLimit,
+  checkDistributedRateLimit,
+  isRedisConfigured,
+} from "../lib/rateLimit";
 import { dbManager } from "../lib/db";
+import { isDatabaseConfigured } from "../db";
+import * as dbSchema from "../db/schema";
+import { getTelemetryRepository } from "../lib/server/repositories";
+import vercelConfig from "../../vercel.json";
 import { parseBonoboNaturalLanguage } from "../lib/bonoboNlp";
 import {
   addCompanionXp,
@@ -1191,6 +1199,62 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   );
 
   resetAuthVaultForTest();
+
+  // Phase 1 Infrastructure: Drizzle EU Neon Postgres Schema, Telemetry Repository, Upstash fallback, & fra1 region
+  const prevDbUrl = process.env.DATABASE_URL;
+  const prevDbPooled = process.env.DATABASE_URL_POOLED;
+  const prevRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  try {
+    delete process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL_POOLED;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+    const repo = getTelemetryRepository();
+    const connectivity = await repo.checkConnectivity();
+    const offlineHealth = await dbManager.checkHealth();
+    const rlDist1 = await checkDistributedRateLimit("phase1-dist-test", { maxRequests: 1, windowMs: 10000 });
+    const rlDist2 = await checkDistributedRateLimit("phase1-dist-test", { maxRequests: 1, windowMs: 10000 });
+
+    assert(
+      !isDatabaseConfigured() &&
+        !isRedisConfigured() &&
+        repo.getBackendMode() === "local-vault" &&
+        connectivity.backend === "local-vault" &&
+        connectivity.distributedRateLimit === "memory" &&
+        connectivity.connected === true &&
+        offlineHealth.backend === "local-vault" &&
+        rlDist1.success === true &&
+        rlDist2.success === false,
+      "Phase 1 lazy DB & distributed rate limit gracefully report local-vault/memory when Neon/Upstash env vars are unset"
+    );
+
+    assert(
+      Boolean(
+        dbSchema.organizations &&
+          dbSchema.futbolistas &&
+          dbSchema.users &&
+          dbSchema.athleteInvites &&
+          dbSchema.userSessions &&
+          dbSchema.dolenciasAtleta &&
+          dbSchema.atletaCheckins &&
+          dbSchema.bonoboCompanion &&
+          dbSchema.auditLogs &&
+          dbSchema.gdprConsents &&
+          "gdprConsentAt" in dbSchema.users &&
+          "tokenHash" in dbSchema.athleteInvites &&
+          Array.isArray(vercelConfig.regions) &&
+          vercelConfig.regions.includes("fra1")
+      ),
+      "Phase 1 Drizzle Postgres schema, GDPR/security columns, and Vercel EU (fra1) pinning are configured"
+    );
+  } finally {
+    if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;
+    if (prevDbPooled !== undefined) process.env.DATABASE_URL_POOLED = prevDbPooled;
+    if (prevRedisUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevRedisUrl;
+    if (prevRedisToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevRedisToken;
+  }
 
   return { passed, failed, results };
 }

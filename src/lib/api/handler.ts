@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
-import { checkRateLimit } from "@/lib/rateLimit";
+import { checkDistributedRateLimit } from "@/lib/rateLimit";
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -122,7 +122,7 @@ export function withApiHandler(handler: ApiRouteHandler, options?: ApiHandlerOpt
     // Rate Limiting check if configured
     if (options?.rateLimit) {
       const clientIp = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "global-client";
-      const rlResult = checkRateLimit(`${clientIp}:${req.nextUrl.pathname}`, options.rateLimit);
+      const rlResult = await checkDistributedRateLimit(`${clientIp}:${req.nextUrl.pathname}`, options.rateLimit);
       if (!rlResult.success) {
         reqLogger.warn("Rate limit exceeded", { path: req.nextUrl.pathname, clientIp });
         const res = apiError("Too many requests. Please slow down.", "RATE_LIMIT_EXCEEDED", 429, requestId, undefined, startTime);
