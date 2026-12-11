@@ -79,9 +79,15 @@ export function WorkoutLoggerModal({
   // Selected exercise state
   const [selectedExId, setSelectedExId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [customExerciseName, setCustomExerciseName] = useState("");
   const [isCustomMode, setIsCustomMode] = useState(false);
   const [showTechniqueGuide, setShowTechniqueGuide] = useState(false);
+  const [viewportBox, setViewportBox] = useState<{
+    maxHeightPx: number | null;
+    topOffsetPx: number;
+    keyboardOpen: boolean;
+  }>({ maxHeightPx: null, topOffsetPx: 8, keyboardOpen: false });
 
   // Logging values
   const [weight, setWeight] = useState<number>(0);
@@ -179,12 +185,14 @@ export function WorkoutLoggerModal({
     if (!open) {
       setUndoStatusMessage(null);
       setIsSubmitting(false);
+      setSearchFocused(false);
       return;
     }
 
     const targetExId = initialExerciseId || (prescriptions[0]?.exerciseId ?? exercises[0]?.id ?? "");
     setSelectedExId(targetExId);
     setSearchQuery("");
+    setSearchFocused(false);
     setIsCustomMode(false);
     setCustomExerciseName("");
     setUndoStatusMessage(null);
@@ -213,6 +221,41 @@ export function WorkoutLoggerModal({
       loadSmartDefaults(targetExId);
     }
   }, [open, initialExerciseId, initialMode]);
+
+  // Adapt dialog geometry smoothly when mobile virtual keyboards (iOS/Android) shrink visualViewport
+  useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+
+    const updateViewport = () => {
+      const vv = window.visualViewport;
+      const vw = window.innerWidth;
+      if (!vv || vw >= 640) {
+        setViewportBox({ maxHeightPx: null, topOffsetPx: 8, keyboardOpen: false });
+        return;
+      }
+      const layoutHeight = window.innerHeight || vv.height;
+      const keyboardOpen = vv.height < layoutHeight * 0.78;
+      const available = Math.max(260, Math.floor(vv.height - 16));
+      const topOffset = Math.max(8, Math.round((vv.offsetTop || 0) + 8));
+      setViewportBox({
+        maxHeightPx: keyboardOpen ? available : Math.floor(vv.height * 0.9),
+        topOffsetPx: topOffset,
+        keyboardOpen,
+      });
+    };
+
+    const rafId = window.requestAnimationFrame(updateViewport);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", updateViewport);
+    vv?.addEventListener("scroll", updateViewport);
+    window.addEventListener("resize", updateViewport);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      vv?.removeEventListener("resize", updateViewport);
+      vv?.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("resize", updateViewport);
+    };
+  }, [open]);
 
   // Smart defaults and memory resolver
   const loadSmartDefaults = (exerciseId: string) => {
@@ -474,21 +517,45 @@ export function WorkoutLoggerModal({
       .slice(0, 30);
   }, [searchQuery, repDbIndex]);
 
+  const isCompactKeyboardHeader =
+    viewportBox.keyboardOpen ||
+    (mode === "batch" && step === 1 && (searchFocused || searchQuery.trim().length > 0));
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-lg max-h-[90dvh] flex flex-col gap-0 p-0 overflow-hidden rounded-2xl">
-      <DialogHeader className="border-b border-border/80 px-4 sm:px-6 pt-5 pb-3 pr-11 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="text-xs font-semibold px-2.5 py-0.5">
-              {mode === "quick_set" ? "Quick Set Logger" : "Guided Logging Wizard"}
+      <DialogContent
+        style={
+          viewportBox.maxHeightPx
+            ? viewportBox.keyboardOpen
+              ? {
+                  maxHeight: `${viewportBox.maxHeightPx}px`,
+                  top: `${viewportBox.topOffsetPx}px`,
+                  transform: "translate(-50%, 0)",
+                }
+              : { maxHeight: `${viewportBox.maxHeightPx}px` }
+            : undefined
+        }
+        className="w-[calc(100%-1.25rem)] sm:max-w-lg max-h-[90dvh] !flex flex-col gap-0 p-0 overflow-hidden rounded-2xl"
+      >
+      <DialogHeader
+        className={`border-b border-border/80 pr-11 shrink-0 ${
+          isCompactKeyboardHeader
+            ? "px-4 pt-2.5 pb-2 sm:px-6 sm:pt-4 sm:pb-3"
+            : "px-4 sm:px-6 pt-4 pb-2.5"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Badge variant="secondary" className="text-[11px] font-semibold px-2 py-0.5 shrink-0">
+              {mode === "quick_set"
+                ? tx("Quick Set", "Serie Rápida")
+                : step < 6
+                  ? isEs
+                    ? `Paso ${step}/5`
+                    : `Step ${step}/5`
+                  : tx("Logged", "Guardado")}
             </Badge>
-            {mode === "batch" && step < 6 && (
-              <span className="text-xs font-medium text-muted-foreground font-mono" aria-live="polite">
-                Step {step} of 5
-              </span>
-            )}
           </div>
 
           {/* Mode Switcher */}
@@ -503,16 +570,20 @@ export function WorkoutLoggerModal({
                   setMode("quick_set");
                 }
               }}
-              className="text-xs text-brand hover:underline font-medium cursor-pointer min-h-[44px] flex items-center px-1"
+              className="text-[11px] text-brand bg-secondary/70 hover:bg-secondary border border-border/70 rounded-full font-semibold cursor-pointer px-2.5 py-1 shrink-0 transition-colors"
             >
               {mode === "quick_set"
-                ? tx("Switch to Multi-Set Wizard", "Cambiar a Asistente Multi-Serie")
-                : tx("Quick Single-Set Mode", "Modo Rápido de Serie Única")}
+                ? tx("Multi-Set Wizard", "Asistente Multi-Serie")
+                : tx("Quick Single-Set", "Serie Única")}
             </button>
           )}
         </div>
 
-        <DialogTitle className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-foreground text-left">
+        <DialogTitle
+          className={`mt-1.5 font-bold tracking-tight text-foreground text-left leading-tight ${
+            isCompactKeyboardHeader ? "text-base sm:text-xl" : "text-lg sm:text-2xl"
+          }`}
+        >
           {mode === "quick_set" &&
             (step === 6
               ? tx("Set Recorded Successfully!", "¡Serie Registrada con Éxito!")
@@ -536,7 +607,11 @@ export function WorkoutLoggerModal({
           )}
         </DialogTitle>
 
-        <DialogDescription className="text-xs sm:text-sm text-muted-foreground text-left">
+        <DialogDescription
+          className={`text-xs sm:text-sm text-muted-foreground text-left ${
+            isCompactKeyboardHeader ? "hidden sm:block" : ""
+          }`}
+        >
           {mode === "quick_set" &&
             (step === 6
               ? tx("Your set has been saved to your training ledger.", "Tu serie se guardó en tu registro.")
@@ -568,7 +643,7 @@ export function WorkoutLoggerModal({
         {/* 5-Step Visual Progress Bar */}
         {mode === "batch" && step < 6 && (
           <div
-            className="flex items-center gap-1.5 mt-2.5 pt-1"
+            className={`flex items-center gap-1.5 ${isCompactKeyboardHeader ? "mt-1.5" : "mt-2 pt-0.5"}`}
             role="progressbar"
             aria-valuenow={step}
             aria-valuemin={1}
@@ -613,7 +688,7 @@ export function WorkoutLoggerModal({
         )}
       </DialogHeader>
 
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain px-4 sm:px-6 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3.5 sm:px-6 pt-2.5 pb-4 sm:py-4">
         {/* ========================================================================= */}
         {/* SUCCESS CONFIRMATION & UNDO (STEP 6) */}
         {/* ========================================================================= */}
@@ -975,44 +1050,53 @@ export function WorkoutLoggerModal({
             {/* STEP 1: WHAT EXERCISE DID YOU DO? */}
             {/* --------------------------------------------------------------------- */}
             {step === 1 && (
-              <div className="space-y-4">
-                {/* Search Filter Input with Dedicated Search Button */}
-                <div className="flex gap-2 items-center">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
-                    <Input
-                      id={searchInputId}
-                      type="search"
-                      enterKeyHint="search"
-                      placeholder={tx("Search 700+ exercises by name, muscle, or equipment...", "Buscar entre 700+ ejercicios por nombre, músculo o equipo...")}
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-10 pr-9 h-12 text-base sm:text-sm rounded-xl bg-card border-border"
-                      aria-label={tx("Search exercise options", "Buscar ejercicios")}
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery("")}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1 cursor-pointer"
-                        aria-label="Clear search input"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
+              <div className="space-y-3">
+                {/* Sticky Search Filter Input */}
+                <div className="sticky top-0 z-10 bg-popover/95 backdrop-blur-md pt-0.5 pb-2 border-b border-border/50">
+                  <div className="flex gap-2 items-center">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
+                      <Input
+                        id={searchInputId}
+                        type="search"
+                        enterKeyHint="search"
+                        placeholder={tx("Search 700+ exercises...", "Buscar 700+ ejercicios...")}
+                        value={searchQuery}
+                        onFocus={() => setSearchFocused(true)}
+                        onBlur={() => setSearchFocused(false)}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="pl-9 pr-9 h-11 text-base sm:text-sm rounded-xl bg-card border-border"
+                        aria-label={tx("Search exercise options", "Buscar ejercicios")}
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setSearchQuery("")}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1 cursor-pointer"
+                          aria-label="Clear search input"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="default"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        const el = document.getElementById(searchInputId);
+                        if (el) {
+                          el.blur();
+                          setSearchFocused(false);
+                        }
+                      }}
+                      className="h-11 px-3 sm:px-4 rounded-xl font-bold gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                    >
+                      <Search className="w-4 h-4" />
+                      <span>{searchQuery ? tx("Done", "Listo") : tx("Search", "Buscar")}</span>
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="default"
-                    onClick={() => {
-                      const el = document.getElementById(searchInputId);
-                      if (el) el.focus();
-                    }}
-                    className="h-12 px-3 sm:px-4 rounded-xl font-bold gap-1.5 shrink-0 cursor-pointer shadow-xs"
-                  >
-                    <Search className="w-4 h-4" />
-                    <span>{tx("Search", "Buscar")}</span>
-                  </Button>
                 </div>
 
                 {/* Section A: Today's Prescribed Lineup */}
@@ -1074,6 +1158,41 @@ export function WorkoutLoggerModal({
                     {searchQuery ? tx("Search Results:", "Resultados:") : tx("Exercise Library:", "Biblioteca de Ejercicios:")}
                   </span>
                   <div className="space-y-2" role="group" aria-label="Exercise library list">
+                    {filteredExercises.length === 0 && searchQuery.trim().length > 0 && (
+                      <div className="p-3.5 rounded-xl border border-dashed border-border bg-secondary/30 text-center space-y-2">
+                        <p className="text-xs text-muted-foreground">
+                          {tx(
+                            `No library match for "${searchQuery.trim()}".`,
+                            `Sin coincidencias para "${searchQuery.trim()}".`
+                          )}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const clean = searchQuery.trim();
+                            setCustomExerciseName(clean);
+                            setSelectedExId(`custom-${Date.now()}`);
+                            setIsCustomMode(true);
+                            setWeight(0);
+                            setReps(10);
+                            setSetsCount(3);
+                            setIsWeightSkipped(false);
+                            setStep(2);
+                          }}
+                          className="h-9 rounded-lg text-xs font-semibold gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {tx(
+                              `Log "${searchQuery.trim()}" as Custom Exercise`,
+                              `Registrar "${searchQuery.trim()}" personalizado`
+                            )}
+                          </span>
+                        </Button>
+                      </div>
+                    )}
                     {filteredExercises.map((ex) => {
                       const isSelected = selectedExId === ex.id;
                       return (
@@ -1972,7 +2091,11 @@ export function WorkoutLoggerModal({
         )}
       </div>
 
-      <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent border-t border-border/80 px-4 sm:px-6 py-3 shrink-0 flex flex-row items-center justify-between sm:justify-between">
+      <DialogFooter
+        className={`mx-0 mb-0 rounded-none bg-transparent border-t border-border/80 px-4 sm:px-6 py-2.5 sm:py-3 shrink-0 flex-row items-center justify-between sm:justify-between ${
+          isCompactKeyboardHeader ? "hidden sm:flex" : "flex"
+        }`}
+      >
         <Button
           type="button"
           variant="ghost"
