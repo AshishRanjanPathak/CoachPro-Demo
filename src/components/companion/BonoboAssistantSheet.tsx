@@ -46,7 +46,7 @@ interface MessageItem {
 }
 
 export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
-  const { state, addWorkoutSets, addCheckIn, currentUser } = useAuth();
+  const { state, isAuthenticated, addWorkoutSets, addCheckIn, currentUser } = useAuth();
   const { locale, tx } = useLanguage();
   const [companion, setCompanion] = useState<CompanionState>(loadCompanionState);
   const [inputText, setInputText] = useState("");
@@ -75,6 +75,72 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
   ]);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const prevMessageCountRef = useRef<number>(messages.length);
+
+  // Hydrate persisted Bonobo AI chat history & server daily quota
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+    fetch("/api/companion/chat", { credentials: "same-origin", cache: "no-store" })
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const json = await res.json();
+        const serverMsgs = json?.data?.messages;
+        const serverQuota = json?.data?.quota;
+        if (serverQuota && typeof serverQuota.remaining === "number") {
+          setAiUsage((prev) => ({
+            ...prev,
+            remaining: serverQuota.remaining,
+            limit: serverQuota.limit || prev.limit,
+            used: Math.max(0, (serverQuota.limit || prev.limit) - serverQuota.remaining),
+            canMakeRequest: serverQuota.remaining > 0,
+          }));
+        }
+        if (Array.isArray(serverMsgs) && serverMsgs.length > 0) {
+          const formatted: MessageItem[] = serverMsgs.map(
+            (m: {
+              id: string;
+              sender: "user" | "bonobo";
+              text: string;
+              nlpResult?: BonoboNlpResult | null;
+              confirmed?: boolean;
+              rejected?: boolean;
+              source?: "gemini_api" | "local_nlp" | "guardrail_intercept";
+              timestamp: string;
+            }) => ({
+              id: m.id,
+              sender: m.sender,
+              text: m.text,
+              nlpResult: m.nlpResult || undefined,
+              confirmed: Boolean(m.confirmed),
+              rejected: Boolean(m.rejected),
+              source: m.source,
+              timestamp: new Date(m.timestamp).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            })
+          );
+          setMessages((prev) => {
+            const welcome = prev[0] || {
+              id: "welcome",
+              sender: "bonobo" as const,
+              text: tx(
+                "Yo! I'm Bonobo 🦍 Drop what you lifted after your workout, report anything sore, or just say hey.",
+                "¡Buenas! Soy Bonobo 🦍 Cuéntame qué levantaste después de entrenar, si algo duele, o saluda."
+              ),
+              timestamp: tx("Previous", "Anterior"),
+            };
+            return [welcome, ...formatted];
+          });
+        }
+      })
+      .catch(() => {
+        // Retain local history when offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentUser?.id, tx]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -203,7 +269,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
         );
 
         const bonoboMsg: MessageItem = {
-          id: `bnb-${Date.now()}`,
+          id: payload.replyMessageId || `bnb-${Date.now()}`,
           sender: "bonobo",
           text: payload.reply || localNlp.chatResponse || localNlp.summary,
           nlpResult: payload.structuredAction || localNlp,
@@ -212,7 +278,14 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
           source: payload.source
         };
 
-        setMessages(prev => [...prev, bonoboMsg]);
+        setMessages((prev) => [
+          ...prev.map((m) =>
+            m.id === userMsg.id && payload.userMessageId
+              ? { ...m, id: payload.userMessageId }
+              : m
+          ),
+          bonoboMsg,
+        ]);
 
         // Speak aloud if voice is unmuted
         if (!isVoiceMuted && payload.reply) {
@@ -264,6 +337,18 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     }
   };
 
+  const syncAiCardStatus = (messageId: string, patch: { confirmed?: boolean; rejected?: boolean }) => {
+    if (!isAuthenticated || messageId.startsWith("bnb-") || messageId === "welcome") return;
+    void fetch("/api/companion/chat", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ messageId, ...patch }),
+    }).catch(() => {
+      // Retain local status offline
+    });
+  };
+
   // Athlete Confirms Workout Logging
   const handleConfirmWorkout = (msgId: string, exercises: ParsedWorkoutExercise[]) => {
     soundController.playLevelUp();
@@ -293,6 +378,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     setMessages(prev =>
       prev.map(m => (m.id === msgId ? { ...m, confirmed: true } : m))
     );
+    syncAiCardStatus(msgId, { confirmed: true });
   };
 
   // Athlete Confirms Injury / Recovery Triage
@@ -314,6 +400,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     setMessages(prev =>
       prev.map(m => (m.id === msgId ? { ...m, confirmed: true } : m))
     );
+    syncAiCardStatus(msgId, { confirmed: true });
   };
 
   // Discard parsed card
@@ -322,6 +409,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     setMessages(prev =>
       prev.map(m => (m.id === msgId ? { ...m, rejected: true } : m))
     );
+    syncAiCardStatus(msgId, { rejected: true });
   };
 
   // Seamless Hands-Free Voice Input Toggle

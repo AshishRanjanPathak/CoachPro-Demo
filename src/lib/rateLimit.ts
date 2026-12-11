@@ -63,6 +63,45 @@ export async function checkDistributedRateLimit(
   }
 }
 
+export async function peekDistributedRateLimit(
+  identifier: string,
+  config: RateLimitConfig = { maxRequests: 60, windowMs: 60_000 }
+): Promise<RateLimitResult> {
+  const redis = getRedisClient();
+  const bucket = Math.floor(Date.now() / config.windowMs);
+  const reset = (bucket + 1) * config.windowMs;
+
+  if (!redis) {
+    const now = Date.now();
+    const record = rateLimitMap.get(identifier);
+    const active = record ? record.timestamps.filter((t) => t > now - config.windowMs).length : 0;
+    return {
+      success: active < config.maxRequests,
+      limit: config.maxRequests,
+      remaining: Math.max(0, config.maxRequests - active),
+      reset,
+    };
+  }
+
+  try {
+    const raw = await redis.get<number>(`coachpro:rl:${bucket}:${identifier}`);
+    const count = typeof raw === "number" ? raw : Number(raw || 0);
+    return {
+      success: count < config.maxRequests,
+      limit: config.maxRequests,
+      remaining: Math.max(0, config.maxRequests - count),
+      reset,
+    };
+  } catch {
+    return {
+      success: true,
+      limit: config.maxRequests,
+      remaining: config.maxRequests,
+      reset,
+    };
+  }
+}
+
 interface RateLimitRecord {
   timestamps: number[];
 }

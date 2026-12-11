@@ -52,10 +52,16 @@ import { validateEnv } from "../lib/env";
 import {
   workoutSetInputSchema,
   batchWorkoutSetsInputSchema,
+  deleteWorkoutSetsInputSchema,
   checkInInputSchema,
   createProgramInputSchema,
   injuryRecoveryInputSchema,
   athleteProfileUpdateSchema,
+  chatMessageInputSchema,
+  coachNoteInputSchema,
+  userProfileUpdateSchema,
+  bonoboChatPatchSchema,
+  companionStateSyncSchema,
 } from "../lib/schemas";
 import {
   normalizeCheckInInjuries,
@@ -75,6 +81,8 @@ import vercelConfig from "../../vercel.json";
 import { parseBonoboNaturalLanguage } from "../lib/bonoboNlp";
 import {
   addCompanionXp,
+  clearCompanionState,
+  hydrateCompanionFromSeed,
   saveCompanionState,
   loadCompanionState,
   awardEarnedBananas,
@@ -1674,6 +1682,72 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       profilePatchValid.success &&
       !profilePatchInvalid.success,
     "Multi-injury check-in normalization/recovery summary and athlete biometric update schemas behave strictly"
+  );
+
+  // Full backend persistence contracts: workout undo UUIDs, chat messages, AI history, notes, programs, user avatars & companion seed hydration
+  const chatValid = chatMessageInputSchema.safeParse({
+    recipientId: "usr-coach-1",
+    content: "Finished squats, felt strong today!",
+  });
+  const noteValid = coachNoteInputSchema.safeParse({
+    athleteId: "ath-1",
+    content: "Increase squat top set by 2.5kg next week.",
+    isPrivate: true,
+  });
+  const avatarValid = userProfileUpdateSchema.safeParse({
+    name: "Pablo Pazos",
+    avatarUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  });
+  const avatarXssRejected = userProfileUpdateSchema.safeParse({
+    avatarUrl: "javascript:alert(1)",
+  });
+  const setUndoValid = deleteWorkoutSetsInputSchema.safeParse({
+    setIds: ["550e8400-e29b-41d4-a716-446655440000"],
+  });
+  const aiPatchValid = bonoboChatPatchSchema.safeParse({
+    messageId: "550e8400-e29b-41d4-a716-446655440001",
+    confirmed: true,
+  });
+  const companionSyncValid = companionStateSyncSchema.safeParse({
+    level: 3,
+    xp: 45,
+    bananaInventory: 5,
+    streakFreezeCount: 2,
+    completedWorkoutDates: ["2026-12-10", "2026-12-11"],
+  });
+  clearCompanionState();
+  const hydratedComp = hydrateCompanionFromSeed({
+    level: 4,
+    xp: 60,
+    bananas: 7,
+    streakShields: 2,
+    hydratedDate: "2026-12-11",
+    extraState: {
+      mode: "gamified",
+      equippedHeadwear: "scouter",
+    },
+    completedWorkoutDates: ["2026-12-09", "2026-12-11"],
+  });
+  clearCompanionState();
+
+  assert(
+    Boolean(dbSchema.chatMessages) &&
+      Boolean(dbSchema.bonoboChatMessages) &&
+      Boolean(dbSchema.coachNotes) &&
+      Boolean(dbSchema.trainingPrograms) &&
+      chatValid.success &&
+      noteValid.success &&
+      avatarValid.success &&
+      !avatarXssRejected.success &&
+      setUndoValid.success &&
+      aiPatchValid.success &&
+      companionSyncValid.success &&
+      hydratedComp.level === 4 &&
+      hydratedComp.xp === 60 &&
+      hydratedComp.bananaInventory === 7 &&
+      hydratedComp.equippedHeadwear === "scouter" &&
+      (hydratedComp.completedWorkoutDates?.includes("2026-12-11") ?? false),
+    "Postgres schema tables, API contracts, XSS avatar guard, and Bonobo companion seed hydration pass end-to-end"
   );
 
   return { passed, failed, results };

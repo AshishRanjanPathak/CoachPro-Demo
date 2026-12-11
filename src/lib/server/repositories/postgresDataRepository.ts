@@ -1,9 +1,14 @@
-import { and, desc, eq, inArray, like } from "drizzle-orm";
-import { getDb } from "@/db";
+import { and, asc, desc, eq, inArray, like } from "drizzle-orm";
+import { getDb, getRawNeonSql, isDatabaseConfigured } from "@/db";
 import {
   atletaCheckins,
+  bonoboChatMessages,
+  bonoboCompanion,
+  chatMessages,
+  coachNotes,
   dolenciasAtleta,
   futbolistas,
+  trainingPrograms,
   users,
   workoutSets,
 } from "@/db/schema";
@@ -15,12 +20,147 @@ import {
 import type {
   AthleteProfileUpdateInput,
   CheckInInput,
+  CompanionStateSyncInput,
   WorkoutSetInput,
 } from "@/lib/schemas";
 import { sha256Hex, type SessionPayload } from "@/lib/server/authCrypto";
-import type { ActiveInjuryEntry, CheckIn, WorkoutSet } from "@/types";
+import { INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
+import { calculateEstimated1RM } from "@/lib/utils";
+import type {
+  ActiveInjuryEntry,
+  CheckIn,
+  CoachNote,
+  Message,
+  Program,
+  ProgramDay,
+  WorkoutSet,
+} from "@/types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let extendedSchemaPromise: Promise<void> | null = null;
+
+/**
+ * Ensures additive columns and tables exist in Neon Postgres without requiring
+ * manual `drizzle-kit push` before Vercel deploys take traffic.
+ */
+export async function ensureExtendedBackendSchema(): Promise<void> {
+  if (!isDatabaseConfigured()) return;
+  if (!extendedSchemaPromise) {
+    extendedSchemaPromise = (async () => {
+      const sql = getRawNeonSql();
+      await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+      await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS estatus VARCHAR(24) NOT NULL DEFAULT 'active'`;
+      await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS assigned_program_id VARCHAR(80) NOT NULL DEFAULT 'prog-1'`;
+      await sql`ALTER TABLE bonobo_companion ADD COLUMN IF NOT EXISTS extra_state JSONB`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS workout_sets (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
+          exercise_id VARCHAR(80) NOT NULL,
+          exercise_name VARCHAR(160) NOT NULL,
+          set_number INTEGER NOT NULL DEFAULT 1,
+          prescribed_weight_kg NUMERIC(6,2),
+          prescribed_reps VARCHAR(32),
+          completed_weight_kg NUMERIC(6,2) NOT NULL DEFAULT 0,
+          completed_reps INTEGER NOT NULL DEFAULT 0,
+          completed_minutes NUMERIC(6,2),
+          completed_distance_km NUMERIC(6,2),
+          is_bodyweight_only BOOLEAN NOT NULL DEFAULT false,
+          rpe NUMERIC(3,1),
+          is_pr BOOLEAN NOT NULL DEFAULT false,
+          notes TEXT,
+          idempotency_key VARCHAR(120),
+          completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_workout_sets_fid_date ON workout_sets(futbolista_id, completed_at)`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS uk_workout_sets_idempotency ON workout_sets(futbolista_id, idempotency_key)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
+          sender_user_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+          sender_role VARCHAR(20) NOT NULL,
+          sender_name VARCHAR(120) NOT NULL,
+          content TEXT NOT NULL,
+          is_nudge BOOLEAN NOT NULL DEFAULT false,
+          is_read BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_chat_messages_fid ON chat_messages(futbolista_id, created_at)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS bonobo_chat_messages (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+          sender VARCHAR(20) NOT NULL,
+          text TEXT NOT NULL,
+          nlp_result JSONB,
+          confirmed BOOLEAN NOT NULL DEFAULT false,
+          rejected BOOLEAN NOT NULL DEFAULT false,
+          source VARCHAR(30),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_bonobo_chat_user ON bonobo_chat_messages(user_id, created_at)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS coach_notes (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
+          coach_user_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+          author_name VARCHAR(120) NOT NULL,
+          content TEXT NOT NULL,
+          is_private BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_coach_notes_fid ON coach_notes(futbolista_id, created_at)`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS training_programs (
+          id VARCHAR(80) PRIMARY KEY,
+          coach_id VARCHAR(80) NOT NULL,
+          coach_name VARCHAR(120) NOT NULL,
+          title VARCHAR(140) NOT NULL,
+          description TEXT NOT NULL,
+          target_weeks INTEGER NOT NULL DEFAULT 4,
+          level VARCHAR(24) NOT NULL DEFAULT 'intermediate',
+          days JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+    })().catch((err) => {
+      extendedSchemaPromise = null;
+      throw err;
+    });
+  }
+  await extendedSchemaPromise;
+}
+
+export async function resolveUserUuidForPostgres(session: SessionPayload): Promise<string | null> {
+  const db = getDb();
+  if (UUID_RE.test(session.userId)) {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, session.userId))
+      .limit(1);
+    if (row) return row.id;
+  }
+
+  const [byEmail] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, session.email.toLowerCase()))
+    .limit(1);
+  return byEmail?.id || null;
+}
 
 export async function resolveAthleteUuidForPostgres(
   session: SessionPayload,
@@ -126,6 +266,7 @@ export async function persistCheckInToPostgres(params: {
   requestedAthleteId?: string;
   input: CheckInInput;
 }): Promise<(CheckIn & { activeInjuries?: ActiveInjuryEntry[] }) | null> {
+  await ensureExtendedBackendSchema();
   const resolved = await resolveAthleteUuidForPostgres(
     params.session,
     params.requestedAthleteId
@@ -203,6 +344,11 @@ export async function persistCheckInToPostgres(params: {
   }
 
   const activeInjuries = await fetchActiveInjuriesFromPostgres(resolved.futbolistaId);
+  await db
+    .update(futbolistas)
+    .set({ estatus: activeInjuries.length > 0 ? "needs_attention" : "active" })
+    .where(eq(futbolistas.id, resolved.futbolistaId));
+
   const summaryLoc =
     normalizedInjuries.length > 0
       ? normalizedInjuries.map((i) => i.location).join(" • ")
@@ -239,6 +385,7 @@ export async function resolveAthleteInjuriesInPostgres(params: {
   recoveredCount: number;
   activeInjuries: ActiveInjuryEntry[];
 } | null> {
+  await ensureExtendedBackendSchema();
   const resolved = await resolveAthleteUuidForPostgres(
     params.session,
     params.requestedAthleteId
@@ -287,6 +434,11 @@ export async function resolveAthleteInjuriesInPostgres(params: {
   }
 
   const remainingActive = await fetchActiveInjuriesFromPostgres(resolved.futbolistaId);
+  await db
+    .update(futbolistas)
+    .set({ estatus: remainingActive.length > 0 ? "needs_attention" : "active" })
+    .where(eq(futbolistas.id, resolved.futbolistaId));
+
   return {
     athleteId: resolved.futbolistaId,
     recoveredCount: targetIds.length,
@@ -305,7 +457,10 @@ export async function persistAthleteProfileToPostgres(params: {
   age: number;
   trainingGoal: string;
   squad: string;
+  status: "active" | "needs_attention" | "inactive";
+  assignedProgramId: string;
 } | null> {
+  await ensureExtendedBackendSchema();
   const resolved = await resolveAthleteUuidForPostgres(
     params.session,
     params.requestedAthleteId
@@ -318,6 +473,8 @@ export async function persistAthleteProfileToPostgres(params: {
     edad?: number;
     trainingGoal?: string;
     squad?: string;
+    estatus?: string;
+    assignedProgramId?: string;
   } = {};
 
   if (typeof params.updates.weightKg === "number" && Number.isFinite(params.updates.weightKg)) {
@@ -335,6 +492,14 @@ export async function persistAthleteProfileToPostgres(params: {
   if (typeof params.updates.squad === "string" && params.updates.squad.trim().length > 0) {
     patch.squad = params.updates.squad.trim().slice(0, 60);
   }
+  if (params.session.role === "coach") {
+    if (params.updates.status) {
+      patch.estatus = params.updates.status;
+    }
+    if (params.updates.assignedProgramId) {
+      patch.assignedProgramId = params.updates.assignedProgramId.trim().slice(0, 80);
+    }
+  }
 
   const db = getDb();
   const [updated] =
@@ -351,6 +516,11 @@ export async function persistAthleteProfileToPostgres(params: {
           .limit(1);
 
   if (!updated) return null;
+  const safeStatus: "active" | "needs_attention" | "inactive" =
+    updated.estatus === "needs_attention" || updated.estatus === "inactive"
+      ? updated.estatus
+      : "active";
+
   return {
     id: updated.id,
     weightKg: Number(updated.pesoKg),
@@ -358,6 +528,47 @@ export async function persistAthleteProfileToPostgres(params: {
     age: updated.edad,
     trainingGoal: updated.trainingGoal || "",
     squad: updated.squad,
+    status: safeStatus,
+    assignedProgramId: updated.assignedProgramId || "prog-1",
+  };
+}
+
+export async function updateUserProfileInPostgres(params: {
+  session: SessionPayload;
+  name?: string;
+  avatarUrl?: string;
+}): Promise<{ id: string; name: string; avatarUrl?: string | null } | null> {
+  await ensureExtendedBackendSchema();
+  const userUuid = await resolveUserUuidForPostgres(params.session);
+  if (!userUuid) return null;
+
+  const db = getDb();
+  const patch: { nombre?: string; avatarUrl?: string | null } = {};
+  if (params.name && params.name.trim().length > 0) {
+    patch.nombre = params.name.trim().slice(0, 120);
+  }
+  if (params.avatarUrl !== undefined) {
+    patch.avatarUrl = params.avatarUrl;
+  }
+
+  const [updated] =
+    Object.keys(patch).length > 0
+      ? await db.update(users).set(patch).where(eq(users.id, userUuid)).returning()
+      : await db.select().from(users).where(eq(users.id, userUuid)).limit(1);
+
+  if (!updated) return null;
+
+  if (patch.nombre && updated.futbolistaId) {
+    await db
+      .update(futbolistas)
+      .set({ nombreCompleto: patch.nombre })
+      .where(eq(futbolistas.id, updated.futbolistaId));
+  }
+
+  return {
+    id: updated.id,
+    name: updated.nombre,
+    avatarUrl: updated.avatarUrl,
   };
 }
 
@@ -387,6 +598,7 @@ export async function persistWorkoutSetsToPostgres(params: {
   sets: WorkoutSetInput[];
   idempotencyKey?: string;
 }): Promise<WorkoutSet[] | null> {
+  await ensureExtendedBackendSchema();
   const resolved = await resolveAthleteUuidForPostgres(
     params.session,
     params.requestedAthleteId
@@ -407,45 +619,116 @@ export async function persistWorkoutSetsToPostgres(params: {
           eq(workoutSets.futbolistaId, resolved.futbolistaId),
           like(workoutSets.idempotencyKey, `${safeBatchPrefix}:%`)
         )
-      );
+      )
+      .orderBy(asc(workoutSets.completedAt));
     if (existing.length > 0) {
       return existing.map(mapWorkoutRow);
     }
   }
 
+  // Determine prior best Epley 1RM per exercise so weighted lifts logged via Path/Chat also record real PRs
+  const priorSets = await db
+    .select({
+      exerciseName: workoutSets.exerciseName,
+      completedWeightKg: workoutSets.completedWeightKg,
+      completedReps: workoutSets.completedReps,
+    })
+    .from(workoutSets)
+    .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
+    .limit(500);
+
+  const bestByExercise = new Map<string, number>();
+  for (const prev of priorSets) {
+    const w = Number(prev.completedWeightKg);
+    const r = prev.completedReps;
+    const est = w > 0 && r > 0 ? calculateEstimated1RM(w, r) : 0;
+    const key = prev.exerciseName.trim().toLowerCase();
+    if (est > (bestByExercise.get(key) ?? 0)) {
+      bestByExercise.set(key, est);
+    }
+  }
+
+  const valuesToInsert = params.sets.map((s, idx) => {
+    const completedW = s.completedWeightKg ?? s.weight ?? 0;
+    const completedR = s.completedReps ?? s.reps ?? 0;
+    const key = s.exerciseName.trim().toLowerCase();
+    const est = !s.isBodyweightOnly && completedW > 0 && completedR > 0
+      ? calculateEstimated1RM(completedW, completedR)
+      : 0;
+    const prevBest = bestByExercise.get(key) ?? 0;
+    const computedIsPr =
+      Boolean(s.isPr) ||
+      (est > 0 && (prevBest === 0 || est > prevBest));
+    if (est > prevBest) {
+      bestByExercise.set(key, est);
+    }
+
+    return {
+      ...(s.id && UUID_RE.test(s.id) ? { id: s.id } : {}),
+      futbolistaId: resolved.futbolistaId,
+      exerciseId: s.exerciseId,
+      exerciseName: s.exerciseName,
+      setNumber: s.setNumber,
+      prescribedWeightKg:
+        s.prescribedWeightKg !== undefined ? String(s.prescribedWeightKg) : null,
+      prescribedReps: s.prescribedReps !== undefined ? String(s.prescribedReps) : null,
+      completedWeightKg: String(completedW),
+      completedReps: completedR,
+      completedMinutes: s.completedMinutes !== undefined ? String(s.completedMinutes) : null,
+      completedDistanceKm:
+        s.completedDistanceKm !== undefined ? String(s.completedDistanceKm) : null,
+      isBodyweightOnly: Boolean(s.isBodyweightOnly),
+      rpe: s.rpe !== undefined ? String(s.rpe) : null,
+      isPr: computedIsPr,
+      notes: s.notes || null,
+      idempotencyKey: safeBatchPrefix ? `${safeBatchPrefix}:${idx}` : null,
+    };
+  });
+
   const inserted = await db
     .insert(workoutSets)
-    .values(
-      params.sets.map((s, idx) => ({
-        futbolistaId: resolved.futbolistaId,
-        exerciseId: s.exerciseId,
-        exerciseName: s.exerciseName,
-        setNumber: s.setNumber,
-        prescribedWeightKg:
-          s.prescribedWeightKg !== undefined ? String(s.prescribedWeightKg) : null,
-        prescribedReps: s.prescribedReps !== undefined ? String(s.prescribedReps) : null,
-        completedWeightKg: String(s.completedWeightKg ?? 0),
-        completedReps: s.completedReps ?? 0,
-        completedMinutes: s.completedMinutes !== undefined ? String(s.completedMinutes) : null,
-        completedDistanceKm:
-          s.completedDistanceKm !== undefined ? String(s.completedDistanceKm) : null,
-        isBodyweightOnly: Boolean(s.isBodyweightOnly),
-        rpe: s.rpe !== undefined ? String(s.rpe) : null,
-        isPr: Boolean(s.isPr),
-        notes: s.notes || null,
-        idempotencyKey: safeBatchPrefix ? `${safeBatchPrefix}:${idx}` : null,
-      }))
-    )
+    .values(valuesToInsert)
+    .onConflictDoNothing({ target: workoutSets.id })
     .returning();
 
   return inserted.map(mapWorkoutRow);
 }
 
+export async function deleteWorkoutSetsFromPostgres(params: {
+  session: SessionPayload;
+  requestedAthleteId?: string;
+  setIds: string[];
+}): Promise<number> {
+  await ensureExtendedBackendSchema();
+  const validUuids = params.setIds.filter((id) => UUID_RE.test(id));
+  if (validUuids.length === 0) return 0;
+
+  const resolved = await resolveAthleteUuidForPostgres(
+    params.session,
+    params.requestedAthleteId
+  );
+  if (!resolved) return 0;
+
+  const db = getDb();
+  const deleted = await db
+    .delete(workoutSets)
+    .where(
+      and(
+        eq(workoutSets.futbolistaId, resolved.futbolistaId),
+        inArray(workoutSets.id, validUuids)
+      )
+    )
+    .returning({ id: workoutSets.id });
+
+  return deleted.length;
+}
+
 export async function fetchRecentWorkoutSetsFromPostgres(
   futbolistaId: string,
-  limit = 50
+  limit = 150
 ): Promise<WorkoutSet[]> {
   if (!UUID_RE.test(futbolistaId)) return [];
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const rows = await db
     .select()
@@ -453,17 +736,495 @@ export async function fetchRecentWorkoutSetsFromPostgres(
     .where(eq(workoutSets.futbolistaId, futbolistaId))
     .orderBy(desc(workoutSets.completedAt))
     .limit(limit);
-  return rows.map(mapWorkoutRow);
+  return rows.reverse().map(mapWorkoutRow);
 }
 
 export async function fetchAllRecentWorkoutSetsFromPostgres(
-  limit = 300
+  limit = 400
 ): Promise<WorkoutSet[]> {
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const rows = await db
     .select()
     .from(workoutSets)
     .orderBy(desc(workoutSets.completedAt))
     .limit(limit);
-  return rows.map(mapWorkoutRow);
+  return rows.reverse().map(mapWorkoutRow);
+}
+
+function mapChatRowForPerspective(
+  row: typeof chatMessages.$inferSelect,
+  session: SessionPayload,
+  athleteUserId?: string
+): Message {
+  const isCoachSender = row.senderRole === "coach";
+  if (session.role === "coach") {
+    return {
+      id: row.id,
+      conversationId: `conv-${row.futbolistaId}`,
+      senderId: isCoachSender ? session.userId : row.futbolistaId,
+      senderName: row.senderName,
+      senderRole: isCoachSender ? "coach" : "athlete",
+      recipientId: isCoachSender ? row.futbolistaId : session.userId,
+      content: row.content,
+      timestamp: row.createdAt.toISOString().replace("T", " ").substring(0, 16),
+      isRead: row.isRead,
+    };
+  }
+
+  const selfId = athleteUserId || session.userId;
+  return {
+    id: row.id,
+    conversationId: `conv-${row.futbolistaId}`,
+    senderId: isCoachSender ? "usr-coach-1" : selfId,
+    senderName: row.senderName,
+    senderRole: isCoachSender ? "coach" : "athlete",
+    recipientId: isCoachSender ? selfId : "usr-coach-1",
+    content: row.content,
+    timestamp: row.createdAt.toISOString().replace("T", " ").substring(0, 16),
+    isRead: row.isRead,
+  };
+}
+
+export async function persistChatMessageToPostgres(params: {
+  session: SessionPayload;
+  requestedAthleteId?: string;
+  content: string;
+  isNudge?: boolean;
+}): Promise<Message | null> {
+  await ensureExtendedBackendSchema();
+  const targetAthleteId =
+    params.session.role === "athlete" ? undefined : params.requestedAthleteId;
+  const resolved = await resolveAthleteUuidForPostgres(params.session, targetAthleteId);
+  if (!resolved) return null;
+
+  const senderUuid = await resolveUserUuidForPostgres(params.session);
+  const db = getDb();
+  const [inserted] = await db
+    .insert(chatMessages)
+    .values({
+      futbolistaId: resolved.futbolistaId,
+      senderUserId: senderUuid,
+      senderRole: params.session.role === "coach" ? "coach" : "athlete",
+      senderName: params.session.name,
+      content: params.content,
+      isNudge: Boolean(params.isNudge),
+      isRead: false,
+    })
+    .returning();
+
+  return mapChatRowForPerspective(inserted, params.session, params.session.userId);
+}
+
+export async function fetchChatMessagesFromPostgres(
+  session: SessionPayload,
+  athleteFutbolistaId?: string
+): Promise<Message[]> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+
+  if (session.role === "coach") {
+    const rows = await db
+      .select()
+      .from(chatMessages)
+      .orderBy(desc(chatMessages.createdAt))
+      .limit(250);
+    return rows.reverse().map((r) => mapChatRowForPerspective(r, session));
+  }
+
+  if (session.role === "athlete") {
+    const resolvedId =
+      athleteFutbolistaId && UUID_RE.test(athleteFutbolistaId)
+        ? athleteFutbolistaId
+        : (await resolveAthleteUuidForPostgres(session))?.futbolistaId;
+    if (!resolvedId) return [];
+
+    const rows = await db
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.futbolistaId, resolvedId))
+      .orderBy(desc(chatMessages.createdAt))
+      .limit(120);
+    return rows.reverse().map((r) => mapChatRowForPerspective(r, session, session.userId));
+  }
+
+  return [];
+}
+
+export async function persistCoachNoteToPostgres(params: {
+  session: SessionPayload;
+  athleteId: string;
+  content: string;
+  isPrivate: boolean;
+}): Promise<CoachNote | null> {
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(params.session, params.athleteId);
+  if (!resolved) return null;
+
+  const coachUuid = await resolveUserUuidForPostgres(params.session);
+  const db = getDb();
+  const [inserted] = await db
+    .insert(coachNotes)
+    .values({
+      futbolistaId: resolved.futbolistaId,
+      coachUserId: coachUuid,
+      authorName: params.session.name,
+      content: params.content,
+      isPrivate: params.isPrivate,
+    })
+    .returning();
+
+  return {
+    id: inserted.id,
+    athleteId: inserted.futbolistaId,
+    coachId: params.session.userId,
+    authorName: inserted.authorName,
+    content: inserted.content,
+    isPrivate: inserted.isPrivate,
+    createdAt: inserted.createdAt.toISOString(),
+  };
+}
+
+export async function fetchCoachNotesFromPostgres(
+  session: SessionPayload,
+  athleteFutbolistaId?: string
+): Promise<CoachNote[]> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+
+  if (session.role === "coach") {
+    const rows = await db
+      .select()
+      .from(coachNotes)
+      .orderBy(desc(coachNotes.createdAt))
+      .limit(200);
+    return rows.map((r) => ({
+      id: r.id,
+      athleteId: r.futbolistaId,
+      coachId: r.coachUserId || session.userId,
+      authorName: r.authorName,
+      content: r.content,
+      isPrivate: r.isPrivate,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  if (session.role === "athlete") {
+    const resolvedId =
+      athleteFutbolistaId && UUID_RE.test(athleteFutbolistaId)
+        ? athleteFutbolistaId
+        : (await resolveAthleteUuidForPostgres(session))?.futbolistaId;
+    if (!resolvedId) return [];
+
+    const rows = await db
+      .select()
+      .from(coachNotes)
+      .where(
+        and(eq(coachNotes.futbolistaId, resolvedId), eq(coachNotes.isPrivate, false))
+      )
+      .orderBy(desc(coachNotes.createdAt))
+      .limit(60);
+    return rows.map((r) => ({
+      id: r.id,
+      athleteId: r.futbolistaId,
+      coachId: r.coachUserId || "usr-coach-1",
+      authorName: r.authorName,
+      content: r.content,
+      isPrivate: r.isPrivate,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  return [];
+}
+
+export async function fetchProgramsFromPostgres(): Promise<Program[]> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+  let rows = await db
+    .select()
+    .from(trainingPrograms)
+    .orderBy(asc(trainingPrograms.createdAt));
+
+  if (rows.length === 0) {
+    const base = INITIAL_PROGRAMS[0];
+    await db
+      .insert(trainingPrograms)
+      .values({
+        id: base.id,
+        coachId: base.coachId,
+        coachName: base.coachName,
+        title: base.title,
+        description: base.description,
+        targetWeeks: base.targetWeeks,
+        level: base.level,
+        days: base.days,
+      })
+      .onConflictDoNothing({ target: trainingPrograms.id });
+
+    rows = await db
+      .select()
+      .from(trainingPrograms)
+      .orderBy(asc(trainingPrograms.createdAt));
+  }
+
+  return rows.map((r) => ({
+    id: r.id,
+    coachId: r.coachId,
+    coachName: r.coachName,
+    title: r.title,
+    description: r.description,
+    targetWeeks: r.targetWeeks,
+    level:
+      r.level === "beginner" || r.level === "advanced" ? r.level : "intermediate",
+    days: Array.isArray(r.days) ? (r.days as ProgramDay[]) : [],
+  }));
+}
+
+export async function upsertProgramInPostgres(program: Program): Promise<Program> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+  const [saved] = await db
+    .insert(trainingPrograms)
+    .values({
+      id: program.id,
+      coachId: program.coachId,
+      coachName: program.coachName,
+      title: program.title,
+      description: program.description,
+      targetWeeks: program.targetWeeks,
+      level: program.level,
+      days: program.days,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: trainingPrograms.id,
+      set: {
+        title: program.title,
+        description: program.description,
+        targetWeeks: program.targetWeeks,
+        level: program.level,
+        days: program.days,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+
+  return {
+    id: saved.id,
+    coachId: saved.coachId,
+    coachName: saved.coachName,
+    title: saved.title,
+    description: saved.description,
+    targetWeeks: saved.targetWeeks,
+    level:
+      saved.level === "beginner" || saved.level === "advanced"
+        ? saved.level
+        : "intermediate",
+    days: Array.isArray(saved.days) ? (saved.days as ProgramDay[]) : [],
+  };
+}
+
+export async function deleteProgramFromPostgres(programId: string): Promise<boolean> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+  const deleted = await db
+    .delete(trainingPrograms)
+    .where(eq(trainingPrograms.id, programId))
+    .returning({ id: trainingPrograms.id });
+  return deleted.length > 0;
+}
+
+export interface PersistedBonoboChatItem {
+  id: string;
+  sender: "user" | "bonobo";
+  text: string;
+  nlpResult?: Record<string, unknown> | null;
+  confirmed: boolean;
+  rejected: boolean;
+  source?: string | null;
+  timestamp: string;
+}
+
+export async function fetchBonoboChatHistoryFromPostgres(
+  session: SessionPayload,
+  limit = 60
+): Promise<PersistedBonoboChatItem[]> {
+  await ensureExtendedBackendSchema();
+  const userUuid = await resolveUserUuidForPostgres(session);
+  if (!userUuid) return [];
+
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(bonoboChatMessages)
+    .where(eq(bonoboChatMessages.userId, userUuid))
+    .orderBy(desc(bonoboChatMessages.createdAt))
+    .limit(limit);
+
+  return rows.reverse().map((r) => ({
+    id: r.id,
+    sender: r.sender === "user" ? "user" : "bonobo",
+    text: r.text,
+    nlpResult: (r.nlpResult as Record<string, unknown> | null) ?? null,
+    confirmed: r.confirmed,
+    rejected: r.rejected,
+    source: r.source,
+    timestamp: r.createdAt.toISOString(),
+  }));
+}
+
+export async function appendBonoboChatTurnToPostgres(params: {
+  session: SessionPayload;
+  userText: string;
+  bonoboReply: string;
+  nlpResult?: Record<string, unknown> | null;
+  source: string;
+}): Promise<{ userMessageId: string; replyMessageId: string } | null> {
+  await ensureExtendedBackendSchema();
+  const userUuid = await resolveUserUuidForPostgres(params.session);
+  if (!userUuid) return null;
+
+  const db = getDb();
+  const now = new Date();
+  const replyTime = new Date(now.getTime() + 10);
+
+  const [userMsg] = await db
+    .insert(bonoboChatMessages)
+    .values({
+      userId: userUuid,
+      sender: "user",
+      text: params.userText,
+      confirmed: false,
+      rejected: false,
+      createdAt: now,
+    })
+    .returning({ id: bonoboChatMessages.id });
+
+  const [botMsg] = await db
+    .insert(bonoboChatMessages)
+    .values({
+      userId: userUuid,
+      sender: "bonobo",
+      text: params.bonoboReply,
+      nlpResult: params.nlpResult ?? null,
+      confirmed: false,
+      rejected: false,
+      source: params.source,
+      createdAt: replyTime,
+    })
+    .returning({ id: bonoboChatMessages.id });
+
+  return {
+    userMessageId: userMsg.id,
+    replyMessageId: botMsg.id,
+  };
+}
+
+export async function updateBonoboChatMessageStatusInPostgres(params: {
+  session: SessionPayload;
+  messageId: string;
+  confirmed?: boolean;
+  rejected?: boolean;
+}): Promise<boolean> {
+  if (!UUID_RE.test(params.messageId)) return false;
+  await ensureExtendedBackendSchema();
+  const userUuid = await resolveUserUuidForPostgres(params.session);
+  if (!userUuid) return false;
+
+  const db = getDb();
+  const patch: { confirmed?: boolean; rejected?: boolean } = {};
+  if (params.confirmed !== undefined) patch.confirmed = params.confirmed;
+  if (params.rejected !== undefined) patch.rejected = params.rejected;
+  if (Object.keys(patch).length === 0) return false;
+
+  const updated = await db
+    .update(bonoboChatMessages)
+    .set(patch)
+    .where(
+      and(
+        eq(bonoboChatMessages.id, params.messageId),
+        eq(bonoboChatMessages.userId, userUuid)
+      )
+    )
+    .returning({ id: bonoboChatMessages.id });
+
+  return updated.length > 0;
+}
+
+export async function upsertCompanionStateInPostgres(params: {
+  session: SessionPayload;
+  state: CompanionStateSyncInput;
+}): Promise<boolean> {
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(params.session);
+  if (!resolved) return false;
+
+  const db = getDb();
+  const hydratedDate = params.state.hasHydratedToday
+    ? new Date().toISOString().slice(0, 10)
+    : null;
+  const stageName =
+    params.state.level >= 7
+      ? "Apex Bonobo"
+      : params.state.level >= 5
+        ? "Super Bonobo"
+        : params.state.level >= 3
+          ? "Iron Ape"
+          : "Rookie";
+
+  const extraState = {
+    xpToNextLevel: params.state.xpToNextLevel ?? 100,
+    totalXp: params.state.totalXp ?? params.state.xp,
+    mood: params.state.mood ?? "happy",
+    mode: params.state.mode ?? "gamified",
+    theme: params.state.theme ?? "jungle",
+    equippedHeadwear: params.state.equippedHeadwear ?? "red_headband",
+    equippedProp: params.state.equippedProp ?? "tiny_dumbbell",
+    unlockedHeadwear: params.state.unlockedHeadwear ?? ["none", "red_headband"],
+    unlockedProps: params.state.unlockedProps ?? ["none", "banana", "tiny_dumbbell"],
+    unlockedThemes: params.state.unlockedThemes ?? ["obsidian", "jungle"],
+    selectedForm: params.state.selectedForm ?? "auto",
+    totalBananasEarned: params.state.totalBananasEarned ?? params.state.bananaInventory,
+    snacksFedToday: params.state.snacksFedToday ?? 0,
+    lastFedDate: params.state.lastFedDate ?? new Date().toISOString().slice(0, 10),
+    waterStreakDays: params.state.waterStreakDays ?? 0,
+    hasHydratedToday: Boolean(params.state.hasHydratedToday),
+    dailyXpToday: params.state.dailyXpToday ?? 0,
+    dailyXpGoal: params.state.dailyXpGoal ?? 80,
+    claimedBonusChestWeek: params.state.claimedBonusChestWeek,
+    completedWorkoutDates: params.state.completedWorkoutDates ?? [],
+    protectedRecoveryDates: params.state.protectedRecoveryDates ?? [],
+  };
+
+  await db
+    .insert(bonoboCompanion)
+    .values({
+      futbolistaId: resolved.futbolistaId,
+      nombre: params.state.name || "Barnaby",
+      nivel: params.state.level,
+      xp: params.state.xp,
+      platanos: params.state.bananaInventory,
+      fase: stageName,
+      rachaEscudos: params.state.streakFreezeCount ?? 0,
+      hidratadoFecha: hydratedDate,
+      extraState,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: bonoboCompanion.futbolistaId,
+      set: {
+        nombre: params.state.name || "Barnaby",
+        nivel: params.state.level,
+        xp: params.state.xp,
+        platanos: params.state.bananaInventory,
+        fase: stageName,
+        rachaEscudos: params.state.streakFreezeCount ?? 0,
+        hidratadoFecha: hydratedDate,
+        extraState,
+        updatedAt: new Date(),
+      },
+    });
+
+  return true;
 }

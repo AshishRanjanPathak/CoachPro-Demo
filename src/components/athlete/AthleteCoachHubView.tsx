@@ -40,7 +40,7 @@ export function AthleteCoachHubView({
 
   const todayCompleted =
     session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
-  const streakDays = athlete?.currentStreakDays || 5;
+  const streakDays = athlete?.currentStreakDays ?? 0;
 
   const handleToggleViewMode = () => {
     const current = loadCompanionState();

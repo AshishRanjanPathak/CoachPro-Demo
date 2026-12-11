@@ -2,12 +2,19 @@ import { NextRequest } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
-import { checkDistributedRateLimit } from "@/lib/rateLimit";
+import { isDatabaseConfigured } from "@/db";
+import { checkDistributedRateLimit, peekDistributedRateLimit } from "@/lib/rateLimit";
 import { BONOBO_SYSTEM_INSTRUCTION, validateGymContext } from "@/lib/aiGuardrails";
 import { parseBonoboNaturalLanguage } from "@/lib/bonoboNlp";
 import { DAILY_AI_REQUEST_LIMIT } from "@/lib/aiQuota";
 import { getExerciseIndex } from "@/lib/exercises";
+import { bonoboChatPatchSchema } from "@/lib/schemas";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
+import {
+  appendBonoboChatTurnToPostgres,
+  fetchBonoboChatHistoryFromPostgres,
+  updateBonoboChatMessageStatusInPostgres,
+} from "@/lib/server/repositories/postgresDataRepository";
 
 const companionChatSchema = z.object({
   message: z.string().trim().min(1, "Message is required").max(800, "Message exceeds 800 characters"),
@@ -22,6 +29,49 @@ const companionChatSchema = z.object({
     .max(6)
     .optional(),
 });
+
+export const GET = withApiHandler(
+  async (req: NextRequest, { requestId, startTime }) => {
+    const session = await getSessionFromRequestAsync(req);
+    if (!session) {
+      return apiError(
+        "Authentication required to access Bonobo AI.",
+        "UNAUTHENTICATED",
+        401,
+        requestId,
+        null,
+        startTime
+      );
+    }
+
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const dailyQuotaKey = `ai_daily_${session.userId}_${todayUtc}`;
+    const peeked = await peekDistributedRateLimit(dailyQuotaKey, {
+      maxRequests: DAILY_AI_REQUEST_LIMIT,
+      windowMs: 24 * 60 * 60 * 1000,
+    });
+
+    const messages = isDatabaseConfigured()
+      ? await fetchBonoboChatHistoryFromPostgres(session, 60)
+      : [];
+
+    return apiSuccess(
+      {
+        messages,
+        quota: {
+          remaining: peeked.remaining,
+          limit: DAILY_AI_REQUEST_LIMIT,
+        },
+      },
+      requestId,
+      startTime,
+      200
+    );
+  },
+  {
+    rateLimit: { maxRequests: 60, windowMs: 60 * 1000 },
+  }
+);
 
 export const POST = withApiHandler(
   async (req: NextRequest, { requestId, startTime }) => {
@@ -41,7 +91,6 @@ export const POST = withApiHandler(
     const { message, locale, history } = companionChatSchema.parse(json);
     const activeLocale = locale || session.locale || "en";
 
-    // 1. Distributed 24h per-user quota keyed strictly by verified session.userId (ignores client-spoofed IDs)
     const todayUtc = new Date().toISOString().slice(0, 10);
     const dailyQuotaKey = `ai_daily_${session.userId}_${todayUtc}`;
     const dailyLimit = await checkDistributedRateLimit(dailyQuotaKey, {
@@ -60,12 +109,24 @@ export const POST = withApiHandler(
       );
     }
 
-    // 2. Pre-flight Gym & Prompt-Injection Guardrail (blocks spam/injection locally at 0 LLM cost)
     const guardrail = validateGymContext(message);
     if (!guardrail.isAllowed) {
+      const safeRedirect =
+        guardrail.cannedRedirect ||
+        "Let's keep our chat focused on your training, recovery, and nutrition!";
+      const persisted = isDatabaseConfigured()
+        ? await appendBonoboChatTurnToPostgres({
+            session,
+            userText: message,
+            bonoboReply: safeRedirect,
+            nlpResult: null,
+            source: "guardrail_intercept",
+          }).catch(() => null)
+        : null;
+
       return apiSuccess(
         {
-          reply: guardrail.cannedRedirect,
+          reply: safeRedirect,
           intent: "out_of_context",
           quota: {
             remaining: dailyLimit.remaining,
@@ -73,17 +134,17 @@ export const POST = withApiHandler(
           },
           structuredAction: null,
           source: "guardrail_intercept",
+          userMessageId: persisted?.userMessageId,
+          replyMessageId: persisted?.replyMessageId,
         },
         requestId,
         startTime
       );
     }
 
-    // 3. Domain exercise mapping + deterministic workout/injury fallback parser
     const exercisesCatalog = getExerciseIndex();
     const structuredNlp = parseBonoboNaturalLanguage(message, exercisesCatalog, activeLocale);
 
-    // 4. Strictly server-only GEMINI_API_KEY (client keys / x-gemini-api-key headers are ignored)
     const serverGeminiKey = process.env.GEMINI_API_KEY?.trim();
 
     let aiReply = "";
@@ -152,6 +213,16 @@ export const POST = withApiHandler(
       source = "local_nlp";
     }
 
+    const persisted = isDatabaseConfigured()
+      ? await appendBonoboChatTurnToPostgres({
+          session,
+          userText: message,
+          bonoboReply: aiReply,
+          nlpResult: structuredNlp as unknown as Record<string, unknown>,
+          source,
+        }).catch(() => null)
+      : null;
+
     return apiSuccess(
       {
         reply: aiReply,
@@ -162,6 +233,8 @@ export const POST = withApiHandler(
           limit: DAILY_AI_REQUEST_LIMIT,
         },
         source,
+        userMessageId: persisted?.userMessageId,
+        replyMessageId: persisted?.replyMessageId,
       },
       requestId,
       startTime
@@ -170,5 +243,39 @@ export const POST = withApiHandler(
   {
     rateLimit: { maxRequests: 10, windowMs: 60 * 1000 },
     botProtection: true,
+  }
+);
+
+export const PATCH = withApiHandler(
+  async (req: NextRequest, { requestId, startTime }) => {
+    const session = await getSessionFromRequestAsync(req);
+    if (!session) {
+      return apiError(
+        "Authentication required to access Bonobo AI.",
+        "UNAUTHENTICATED",
+        401,
+        requestId,
+        null,
+        startTime
+      );
+    }
+
+    const json = await req.json();
+    const parsed = bonoboChatPatchSchema.parse(json);
+
+    if (isDatabaseConfigured()) {
+      const updated = await updateBonoboChatMessageStatusInPostgres({
+        session,
+        messageId: parsed.messageId,
+        confirmed: parsed.confirmed,
+        rejected: parsed.rejected,
+      });
+      return apiSuccess({ updated }, requestId, startTime, 200);
+    }
+
+    return apiSuccess({ updated: true, localFallback: true }, requestId, startTime, 200);
+  },
+  {
+    rateLimit: { maxRequests: 60, windowMs: 60 * 1000 },
   }
 );

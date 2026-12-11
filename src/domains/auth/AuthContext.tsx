@@ -15,10 +15,11 @@ import {
   addCompanionXp,
   awardEarnedBananas,
   clearCompanionState,
-  loadCompanionState,
+  hydrateCompanionFromSeed,
   recordCompletedWorkoutDate,
   recordProtectedRecoveryDate,
-  saveCompanionState,
+  registerCompanionSyncHandler,
+  type CompanionState,
 } from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
 import {
@@ -28,6 +29,8 @@ import {
 import { getSavedLocale } from "@/lib/i18n";
 import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
+import { calculateEstimated1RM } from "@/lib/utils";
+import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 
 export interface ServerSessionUser {
   id: string;
@@ -82,6 +85,7 @@ interface AuthContextType {
   updateAthleteStatus: (athleteId: string, status: 'active' | 'needs_attention' | 'inactive') => void;
   updateAthleteProfile: (athleteId: string, updates: Partial<AthleteProfile>) => Promise<boolean>;
   updateUserProfile: (userId: string, updates: Partial<Pick<User, "name" | "avatarUrl" | "email">>) => void;
+  refreshMessages: () => Promise<void>;
   recordSecurityAudit: (action: string, target?: string) => void;
 }
 
@@ -95,6 +99,68 @@ const FALLBACK_GUEST_USER: User = {
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function createSetUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `set-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function computeLiveAthleteStats(
+  ath: AthleteProfile,
+  allSets: WorkoutSet[]
+): Pick<
+  AthleteProfile,
+  | "totalWorkoutsCompleted"
+  | "adherencePercentage"
+  | "currentStreakDays"
+  | "lastWorkoutDate"
+  | "recentPrCount"
+> {
+  const athSets = allSets.filter((s) => !s.athleteId || s.athleteId === ath.id);
+  if (athSets.length === 0) {
+    return {
+      totalWorkoutsCompleted: 0,
+      adherencePercentage: 0,
+      currentStreakDays: 0,
+      lastWorkoutDate: "",
+      recentPrCount: 0,
+    };
+  }
+  const distinctDates = Array.from(
+    new Set(athSets.map((s) => (s.completedAt ? s.completedAt.slice(0, 10) : "")).filter(Boolean))
+  ).sort();
+  const totalWorkoutsCompleted = distinctDates.length;
+  const lastWorkoutDate =
+    totalWorkoutsCompleted > 0 ? distinctDates[totalWorkoutsCompleted - 1] : "";
+  const recentPrCount = Math.max(
+    athSets.filter((s) => Boolean(s.isPr)).length,
+    buildPersonalRecordsFromSets(athSets).length
+  );
+  let currentStreakDays = totalWorkoutsCompleted > 0 ? 1 : 0;
+  for (let i = distinctDates.length - 1; i > 0; i--) {
+    const cur = new Date(`${distinctDates[i]}T00:00:00Z`).getTime();
+    const prev = new Date(`${distinctDates[i - 1]}T00:00:00Z`).getTime();
+    if (Math.round((cur - prev) / 86_400_000) <= 2) {
+      currentStreakDays += 1;
+    } else {
+      break;
+    }
+  }
+  const weeklyTarget = Math.max(1, ath.scheduledWeekdays?.length || 3);
+  const adherencePercentage = Math.min(
+    100,
+    Math.round((totalWorkoutsCompleted / weeklyTarget) * 100)
+  );
+  return {
+    totalWorkoutsCompleted,
+    adherencePercentage,
+    currentStreakDays,
+    lastWorkoutDate,
+    recentPrCount,
+  };
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<CoachProState>(loadSavedState);
@@ -111,37 +177,81 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state, isAuthenticated]);
 
+  // Persist Bonobo companion XP / bananas / cosmetics / hydration to Postgres
+  useEffect(() => {
+    if (!isAuthenticated || state.currentRole !== "athlete") {
+      registerCompanionSyncHandler(null);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    registerCompanionSyncHandler((compState: CompanionState) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void fetch("/api/companion/state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(compState),
+        }).catch(() => {
+          // Retain local companion state offline
+        });
+      }, 350);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      registerCompanionSyncHandler(null);
+    };
+  }, [isAuthenticated, state.currentRole]);
+
+  const refreshMessages = React.useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const res = await fetch("/api/messages", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const serverMessages = json?.data?.messages;
+      if (Array.isArray(serverMessages) && !json?.data?.localFallback) {
+        setState((prev) => ({
+          ...prev,
+          messages: serverMessages,
+        }));
+      }
+    } catch {
+      // Retain cached messages when offline
+    }
+  }, [isAuthenticated]);
+
   const hydrateScopedBootstrap = async (serverUser: ServerSessionUser) => {
     try {
-      const bootRes = await fetch("/api/bootstrap", { credentials: "same-origin" });
+      const bootRes = await fetch("/api/bootstrap", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
       if (!bootRes.ok) return;
       const bootJson = await bootRes.json();
       if (!bootJson?.success || !bootJson?.data?.state) return;
 
       const companionSeed = bootJson.data.companionSeed;
       if (companionSeed && serverUser.role === "athlete") {
-        const currentComp = loadCompanionState();
-        if (currentComp.xp === 0 && currentComp.level === 1 && currentComp.bananaInventory === 0) {
-          saveCompanionState({
-            ...currentComp,
-            level: companionSeed.level,
-            xp: companionSeed.xp,
-            totalXp: companionSeed.xp,
-            bananaInventory: companionSeed.bananas,
-            totalBananasEarned: companionSeed.bananas,
-            streakFreezeCount: companionSeed.streakShields,
-          });
-        }
+        hydrateCompanionFromSeed(companionSeed);
       }
 
       const incoming = bootJson.data.state as Partial<CoachProState>;
       setState((prev) => {
-        const preservedAvatars = new Map(
-          prev.users.filter((u) => u.avatarUrl).map((u) => [u.email.toLowerCase(), u.avatarUrl!])
+        const preservedCustomAvatars = new Map(
+          prev.users
+            .filter((u) => u.avatarUrl && !u.avatarUrl.startsWith("data:image/svg+xml"))
+            .map((u) => [u.email.toLowerCase(), u.avatarUrl!])
         );
         const mergedUsers = (incoming.users || []).map((u) => ({
           ...u,
-          avatarUrl: preservedAvatars.get(u.email.toLowerCase()) || u.avatarUrl,
+          avatarUrl:
+            u.avatarUrl && !u.avatarUrl.startsWith("data:image/svg+xml")
+              ? u.avatarUrl
+              : preservedCustomAvatars.get(u.email.toLowerCase()) || u.avatarUrl,
         }));
         const { state: normalized } = normalizeCoachProState({
           ...incoming,
@@ -329,6 +439,67 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setState(prev => ({ ...prev, currentRole: role }));
   };
 
+  const syncSetsBatchToServer = (setsToSync: WorkoutSet[], idempotencyKey: string) => {
+    if (!isAuthenticated || setsToSync.length === 0) return;
+    const payloadSets = setsToSync.map((s) => ({
+      id: s.id,
+      exerciseId: s.exerciseId,
+      exerciseName: s.exerciseName,
+      setNumber: s.setNumber,
+      prescribedWeightKg: s.prescribedWeightKg,
+      prescribedReps: s.prescribedReps,
+      completedWeightKg: s.completedWeightKg,
+      completedReps: s.completedReps,
+      completedMinutes: s.completedMinutes,
+      completedDistanceKm: s.completedDistanceKm,
+      isBodyweightOnly: Boolean(s.isBodyweightOnly),
+      rpe: s.rpe,
+      isPr: Boolean(s.isPr),
+    }));
+
+    void fetch("/api/workouts/batch", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "idempotency-key": idempotencyKey,
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        athleteId: setsToSync[0]?.athleteId,
+        idempotencyKey,
+        sets: payloadSets,
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const json = await res.json();
+        const serverSets = json?.data;
+        if (!Array.isArray(serverSets) || serverSets.length === 0) return;
+        const byId = new Map<string, WorkoutSet>(
+          (serverSets as WorkoutSet[]).map((sv) => [sv.id, sv])
+        );
+        setState((prev) => {
+          const reconciledSets = prev.activeSession.sets.map((localSet) =>
+            byId.get(localSet.id) || localSet
+          );
+          return {
+            ...prev,
+            activeSession: {
+              ...prev.activeSession,
+              sets: reconciledSets,
+            },
+            athletes: prev.athletes.map((ath) => ({
+              ...ath,
+              ...computeLiveAthleteStats(ath, reconciledSets),
+            })),
+          };
+        });
+      })
+      .catch(() => {
+        // Offline queue retains payload
+      });
+  };
+
   const addWorkoutSet = (setData: Omit<WorkoutSet, "id" | "completedAt">) => {
     addWorkoutSets([setData]);
   };
@@ -336,39 +507,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const addWorkoutSets = (setsData: Omit<WorkoutSet, "id" | "completedAt">[]): string[] => {
     if (setsData.length === 0) return [];
     const now = Date.now();
-    const createdSets: WorkoutSet[] = setsData.map((s, idx) => ({
-      ...s,
-      id: `set-${now}-${idx}`,
-      completedAt: new Date(now + idx * 1000).toISOString()
-    }));
-    const createdIds = createdSets.map(s => s.id);
+    const fallbackAthleteId =
+      state.activeSession.athleteId ||
+      (currentUser.role === "athlete" ? state.athletes[0]?.id : undefined);
 
-    setState(prev => {
+    // Compute local Epley PR flags immediately against existing session sets
+    const bestEstByExercise = new Map<string, number>();
+    for (const prevSet of state.activeSession.sets) {
+      if (fallbackAthleteId && prevSet.athleteId && prevSet.athleteId !== fallbackAthleteId) continue;
+      const w = prevSet.completedWeightKg || 0;
+      const r = prevSet.completedReps || 0;
+      const est = !prevSet.isBodyweightOnly && w > 0 && r > 0 ? calculateEstimated1RM(w, r) : 0;
+      const key = prevSet.exerciseName.trim().toLowerCase();
+      if (est > (bestEstByExercise.get(key) ?? 0)) {
+        bestEstByExercise.set(key, est);
+      }
+    }
+
+    const createdSets: WorkoutSet[] = setsData.map((s, idx) => {
+      const key = s.exerciseName.trim().toLowerCase();
+      const est =
+        !s.isBodyweightOnly && (s.completedWeightKg || 0) > 0 && (s.completedReps || 0) > 0
+          ? calculateEstimated1RM(s.completedWeightKg || 0, s.completedReps || 0)
+          : 0;
+      const prevBest = bestEstByExercise.get(key) ?? 0;
+      const autoPr = Boolean(s.isPr) || (est > 0 && (prevBest === 0 || est > prevBest));
+      if (est > prevBest) {
+        bestEstByExercise.set(key, est);
+      }
+
+      return {
+        ...s,
+        id: createSetUuid(),
+        athleteId: s.athleteId || fallbackAthleteId,
+        isPr: autoPr,
+        completedAt: new Date(now + idx * 1000).toISOString(),
+      };
+    });
+    const createdIds = createdSets.map((s) => s.id);
+    const todayIso = getTodayIsoDate();
+    recordCompletedWorkoutDate(todayIso);
+
+    setState((prev) => {
       const updatedSets = [...prev.activeSession.sets, ...createdSets];
       const updatedSession = {
         ...prev.activeSession,
         status: "in_progress" as const,
-        sets: updatedSets
+        sets: updatedSets,
       };
+      const updatedAthletes = prev.athletes.map((ath) => ({
+        ...ath,
+        ...computeLiveAthleteStats(ath, updatedSets),
+      }));
 
-      const auditEvents = createdSets.map(set => ({
+      const auditEvents = createdSets.map((set) => ({
         id: `audit-${Date.now()}-${set.id}`,
         timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
         actorName: `${currentUser.name} (${currentUser.role})`,
         action: `Logged Set: ${set.exerciseName} (${set.completedWeightKg}kg x ${set.completedReps} reps)`,
         target: set.exerciseName,
-        status: "success" as const
+        status: "success" as const,
       }));
 
       return {
         ...prev,
         activeSession: updatedSession,
-        auditLogs: [...auditEvents, ...prev.auditLogs]
+        athletes: updatedAthletes,
+        auditLogs: [...auditEvents, ...prev.auditLogs],
       };
     });
 
-    // Enqueue for resilient offline synchronization with idempotency
-    offlineSyncManager.enqueue("batch_sets", createdSets);
+    const idempotencyKey = `idem-batch-${now}-${Math.random().toString(36).slice(2, 8)}`;
+    offlineSyncManager.enqueue("batch_sets", createdSets, idempotencyKey);
+    syncSetsBatchToServer(createdSets, idempotencyKey);
 
     return createdIds;
   };
@@ -376,29 +587,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const removeWorkoutSets = (setIds: string[]) => {
     if (setIds.length === 0) return;
     const idsSet = new Set(setIds);
-    setState(prev => {
-      const updatedSets = prev.activeSession.sets.filter(s => !idsSet.has(s.id));
-      const removedSets = prev.activeSession.sets.filter(s => idsSet.has(s.id));
+    setState((prev) => {
+      const updatedSets = prev.activeSession.sets.filter((s) => !idsSet.has(s.id));
+      const removedSets = prev.activeSession.sets.filter((s) => idsSet.has(s.id));
       const updatedSession = {
         ...prev.activeSession,
-        sets: updatedSets
+        sets: updatedSets,
       };
+      const updatedAthletes = prev.athletes.map((ath) => ({
+        ...ath,
+        ...computeLiveAthleteStats(ath, updatedSets),
+      }));
 
-      const undoAuditEvents = removedSets.map(set => ({
+      const undoAuditEvents = removedSets.map((set) => ({
         id: `audit-undo-${Date.now()}-${set.id}`,
         timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
         actorName: `${currentUser.name} (${currentUser.role})`,
         action: `Undid Logged Set: ${set.exerciseName} (${set.completedWeightKg}kg x ${set.completedReps} reps)`,
         target: set.exerciseName,
-        status: "warning" as const
+        status: "warning" as const,
       }));
 
       return {
         ...prev,
         activeSession: updatedSession,
-        auditLogs: [...undoAuditEvents, ...prev.auditLogs]
+        athletes: updatedAthletes,
+        auditLogs: [...undoAuditEvents, ...prev.auditLogs],
       };
     });
+
+    if (isAuthenticated) {
+      void fetch("/api/workouts/undo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ setIds }),
+      }).catch(() => {
+        // Offline undo handled locally
+      });
+    }
   };
 
   const completeWorkoutSession = () => {
@@ -409,24 +636,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     recordCompletedWorkoutDate(todayIso);
     offlineSyncManager.enqueue("complete_session", { timestamp: Date.now() });
 
-    setState(prev => {
+    setState((prev) => {
       const completedSession = {
         ...prev.activeSession,
         status: "completed" as const,
-        completedAt: new Date().toISOString()
+        completedAt: new Date().toISOString(),
       };
 
-      const updatedAthletes = prev.athletes.map(ath => {
-        if (ath.id === prev.activeSession.athleteId) {
-          return {
-            ...ath,
-            totalWorkoutsCompleted: ath.totalWorkoutsCompleted + 1,
-            currentStreakDays: ath.currentStreakDays + 1,
-            lastWorkoutDate: todayIso,
-            adherencePercentage: Math.min(100, ath.adherencePercentage + 2)
-          };
-        }
-        return ath;
+      const updatedAthletes = prev.athletes.map((ath) => {
+        const isTarget =
+          ath.id === prev.activeSession.athleteId ||
+          (currentUser.role === "athlete" && prev.athletes.length === 1);
+        if (!isTarget) return ath;
+        const live = computeLiveAthleteStats(ath, prev.activeSession.sets);
+        return {
+          ...ath,
+          totalWorkoutsCompleted: Math.max(live.totalWorkoutsCompleted, ath.totalWorkoutsCompleted + (live.lastWorkoutDate === todayIso ? 0 : 1)),
+          currentStreakDays: Math.max(1, live.currentStreakDays || ath.currentStreakDays + 1),
+          lastWorkoutDate: todayIso,
+          adherencePercentage: Math.max(live.adherencePercentage, Math.min(100, ath.adherencePercentage + 2)),
+          recentPrCount: live.recentPrCount,
+        };
       });
 
       const auditEvent = {
@@ -435,14 +665,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         actorName: `${currentUser.name} (Athlete)`,
         action: `Completed Workout: ${prev.activeSession.dayName}`,
         target: prev.activeSession.programTitle,
-        status: "success" as const
+        status: "success" as const,
       };
 
       return {
         ...prev,
         activeSession: completedSession,
         athletes: updatedAthletes,
-        auditLogs: [auditEvent, ...prev.auditLogs]
+        auditLogs: [auditEvent, ...prev.auditLogs],
       };
     });
   };
@@ -451,6 +681,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const ctx = resolveActiveSessionContext(state);
     const existingSets = ctx.session.sets;
     const now = Date.now();
+    const fallbackAthleteId =
+      ctx.session.athleteId ||
+      (currentUser.role === "athlete" ? state.athletes[0]?.id : undefined);
     const generatedSets: WorkoutSet[] = [];
 
     ctx.prescriptions.forEach((rx) => {
@@ -461,7 +694,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       for (let i = 0; i < missingCount; i++) {
         generatedSets.push({
-          id: `set-rx-${now}-${rx.exerciseId}-${doneCount + i + 1}`,
+          id: createSetUuid(),
+          athleteId: fallbackAthleteId,
           exerciseId: rx.exerciseId,
           exerciseName: rx.exerciseName,
           setNumber: doneCount + i + 1,
@@ -481,32 +715,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     addCompanionXp(50, "Completed Workout As Planned");
     awardEarnedBananas(2, "Completed Workout As Planned");
     recordCompletedWorkoutDate(todayIso);
+    const idempotencyKey = `idem-rx-${now}-${Math.random().toString(36).slice(2, 8)}`;
     offlineSyncManager.enqueue("complete_session", {
       mode: "prescribed",
       setsAdded: generatedSets.length,
       timestamp: now,
-    });
+    }, idempotencyKey);
     dismissCoachNudgeForAthlete(ctx.session.athleteId);
 
     setState((prev) => {
+      const allSets = [...prev.activeSession.sets, ...generatedSets];
       const completedSession = {
         ...prev.activeSession,
         status: "completed" as const,
         completedAt: new Date().toISOString(),
-        sets: [...prev.activeSession.sets, ...generatedSets],
+        sets: allSets,
       };
 
-      const updatedAthletes = prev.athletes.map((ath) =>
-        ath.id === prev.activeSession.athleteId
-          ? {
-              ...ath,
-              totalWorkoutsCompleted: ath.totalWorkoutsCompleted + 1,
-              currentStreakDays: ath.currentStreakDays + 1,
-              lastWorkoutDate: todayIso,
-              adherencePercentage: Math.min(100, ath.adherencePercentage + 3),
-            }
-          : ath
-      );
+      const updatedAthletes = prev.athletes.map((ath) => {
+        const isTarget =
+          ath.id === prev.activeSession.athleteId ||
+          (currentUser.role === "athlete" && prev.athletes.length === 1);
+        if (!isTarget) return ath;
+        const live = computeLiveAthleteStats(ath, allSets);
+        return {
+          ...ath,
+          totalWorkoutsCompleted: Math.max(1, live.totalWorkoutsCompleted),
+          currentStreakDays: Math.max(1, live.currentStreakDays),
+          lastWorkoutDate: todayIso,
+          adherencePercentage: Math.max(live.adherencePercentage, Math.min(100, ath.adherencePercentage + 3)),
+          recentPrCount: live.recentPrCount,
+        };
+      });
 
       const auditEvent: AuditEvent = {
         id: `audit-rx-${Date.now()}`,
@@ -525,6 +765,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
+    syncSetsBatchToServer(generatedSets, idempotencyKey);
+
     return generatedSets.length;
   };
 
@@ -533,21 +775,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       activeSession: {
         id: `session-${Date.now()}`,
-        athleteId: "usr-athlete-1",
-        programId: "prog-1",
-        programTitle: "Verin FC & RcTraining — Fuerza Block A",
-        dayName: "Day 1: Lower Body Strength (Squat Focus)",
+        athleteId: prev.activeSession.athleteId || "usr-athlete-1",
+        programId: prev.programs[0]?.id || "prog-1",
+        programTitle: prev.programs[0]?.title || "Verin FC & RcTraining — Fuerza Block A",
+        dayName: prev.programs[0]?.days[0]?.name || "Day 1: Lower Body Strength (Squat Focus)",
         dayNumber: 1,
         status: "in_progress",
-        startedAt: "2026-10-27T08:30:00.000Z",
+        startedAt: new Date().toISOString(),
         sets: []
       }
     }));
   };
 
   const addCoachNote = (athleteId: string, content: string, isPrivate: boolean) => {
+    const tempId = `note-${Date.now()}`;
     const newNote: CoachNote = {
-      id: `note-${Date.now()}`,
+      id: tempId,
       athleteId,
       coachId: currentUser.id,
       authorName: currentUser.name,
@@ -560,6 +803,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       notes: [newNote, ...prev.notes]
     }));
+
+    if (isAuthenticated && currentUser.role === "coach") {
+      void fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ athleteId, content, isPrivate }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const json = await res.json();
+          const saved = json?.data as CoachNote | undefined;
+          if (!saved?.id || saved.id === tempId) return;
+          setState((prev) => ({
+            ...prev,
+            notes: prev.notes.map((n) => (n.id === tempId ? saved : n)),
+          }));
+        })
+        .catch(() => {
+          // Retain note offline
+        });
+    }
   };
 
   const addCheckIn = (data: Omit<CheckIn, "id" | "date" | "athleteId" | "athleteName">) => {
@@ -853,8 +1118,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const sendMessage = (recipientId: string, content: string) => {
+    const tempId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newMsg: Message = {
-      id: `msg-${Date.now()}`,
+      id: tempId,
       conversationId: `conv-${currentUser.id}-${recipientId}`,
       senderId: currentUser.id,
       senderName: currentUser.name,
@@ -870,7 +1136,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       messages: [...prev.messages, newMsg]
     }));
 
-    // Friendly instant Coach Emilio reply when athlete sends a quick chat in demo mode
+    if (isAuthenticated) {
+      void fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          recipientId,
+          athleteId: currentUser.role === "coach" ? recipientId : undefined,
+          content,
+          isNudge: false,
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const json = await res.json();
+          const saved = json?.data as Message | undefined;
+          if (!saved?.id || saved.id === tempId) return;
+          setState((prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === tempId ? saved : m)),
+          }));
+        })
+        .catch(() => {
+          // Retain local message if offline
+        });
+      return;
+    }
+
+    // Friendly instant Coach Emilio reply only in unauthenticated offline preview
     if (currentUser.role === "athlete" && recipientId === "usr-coach-1") {
       const lower = content.toLowerCase();
       const isEs = getSavedLocale() === "es";
@@ -936,6 +1230,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
+  const persistNudgeToServer = (athleteId: string, msg: Message) => {
+    if (!isAuthenticated || currentUser.role !== "coach") return;
+    void fetch("/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        recipientId: athleteId,
+        athleteId,
+        content: msg.content,
+        isNudge: true,
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const json = await res.json();
+        const saved = json?.data as Message | undefined;
+        if (!saved?.id || saved.id === msg.id) return;
+        setState((prev) => ({
+          ...prev,
+          messages: prev.messages.map((m) => (m.id === msg.id ? saved : m)),
+        }));
+      })
+      .catch(() => {
+        // Retain local nudge offline
+      });
+  };
+
   const sendFriendlyNudge = (athleteId: string) => {
     const targetAthlete = state.athletes.find((a) => a.id === athleteId);
     if (!targetAthlete) return;
@@ -955,6 +1277,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       messages: [...prev.messages, nudgeMsg],
       auditLogs: [auditEvent, ...prev.auditLogs],
     }));
+
+    persistNudgeToServer(athleteId, nudgeMsg);
   };
 
   const sendBulkFriendlyNudge = (athleteIds: string[]): number => {
@@ -964,7 +1288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const coachLabel = currentUser.name.split(",")[0];
     const newMessages = targets.map((ath) => {
       recordCoachNudge(ath.id, coachLabel);
-      return buildNudgeMessage(ath);
+      return { athId: ath.id, msg: buildNudgeMessage(ath) };
     });
 
     const auditEvent: AuditEvent = {
@@ -978,11 +1302,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => ({
       ...prev,
-      messages: [...prev.messages, ...newMessages],
+      messages: [...prev.messages, ...newMessages.map((x) => x.msg)],
       auditLogs: [auditEvent, ...prev.auditLogs],
     }));
 
+    newMessages.forEach((x) => persistNudgeToServer(x.athId, x.msg));
+
     return targets.length;
+  };
+
+  const syncProgramToServer = (program: Program, method: "POST" | "PATCH") => {
+    if (!isAuthenticated || currentUser.role !== "coach") return;
+    void fetch("/api/programs", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        id: program.id,
+        title: program.title,
+        description: program.description,
+        targetWeeks: program.targetWeeks,
+        level: program.level,
+        days: program.days,
+      }),
+    }).catch(() => {
+      // Retain local program offline
+    });
   };
 
   const adjustPrescription = (
@@ -991,6 +1336,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     rxId: string,
     updates: Partial<{ exerciseId: string; exerciseName: string; targetLoadKg: number; repTarget: string; sets: number; notes: string }>
   ) => {
+    const targetProg = state.programs.find((p) => p.id === programId);
+    const updatedTargetProg = targetProg
+      ? {
+          ...targetProg,
+          days: targetProg.days.map((day) =>
+            day.id === dayId
+              ? {
+                  ...day,
+                  prescriptions: day.prescriptions.map((rx) =>
+                    rx.id === rxId ? { ...rx, ...updates } : rx
+                  ),
+                }
+              : day
+          ),
+        }
+      : null;
+
     setState(prev => {
       const updatedPrograms = prev.programs.map(prog => {
         if (prog.id === programId) {
@@ -1030,6 +1392,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         auditLogs: [auditEvent, ...prev.auditLogs]
       };
     });
+
+    if (updatedTargetProg) {
+      syncProgramToServer(updatedTargetProg, "PATCH");
+    }
   };
 
   const addProgram = (program: Program) => {
@@ -1037,6 +1403,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       programs: [program, ...prev.programs]
     }));
+    syncProgramToServer(program, "POST");
   };
 
   const deleteProgram = (programId: string) => {
@@ -1074,6 +1441,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         auditLogs: [auditEvent, ...prev.auditLogs]
       };
     });
+
+    if (isAuthenticated && currentUser.role === "coach") {
+      void fetch(`/api/programs?id=${encodeURIComponent(programId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      }).catch(() => {
+        // Retain local delete offline
+      });
+    }
   };
 
   const updateAthleteStatus = (athleteId: string, status: 'active' | 'needs_attention' | 'inactive') => {
@@ -1081,6 +1457,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       athletes: prev.athletes.map(ath => ath.id === athleteId ? { ...ath, status } : ath)
     }));
+
+    if (isAuthenticated && currentUser.role === "coach") {
+      void fetch("/api/athlete/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ athleteId, status }),
+      }).catch(() => {
+        // Retain status offline
+      });
+    }
   };
 
   const updateAthleteProfile = async (
@@ -1131,13 +1518,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updates.heightCm !== undefined ||
       updates.age !== undefined ||
       updates.trainingGoal !== undefined ||
-      updates.squad !== undefined;
+      updates.squad !== undefined ||
+      updates.status !== undefined ||
+      updates.assignedProgramId !== undefined;
 
     if (!isAuthenticated || !hasServerFields) return true;
 
     try {
       const payload: Record<string, unknown> = {};
-      if (currentUser.role === "coach") payload.athleteId = athleteId;
+      if (currentUser.role === "coach") {
+        payload.athleteId = athleteId;
+        if (updates.status !== undefined) payload.status = updates.status;
+        if (updates.assignedProgramId !== undefined) payload.assignedProgramId = updates.assignedProgramId;
+      }
       if (updates.weightKg !== undefined) payload.weightKg = Number(updates.weightKg);
       if (updates.heightCm !== undefined) payload.heightCm = Math.round(Number(updates.heightCm));
       if (updates.age !== undefined) payload.age = Math.round(Number(updates.age));
@@ -1196,15 +1589,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
 
       // Sync matching athlete card avatar/name so Roster, Chat, and Athlete Card stay updated
-      const updatedAthletes = prev.athletes.map(ath =>
-        ath.id === userId
+      const updatedAthletes = prev.athletes.map((ath) => {
+        const isMatch =
+          ath.id === userId ||
+          (currentUser.role === "athlete" &&
+            (ath.email.toLowerCase() === currentUser.email.toLowerCase() || prev.athletes.length === 1));
+        return isMatch
           ? {
               ...ath,
               ...(updates.name ? { name: updates.name } : {}),
               ...(updates.avatarUrl ? { avatarUrl: updates.avatarUrl } : {}),
             }
-          : ath
-      );
+          : ath;
+      });
 
       const targetUser = updatedUsers.find(u => u.id === userId) || currentUser;
       const auditEvent: AuditEvent = {
@@ -1223,6 +1620,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         auditLogs: [auditEvent, ...prev.auditLogs]
       };
     });
+
+    if (isAuthenticated && (updates.name || updates.avatarUrl)) {
+      void fetch("/api/user/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          ...(updates.name ? { name: updates.name } : {}),
+          ...(updates.avatarUrl ? { avatarUrl: updates.avatarUrl } : {}),
+        }),
+      }).catch(() => {
+        // Retain avatar/name locally when offline
+      });
+    }
   };
 
   const recordSecurityAudit = (action: string, target = currentUser.email) => {
@@ -1273,6 +1684,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updateAthleteStatus,
         updateAthleteProfile,
         updateUserProfile,
+        refreshMessages,
         recordSecurityAudit
       }}
     >

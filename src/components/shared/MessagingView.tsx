@@ -29,10 +29,14 @@ const ATHLETE_QUICK_REPLIES_ES = [
 ];
 
 export function MessagingView({ initialRecipientId }: MessagingViewProps) {
-  const { state, currentUser, sendMessage } = useAuth();
+  const { state, currentUser, sendMessage, refreshMessages } = useAuth();
   const { isEs, tx } = useLanguage();
   const [inputText, setInputText] = useState("");
   const quickReplies = isEs ? ATHLETE_QUICK_REPLIES_ES : ATHLETE_QUICK_REPLIES_EN;
+
+  useEffect(() => {
+    void refreshMessages();
+  }, [refreshMessages]);
 
   const isCoach = currentUser?.role === "coach";
   const defaultRecipient = isCoach

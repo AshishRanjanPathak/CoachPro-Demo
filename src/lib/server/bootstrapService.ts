@@ -13,7 +13,11 @@ import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import { severityFromIntensity, summarizeActiveInjuries } from "@/lib/injuryUtils";
 import type { SessionPayload } from "@/lib/server/authCrypto";
 import {
+  ensureExtendedBackendSchema,
   fetchAllRecentWorkoutSetsFromPostgres,
+  fetchChatMessagesFromPostgres,
+  fetchCoachNotesFromPostgres,
+  fetchProgramsFromPostgres,
   fetchRecentWorkoutSetsFromPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
 import {
@@ -25,6 +29,7 @@ import {
   INITIAL_WORKOUT_SESSION,
 } from "@/lib/server/seedCatalog";
 import type { CoachProState } from "@/lib/store";
+import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 import type { AthleteProfile, CheckIn, User, UserRole, WeekdayKey, WorkoutSet } from "@/types";
 
 export interface BootstrapPayload {
@@ -35,6 +40,8 @@ export interface BootstrapPayload {
     bananas: number;
     streakShields: number;
     hydratedDate: string | null;
+    extraState?: Record<string, unknown> | null;
+    completedWorkoutDates?: string[];
   };
   dataSource: "neon-postgres" | "local-vault";
 }
@@ -96,6 +103,7 @@ function computeAthleteTelemetryStats(
   currentStreakDays: number;
   lastWorkoutDate: string;
   recentPrCount: number;
+  distinctDates: string[];
 } {
   if (sets.length === 0) {
     return {
@@ -104,6 +112,7 @@ function computeAthleteTelemetryStats(
       currentStreakDays: 0,
       lastWorkoutDate: "",
       recentPrCount: 0,
+      distinctDates: [],
     };
   }
 
@@ -118,7 +127,9 @@ function computeAthleteTelemetryStats(
   const totalWorkoutsCompleted = distinctDates.length;
   const lastWorkoutDate =
     totalWorkoutsCompleted > 0 ? distinctDates[totalWorkoutsCompleted - 1] : "";
-  const recentPrCount = sets.filter((s) => Boolean(s.isPr)).length;
+  const computedPrs = buildPersonalRecordsFromSets(sets).length;
+  const flaggedPrs = sets.filter((s) => Boolean(s.isPr)).length;
+  const recentPrCount = Math.max(flaggedPrs, computedPrs);
 
   let currentStreakDays = totalWorkoutsCompleted > 0 ? 1 : 0;
   for (let i = distinctDates.length - 1; i > 0; i--) {
@@ -144,6 +155,7 @@ function computeAthleteTelemetryStats(
     currentStreakDays,
     lastWorkoutDate,
     recentPrCount,
+    distinctDates,
   };
 }
 
@@ -169,6 +181,7 @@ async function buildBootstrapFromPostgres(
   session: SessionPayload
 ): Promise<BootstrapPayload | null> {
   try {
+    await ensureExtendedBackendSchema();
     const db = getDb();
     const [orgRow] = await db
       .select()
@@ -178,6 +191,8 @@ async function buildBootstrapFromPostgres(
 
     const orgId = orgRow?.id || session.organizationId;
     const orgName = orgRow?.name || session.organizationName || "RcTraining • Verin FC";
+    const dbPrograms = await fetchProgramsFromPostgres().catch(() => INITIAL_PROGRAMS);
+    const programsList = dbPrograms.length > 0 ? dbPrograms : INITIAL_PROGRAMS;
 
     if (session.role === "athlete") {
       const targetEmail = session.email.toLowerCase();
@@ -206,12 +221,21 @@ async function buildBootstrapFromPostgres(
         .from(dolenciasAtleta)
         .where(eq(dolenciasAtleta.futbolistaId, dbAth.id))
         .orderBy(desc(dolenciasAtleta.createdAt))
-        .limit(10);
+        .limit(20);
 
       const [companionRow] = await db
         .select()
         .from(bonoboCompanion)
         .where(eq(bonoboCompanion.futbolistaId, dbAth.id))
+        .limit(1);
+
+      const [coachUserRow] = await db
+        .select({
+          nombre: users.nombre,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(users)
+        .where(eq(users.rol, "coach"))
         .limit(1);
 
       const catalogBase = resolveMatchedCatalogAthlete(dbAth.email, dbAth.nombreCompleto);
@@ -227,15 +251,35 @@ async function buildBootstrapFromPostgres(
       const injurySummary = summarizeActiveInjuries(mappedActiveInjuries);
       const latestCheckIn = latestCheckIns[0];
       const scheduledWeekdays = parseWeekdays(dbAth.diasSesion, dbAth.squad);
-      const persistedSets = await fetchRecentWorkoutSetsFromPostgres(dbAth.id, 100);
+      const persistedSets = await fetchRecentWorkoutSetsFromPostgres(dbAth.id, 150);
       const telemetryStats = computeAthleteTelemetryStats(persistedSets, scheduledWeekdays);
+
+      const assignedProgram =
+        programsList.find((p) => p.id === dbAth.assignedProgramId) || programsList[0];
+      const plannedDay = assignedProgram.days[0];
+      const plannedSetsCount = plannedDay
+        ? plannedDay.prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0)
+        : 0;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todaySetsCount = persistedSets.filter(
+        (s) => s.completedAt?.slice(0, 10) === todayIso
+      ).length;
+      const persistedStatus: AthleteProfile["status"] =
+        injurySummary.hasInjury
+          ? "needs_attention"
+          : dbAth.estatus === "needs_attention" || dbAth.estatus === "inactive"
+            ? dbAth.estatus
+            : "active";
+
+      const resolvedAvatar =
+        dbUser?.avatarUrl || createInitialsAvatarDataUrl(dbUser?.nombre || dbAth.nombreCompleto);
 
       const selfAthlete: AthleteProfile = {
         id: dbAth.id,
         name: dbAth.nombreCompleto,
         email: dbAth.email || session.email,
-        avatarUrl: createInitialsAvatarDataUrl(dbAth.nombreCompleto),
-        status: injurySummary.hasInjury ? "needs_attention" : "active",
+        avatarUrl: resolvedAvatar,
+        status: persistedStatus,
         squad: dbAth.squad,
         sleepHours: latestCheckIn ? Number(latestCheckIn.sleepHours) : 0,
         age: dbAth.edad || catalogBase?.age || 22,
@@ -243,9 +287,9 @@ async function buildBootstrapFromPostgres(
         weightKg: Number(dbAth.pesoKg) || catalogBase?.weightKg || 75,
         experienceLevel: `${dbAth.squad} • ${dbAth.posicion}`,
         assignedCoachId: "usr-coach-1",
-        assignedCoachName: "Emilio Pazos",
-        assignedProgramId: INITIAL_PROGRAMS[0].id,
-        assignedProgramTitle: INITIAL_PROGRAMS[0].title,
+        assignedCoachName: coachUserRow?.nombre || "Emilio Pazos",
+        assignedProgramId: assignedProgram.id,
+        assignedProgramTitle: assignedProgram.title,
         scheduledWeekdays,
         totalWorkoutsCompleted: telemetryStats.totalWorkoutsCompleted,
         adherencePercentage: telemetryStats.adherencePercentage,
@@ -266,17 +310,19 @@ async function buildBootstrapFromPostgres(
         name: dbUser?.nombre || session.name,
         email: session.email,
         role: "athlete",
-        avatarUrl: createInitialsAvatarDataUrl(dbUser?.nombre || session.name),
+        avatarUrl: resolvedAvatar,
         organizationId: orgId,
         organizationName: orgName,
       };
 
       const coachDisplayUser: User = {
         id: "usr-coach-1",
-        name: "Emilio Pazos",
+        name: coachUserRow?.nombre || "Emilio Pazos",
         email: "coach@rctraining.internal",
         role: "coach",
-        avatarUrl: createInitialsAvatarDataUrl("Emilio Pazos"),
+        avatarUrl:
+          coachUserRow?.avatarUrl ||
+          createInitialsAvatarDataUrl(coachUserRow?.nombre || "Emilio Pazos"),
         organizationId: orgId,
         organizationName: orgName,
       };
@@ -294,6 +340,11 @@ async function buildBootstrapFromPostgres(
         notes: c.notes || undefined,
       }));
 
+      const persistedMessages = await fetchChatMessagesFromPostgres(session, dbAth.id).catch(
+        () => []
+      );
+      const persistedNotes = await fetchCoachNotesFromPostgres(session, dbAth.id).catch(() => []);
+
       return {
         dataSource: "neon-postgres",
         companionSeed: companionRow
@@ -303,23 +354,49 @@ async function buildBootstrapFromPostgres(
               bananas: companionRow.platanos,
               streakShields: companionRow.rachaEscudos,
               hydratedDate: companionRow.hidratadoFecha,
+              extraState:
+                companionRow.extraState && typeof companionRow.extraState === "object"
+                  ? (companionRow.extraState as Record<string, unknown>)
+                  : null,
+              completedWorkoutDates: telemetryStats.distinctDates,
             }
-          : undefined,
+          : telemetryStats.distinctDates.length > 0
+            ? {
+                level: 1,
+                xp: 0,
+                bananas: 0,
+                streakShields: 1,
+                hydratedDate: null,
+                extraState: null,
+                completedWorkoutDates: telemetryStats.distinctDates,
+              }
+            : undefined,
         state: {
           currentRole: "athlete",
           users: [selfUser, coachDisplayUser],
           athletes: [selfAthlete],
           exercises: INITIAL_EXERCISES,
-          programs: INITIAL_PROGRAMS,
+          programs: programsList,
           activeSession: {
             ...INITIAL_WORKOUT_SESSION,
             athleteId: dbAth.id,
+            programId: assignedProgram.id,
+            programTitle: assignedProgram.title,
+            dayName: plannedDay?.name || INITIAL_WORKOUT_SESSION.dayName,
+            dayNumber: plannedDay?.dayNumber || 1,
             sets: persistedSets,
-            status: "in_progress",
+            status:
+              todaySetsCount > 0 && plannedSetsCount > 0 && todaySetsCount >= plannedSetsCount
+                ? "completed"
+                : "in_progress",
+            completedAt:
+              todaySetsCount > 0 && plannedSetsCount > 0 && todaySetsCount >= plannedSetsCount
+                ? new Date().toISOString()
+                : undefined,
           },
-          notes: [],
+          notes: persistedNotes,
           checkIns: mappedCheckIns,
-          messages: [],
+          messages: persistedMessages,
           invoices: [],
           auditLogs: [],
         },
@@ -335,18 +412,20 @@ async function buildBootstrapFromPostgres(
         .select()
         .from(atletaCheckins)
         .orderBy(desc(atletaCheckins.fecha))
-        .limit(100);
+        .limit(120);
       const dbInjuries = await db
         .select()
         .from(dolenciasAtleta)
         .orderBy(desc(dolenciasAtleta.createdAt))
-        .limit(100);
+        .limit(120);
       const dbAudits = await db
         .select()
         .from(auditLogs)
         .orderBy(desc(auditLogs.creadoEn))
         .limit(30);
-      const allRecentSets = await fetchAllRecentWorkoutSetsFromPostgres(300);
+      const allRecentSets = await fetchAllRecentWorkoutSetsFromPostgres(400);
+      const persistedMessages = await fetchChatMessagesFromPostgres(session).catch(() => []);
+      const persistedNotes = await fetchCoachNotesFromPostgres(session).catch(() => []);
 
       const setsByAthlete = new Map<string, WorkoutSet[]>();
       for (const s of allRecentSets) {
@@ -356,12 +435,21 @@ async function buildBootstrapFromPostgres(
         setsByAthlete.set(s.athleteId, arr);
       }
 
+      const avatarByAthleteId = new Map<string, string>();
+      const avatarByEmail = new Map<string, string>();
+      for (const u of dbUsers) {
+        if (u.avatarUrl) {
+          if (u.futbolistaId) avatarByAthleteId.set(u.futbolistaId, u.avatarUrl);
+          avatarByEmail.set(u.email.toLowerCase(), u.avatarUrl);
+        }
+      }
+
       const mappedUsers: User[] = dbUsers.map((u) => ({
         id: u.id,
         name: u.nombre,
         email: u.email,
         role: mapDbRole(u.rol),
-        avatarUrl: createInitialsAvatarDataUrl(u.nombre),
+        avatarUrl: u.avatarUrl || createInitialsAvatarDataUrl(u.nombre),
         organizationId: u.organizationId || orgId,
         organizationName: orgName,
       }));
@@ -384,13 +472,26 @@ async function buildBootstrapFromPostgres(
         const scheduledWeekdays = parseWeekdays(ath.diasSesion, ath.squad);
         const athleteSets = setsByAthlete.get(ath.id) || [];
         const telemetryStats = computeAthleteTelemetryStats(athleteSets, scheduledWeekdays);
+        const assignedProg =
+          programsList.find((p) => p.id === ath.assignedProgramId) || programsList[0];
+        const persistedStatus: AthleteProfile["status"] =
+          injurySummary.hasInjury
+            ? "needs_attention"
+            : ath.estatus === "needs_attention" || ath.estatus === "inactive"
+              ? ath.estatus
+              : "active";
+
+        const athAvatar =
+          avatarByAthleteId.get(ath.id) ||
+          (ath.email ? avatarByEmail.get(ath.email.toLowerCase()) : undefined) ||
+          createInitialsAvatarDataUrl(ath.nombreCompleto);
 
         return {
           id: ath.id,
           name: ath.nombreCompleto,
           email: ath.email || "",
-          avatarUrl: createInitialsAvatarDataUrl(ath.nombreCompleto),
-          status: injurySummary.hasInjury ? "needs_attention" : "active",
+          avatarUrl: athAvatar,
+          status: persistedStatus,
           squad: ath.squad,
           sleepHours: latestChk ? Number(latestChk.sleepHours) : 0,
           age: ath.edad || catalogBase?.age || 22,
@@ -398,9 +499,9 @@ async function buildBootstrapFromPostgres(
           weightKg: Number(ath.pesoKg) || catalogBase?.weightKg || 75,
           experienceLevel: `${ath.squad} • ${ath.posicion}`,
           assignedCoachId: session.userId,
-          assignedCoachName: "Emilio Pazos",
-          assignedProgramId: INITIAL_PROGRAMS[0].id,
-          assignedProgramTitle: INITIAL_PROGRAMS[0].title,
+          assignedCoachName: session.name || "Emilio Pazos",
+          assignedProgramId: assignedProg.id,
+          assignedProgramTitle: assignedProg.title,
           scheduledWeekdays,
           totalWorkoutsCompleted: telemetryStats.totalWorkoutsCompleted,
           adherencePercentage: telemetryStats.adherencePercentage,
@@ -424,13 +525,15 @@ async function buildBootstrapFromPostgres(
           users: mappedUsers,
           athletes: mappedAthletes,
           exercises: INITIAL_EXERCISES,
-          programs: INITIAL_PROGRAMS,
+          programs: programsList,
           activeSession: {
             ...INITIAL_WORKOUT_SESSION,
+            programId: programsList[0].id,
+            programTitle: programsList[0].title,
             sets: allRecentSets,
             status: "in_progress",
           },
-          notes: [],
+          notes: persistedNotes,
           checkIns: dbCheckIns.map((c) => {
             const ath = mappedAthletes.find((a) => a.id === c.futbolistaId);
             return {
@@ -446,7 +549,7 @@ async function buildBootstrapFromPostgres(
               notes: c.notes || undefined,
             };
           }),
-          messages: [],
+          messages: persistedMessages,
           invoices: [],
           auditLogs: dbAudits.map((row) => ({
             id: row.id,
@@ -477,13 +580,13 @@ async function buildBootstrapFromPostgres(
           name: u.nombre,
           email: u.email,
           role: mapDbRole(u.rol),
-          avatarUrl: createInitialsAvatarDataUrl(u.nombre),
+          avatarUrl: u.avatarUrl || createInitialsAvatarDataUrl(u.nombre),
           organizationId: u.organizationId || orgId,
           organizationName: orgName,
         })),
         athletes: [],
         exercises: INITIAL_EXERCISES,
-        programs: INITIAL_PROGRAMS,
+        programs: programsList,
         activeSession: { ...INITIAL_WORKOUT_SESSION, sets: [] },
         notes: [],
         checkIns: [],

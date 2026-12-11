@@ -6,6 +6,7 @@ import { z } from "zod";
  */
 
 export const workoutSetInputSchema = z.object({
+  id: z.string().uuid().optional(),
   exerciseId: z.string().min(1, "Exercise ID is required"),
   exerciseName: z.string().min(1, "Exercise name is required"),
   setNumber: z.number().int().min(1, "Set number must be >= 1"),
@@ -54,10 +55,14 @@ export const programDayInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, "Day name is required"),
   dayNumber: z.number().int().min(1),
+  weekdays: z
+    .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
+    .optional(),
   prescriptions: z.array(exercisePrescriptionInputSchema),
 });
 
 export const createProgramInputSchema = z.object({
+  id: z.string().min(1).max(80).optional(),
   title: z.string().min(2, "Program title must be at least 2 characters").max(100),
   description: z.string().max(1000).default("Structured training block.").optional(),
   targetWeeks: z.number().int().min(1).max(52).optional(),
@@ -123,6 +128,76 @@ export const athleteProfileUpdateSchema = z.object({
   experienceLevel: z.string().max(80).optional(),
   trainingGoal: z.string().max(300).optional(),
   squad: z.string().max(60).optional(),
+  status: z.enum(["active", "needs_attention", "inactive"]).optional(),
+  assignedProgramId: z.string().min(1).max(80).optional(),
+});
+
+export const deleteWorkoutSetsInputSchema = z.object({
+  athleteId: z.string().min(1).optional(),
+  setIds: z.array(z.string().min(1).max(120)).min(1).max(50),
+});
+
+export const chatMessageInputSchema = z.object({
+  recipientId: z.string().min(1).max(120).optional(),
+  athleteId: z.string().min(1).max(120).optional(),
+  content: z.string().trim().min(1, "Message is required").max(2000),
+  isNudge: z.boolean().optional().default(false),
+});
+
+export const coachNoteInputSchema = z.object({
+  athleteId: z.string().min(1).max(120),
+  content: z.string().trim().min(1, "Note cannot be empty").max(2000),
+  isPrivate: z.boolean().optional().default(false),
+});
+
+export const userProfileUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  avatarUrl: z
+    .string()
+    .max(250_000)
+    .refine(
+      (val) =>
+        val.startsWith("data:image/") ||
+        val.startsWith("https://") ||
+        val.startsWith("/"),
+      { message: "Invalid avatar URL or image data URI" }
+    )
+    .optional(),
+});
+
+export const bonoboChatPatchSchema = z.object({
+  messageId: z.string().min(1).max(120),
+  confirmed: z.boolean().optional(),
+  rejected: z.boolean().optional(),
+});
+
+export const companionStateSyncSchema = z.object({
+  name: z.string().min(1).max(60).optional(),
+  level: z.number().int().min(1).max(99),
+  xp: z.number().int().min(0),
+  xpToNextLevel: z.number().int().min(1).optional(),
+  totalXp: z.number().int().min(0).optional(),
+  mood: z.string().max(30).optional(),
+  mode: z.enum(["gamified", "pro_minimalist"]).optional(),
+  theme: z.string().max(30).optional(),
+  equippedHeadwear: z.string().max(40).optional(),
+  equippedProp: z.string().max(40).optional(),
+  unlockedHeadwear: z.array(z.string().max(40)).max(20).optional(),
+  unlockedProps: z.array(z.string().max(40)).max(20).optional(),
+  unlockedThemes: z.array(z.string().max(40)).max(20).optional(),
+  selectedForm: z.union([z.number().int().min(1).max(4), z.literal("auto")]).optional(),
+  bananaInventory: z.number().int().min(0),
+  totalBananasEarned: z.number().int().min(0).optional(),
+  snacksFedToday: z.number().int().min(0).optional(),
+  lastFedDate: z.string().max(20).optional(),
+  waterStreakDays: z.number().int().min(0).optional(),
+  hasHydratedToday: z.boolean().optional(),
+  dailyXpToday: z.number().int().min(0).optional(),
+  dailyXpGoal: z.number().int().min(1).optional(),
+  streakFreezeCount: z.number().int().min(0).optional(),
+  claimedBonusChestWeek: z.string().max(20).optional(),
+  completedWorkoutDates: z.array(z.string().max(20)).max(366).optional(),
+  protectedRecoveryDates: z.array(z.string().max(20)).max(366).optional(),
 });
 
 export type WorkoutSetInput = z.input<typeof workoutSetInputSchema>;
@@ -132,3 +207,7 @@ export type CreateProgramInput = z.input<typeof createProgramInputSchema>;
 export type CheckInInput = z.input<typeof checkInInputSchema>;
 export type InjuryRecoveryInput = z.infer<typeof injuryRecoveryInputSchema>;
 export type AthleteProfileUpdateInput = z.infer<typeof athleteProfileUpdateSchema>;
+export type ChatMessageInput = z.infer<typeof chatMessageInputSchema>;
+export type CoachNoteInput = z.infer<typeof coachNoteInputSchema>;
+export type UserProfileUpdateInput = z.infer<typeof userProfileUpdateSchema>;
+export type CompanionStateSyncInput = z.infer<typeof companionStateSyncSchema>;

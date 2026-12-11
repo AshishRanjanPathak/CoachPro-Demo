@@ -195,7 +195,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
             </span>
             <span className="text-[11px] font-bold text-[#4ae176] flex items-center gap-1 tabular-nums">
               <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              {athlete?.currentStreakDays || 5}{tx("-Day Active", " Días Activo")}
+              {athlete?.currentStreakDays ?? 0}{tx("-Day Active", " Días Activo")}
             </span>
           </div>
 

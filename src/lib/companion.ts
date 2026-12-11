@@ -155,6 +155,13 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
 const STORAGE_KEY = "coachpro_bonobo_state";
 
 let inMemoryCompanionState: CompanionState | null = null;
+let companionServerSyncHandler: ((state: CompanionState) => void) | null = null;
+
+export function registerCompanionSyncHandler(
+  handler: ((state: CompanionState) => void) | null
+): void {
+  companionServerSyncHandler = handler;
+}
 
 export function clearCompanionState(): void {
   inMemoryCompanionState = null;
@@ -187,15 +194,87 @@ export function loadCompanionState(): CompanionState {
   }
 }
 
-export function saveCompanionState(state: CompanionState): void {
+export function saveCompanionState(
+  state: CompanionState,
+  options?: { skipServerSync?: boolean }
+): void {
   inMemoryCompanionState = state;
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    window.dispatchEvent(new CustomEvent("coachpro_bonobo_updated", { detail: state }));
-  } catch {
-    // Ignore storage quota
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.dispatchEvent(new CustomEvent("coachpro_bonobo_updated", { detail: state }));
+    } catch {
+      // Ignore storage quota
+    }
   }
+  if (!options?.skipServerSync && companionServerSyncHandler) {
+    companionServerSyncHandler(state);
+  }
+}
+
+export function hydrateCompanionFromSeed(seed?: {
+  level: number;
+  xp: number;
+  bananas: number;
+  streakShields: number;
+  hydratedDate: string | null;
+  extraState?: Record<string, unknown> | null;
+  completedWorkoutDates?: string[];
+}): CompanionState {
+  const current = loadCompanionState();
+  if (!seed) return current;
+
+  const extra = seed.extraState && typeof seed.extraState === "object" ? seed.extraState : {};
+  const extraDates = Array.isArray(extra.completedWorkoutDates)
+    ? (extra.completedWorkoutDates as string[])
+    : [];
+  const mergedWorkoutDates = Array.from(
+    new Set([
+      ...(current.completedWorkoutDates || []),
+      ...extraDates,
+      ...(seed.completedWorkoutDates || []),
+    ])
+  )
+    .sort()
+    .slice(-60);
+
+  const hasMeaningfulServerSeed =
+    seed.xp > 0 ||
+    seed.level > 1 ||
+    seed.bananas > 0 ||
+    Object.keys(extra).length > 0 ||
+    mergedWorkoutDates.length > (current.completedWorkoutDates?.length || 0);
+
+  if (!hasMeaningfulServerSeed) {
+    return current;
+  }
+
+  const today = getTodayIsoDate();
+  const extraFedDate = typeof extra.lastFedDate === "string" ? extra.lastFedDate : today;
+  const isSameDay = extraFedDate === today;
+
+  const hydrated: CompanionState = {
+    ...current,
+    ...(extra as Partial<CompanionState>),
+    level: Math.max(seed.level || 1, current.xp === 0 && current.level === 1 ? seed.level : current.level),
+    xp: current.xp === 0 && current.level === 1 ? seed.xp : current.xp,
+    bananaInventory:
+      current.xp === 0 && current.level === 1 && current.bananaInventory === 0
+        ? seed.bananas
+        : typeof extra.totalBananasEarned === "number"
+          ? seed.bananas
+          : current.bananaInventory,
+    streakFreezeCount:
+      typeof seed.streakShields === "number" ? seed.streakShields : current.streakFreezeCount,
+    hasHydratedToday: seed.hydratedDate === today || (isSameDay && Boolean(extra.hasHydratedToday)),
+    snacksFedToday: isSameDay ? Number(extra.snacksFedToday ?? current.snacksFedToday ?? 0) : 0,
+    dailyXpToday: isSameDay ? Number(extra.dailyXpToday ?? current.dailyXpToday ?? 0) : 0,
+    lastFedDate: today,
+    completedWorkoutDates: mergedWorkoutDates,
+  };
+
+  saveCompanionState(hydrated, { skipServerSync: true });
+  return hydrated;
 }
 
 export interface FeedResult {

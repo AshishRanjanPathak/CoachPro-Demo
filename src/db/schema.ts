@@ -58,6 +58,8 @@ export const futbolistas = pgTable(
     squad: varchar("squad", { length: 60 }).notNull().default("Verin FC"),
     diasSesion: varchar("dias_sesion", { length: 24 }).default("2,3,4,5"),
     trainingGoal: text("training_goal"),
+    estatus: varchar("estatus", { length: 24 }).notNull().default("active"),
+    assignedProgramId: varchar("assigned_program_id", { length: 80 }).notNull().default("prog-1"),
     onboardingCompletado: boolean("onboarding_completado").notNull().default(false),
     creadoEn: timestamp("creado_en", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -80,6 +82,7 @@ export const users = pgTable(
     }),
     nombre: varchar("nombre", { length: 120 }).notNull(),
     email: varchar("email", { length: 120 }).notNull().unique(),
+    avatarUrl: text("avatar_url"),
     passwordHash: text("password_hash"),
     passwordVersion: integer("password_version").notNull().default(1),
     rol: userRoleEnum("rol").notNull().default("atleta"),
@@ -195,6 +198,7 @@ export const bonoboCompanion = pgTable("bonobo_companion", {
   fase: varchar("fase", { length: 30 }).notNull().default("Rookie"),
   rachaEscudos: integer("racha_escudos").notNull().default(1),
   hidratadoFecha: date("hidratado_fecha"),
+  extraState: jsonb("extra_state"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -261,3 +265,68 @@ export const workoutSets = pgTable(
     uniqueIndex("uk_workout_sets_idempotency").on(t.futbolistaId, t.idempotencyKey),
   ]
 );
+
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    senderUserId: uuid("sender_user_id").references(() => users.id, { onDelete: "set null" }),
+    senderRole: varchar("sender_role", { length: 20 }).notNull(),
+    senderName: varchar("sender_name", { length: 120 }).notNull(),
+    content: text("content").notNull(),
+    isNudge: boolean("is_nudge").notNull().default(false),
+    isRead: boolean("is_read").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_chat_messages_fid").on(t.futbolistaId, t.createdAt)]
+);
+
+export const bonoboChatMessages = pgTable(
+  "bonobo_chat_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sender: varchar("sender", { length: 20 }).notNull(),
+    text: text("text").notNull(),
+    nlpResult: jsonb("nlp_result"),
+    confirmed: boolean("confirmed").notNull().default(false),
+    rejected: boolean("rejected").notNull().default(false),
+    source: varchar("source", { length: 30 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_bonobo_chat_user").on(t.userId, t.createdAt)]
+);
+
+export const coachNotes = pgTable(
+  "coach_notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    coachUserId: uuid("coach_user_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: varchar("author_name", { length: 120 }).notNull(),
+    content: text("content").notNull(),
+    isPrivate: boolean("is_private").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_coach_notes_fid").on(t.futbolistaId, t.createdAt)]
+);
+
+export const trainingPrograms = pgTable("training_programs", {
+  id: varchar("id", { length: 80 }).primaryKey(),
+  coachId: varchar("coach_id", { length: 80 }).notNull(),
+  coachName: varchar("coach_name", { length: 120 }).notNull(),
+  title: varchar("title", { length: 140 }).notNull(),
+  description: text("description").notNull(),
+  targetWeeks: integer("target_weeks").notNull().default(4),
+  level: varchar("level", { length: 24 }).notNull().default("intermediate"),
+  days: jsonb("days").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

@@ -137,7 +137,7 @@ export function AthleteProgressView() {
           </span>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-xl font-extrabold text-foreground tabular-nums">
-              {athlete?.recentPrCount ?? personalRecords.length}
+              {Math.max(athlete?.recentPrCount ?? 0, personalRecords.length)}
             </span>
           </div>
         </div>
