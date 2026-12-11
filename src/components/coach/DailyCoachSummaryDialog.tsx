@@ -127,9 +127,9 @@ export function DailyCoachSummaryDialog({
         onOpenChange(nextOpen);
       }}
     >
-      <DialogContent className="w-[calc(100%-1.5rem)] max-w-xl max-h-[88dvh] overflow-y-auto bg-card border-border ring-1 ring-foreground/15 text-foreground rounded-2xl p-4 sm:p-6 shadow-2xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+      <DialogContent className="w-[calc(100%-1.5rem)] max-w-xl max-h-[88dvh] flex flex-col gap-0 p-0 overflow-hidden bg-card border-border ring-1 ring-foreground/15 text-foreground rounded-2xl shadow-2xl">
+        <DialogHeader className="px-4 sm:px-6 pt-5 pb-3 border-b border-border/60 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
             <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2">
               <CalendarCheck className="w-5 h-5 text-brand shrink-0" aria-hidden="true" />
               <span>
@@ -153,18 +153,21 @@ export function DailyCoachSummaryDialog({
         <Tabs
           value={summaryTab}
           onValueChange={(v) => setSummaryTab(v as "completed" | "scheduled")}
-          className="mt-1"
+          className="flex-1 min-h-0 flex flex-col"
         >
-          <TabsList className="grid grid-cols-2 w-full h-10">
-            <TabsTrigger value="completed" className="text-xs sm:text-sm font-semibold">
-              {tx("Logged Today", "Registrados Hoy")} ({completedOrLoggedToday.length})
-            </TabsTrigger>
-            <TabsTrigger value="scheduled" className="text-xs sm:text-sm font-semibold">
-              {getWeekdayLabel(todayWeekday, locale, "short")} ({todayScheduledSessions.length})
-            </TabsTrigger>
-          </TabsList>
+          <div className="px-4 sm:px-6 pt-3 shrink-0">
+            <TabsList className="grid grid-cols-2 w-full h-10">
+              <TabsTrigger value="completed" className="text-xs sm:text-sm font-semibold">
+                {tx("Logged Today", "Registrados Hoy")} ({completedOrLoggedToday.length})
+              </TabsTrigger>
+              <TabsTrigger value="scheduled" className="text-xs sm:text-sm font-semibold">
+                {getWeekdayLabel(todayWeekday, locale, "short")} ({todayScheduledSessions.length})
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
-          <TabsContent value="completed" className="pt-3">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain px-4 sm:px-6 py-3">
+          <TabsContent value="completed" className="mt-0">
             {completedOrLoggedToday.length === 0 ? (
               <div className="p-6 text-center rounded-xl border border-dashed border-border text-xs text-muted-foreground space-y-1">
                 <p className="font-semibold text-foreground">
@@ -177,7 +180,7 @@ export function DailyCoachSummaryDialog({
                 </p>
               </div>
             ) : (
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              <div className="space-y-2">
                 {completedOrLoggedToday.map((entry) => {
                   const isDone = entry.logStatus === "completed";
                   return (
@@ -239,8 +242,8 @@ export function DailyCoachSummaryDialog({
             )}
           </TabsContent>
 
-          <TabsContent value="scheduled" className="pt-3 space-y-2.5">
-            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+          <TabsContent value="scheduled" className="mt-0 space-y-2.5">
+            <div className="space-y-2">
               {todayScheduledSessions.map((entry) => {
                 const isDone = entry.logStatus === "completed";
                 const isPartial = entry.logStatus === "logged_partial";
@@ -306,7 +309,7 @@ export function DailyCoachSummaryDialog({
             </div>
 
             {pendingTodayIds.length > 0 && (
-              <div className="flex items-center justify-between pt-2 border-t border-border">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
                 <span className="text-xs text-muted-foreground">
                   {isEs
                     ? `${pendingTodayIds.length} atletas aún no han registrado hoy`
@@ -329,9 +332,10 @@ export function DailyCoachSummaryDialog({
               </div>
             )}
           </TabsContent>
+          </div>
         </Tabs>
 
-        <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent border-t border-border pt-3 px-0 pb-0 sm:justify-between">
+        <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent border-t border-border px-4 sm:px-6 py-3 shrink-0 sm:justify-between">
           <span className="text-[11px] text-muted-foreground hidden sm:inline">
             {tx(
               "Shows once daily — reopen anytime from Today's Summary.",

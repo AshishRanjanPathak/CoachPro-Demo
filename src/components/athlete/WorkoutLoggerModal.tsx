@@ -477,9 +477,9 @@ export function WorkoutLoggerModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto p-5 sm:p-6 rounded-2xl">
-      <DialogHeader className="border-b border-border/80 pb-3">
-        <div className="flex items-center justify-between gap-2">
+      <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-lg max-h-[90dvh] flex flex-col gap-0 p-0 overflow-hidden rounded-2xl">
+      <DialogHeader className="border-b border-border/80 px-4 sm:px-6 pt-5 pb-3 pr-11 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Badge variant="secondary" className="text-xs font-semibold px-2.5 py-0.5">
               {mode === "quick_set" ? "Quick Set Logger" : "Guided Logging Wizard"}
@@ -613,7 +613,7 @@ export function WorkoutLoggerModal({
         )}
       </DialogHeader>
 
-      <div className="max-h-[75dvh] overflow-y-auto px-1 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain px-4 sm:px-6 py-4">
         {/* ========================================================================= */}
         {/* SUCCESS CONFIRMATION & UNDO (STEP 6) */}
         {/* ========================================================================= */}
@@ -804,27 +804,29 @@ export function WorkoutLoggerModal({
                   </button>
                 </div>
 
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-center gap-1.5 sm:gap-2 w-full">
                   <Button
                     type="button"
                     variant="outline"
+                    size="icon"
                     aria-label="Decrease weight by 5"
                     onClick={() => handleWeightChange(weight - 5)}
-                    className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
+                    className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs sm:text-sm rounded-xl min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] shrink-0 px-0"
                   >
                     -5
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
+                    size="icon"
                     aria-label="Decrease weight by 2.5"
                     onClick={() => handleWeightChange(weight - 2.5)}
-                    className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
+                    className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs sm:text-sm rounded-xl min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] shrink-0 px-0"
                   >
                     -2.5
                   </Button>
 
-                  <div className="relative">
+                  <div className="relative flex-1 max-w-[136px] sm:max-w-[168px] min-w-[88px]">
                     <Input
                       id={weightInputId}
                       type="number"
@@ -833,10 +835,10 @@ export function WorkoutLoggerModal({
                       enterKeyHint="next"
                       value={displayWeight}
                       onChange={(e) => handleDisplayWeightInput(e.target.value)}
-                      className="text-center font-extrabold text-3xl tabular-nums h-16 w-36 bg-card rounded-xl border-border"
+                      className="w-full pr-9 text-center font-extrabold text-2xl sm:text-3xl tabular-nums h-14 sm:h-16 bg-card rounded-xl border-border"
                       aria-label={`Weight in ${weightUnit}`}
                     />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground pointer-events-none">
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-muted-foreground pointer-events-none">
                       {weightUnit.toUpperCase()}
                     </span>
                   </div>
@@ -844,18 +846,20 @@ export function WorkoutLoggerModal({
                   <Button
                     type="button"
                     variant="outline"
+                    size="icon"
                     aria-label="Increase weight by 2.5"
                     onClick={() => handleWeightChange(weight + 2.5)}
-                    className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
+                    className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs sm:text-sm rounded-xl min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] shrink-0 px-0"
                   >
                     +2.5
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
+                    size="icon"
                     aria-label="Increase weight by 5"
                     onClick={() => handleWeightChange(weight + 5)}
-                    className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
+                    className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs sm:text-sm rounded-xl min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] shrink-0 px-0"
                   >
                     +5
                   </Button>
@@ -869,18 +873,19 @@ export function WorkoutLoggerModal({
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
                   Repetitions Completed:
                 </span>
-                <div className="flex items-center justify-center gap-3">
+                <div className="flex items-center justify-center gap-2 sm:gap-3 w-full">
                   <Button
                     type="button"
                     variant="outline"
+                    size="icon"
                     aria-label="Decrease reps by 1"
                     onClick={() => setReps(r => Math.max(0, r - 1))}
-                    className="h-13 w-13 font-bold text-lg rounded-xl min-h-[52px] min-w-[52px]"
+                    className="h-12 w-12 sm:h-13 sm:w-13 font-bold text-lg rounded-xl min-h-[48px] min-w-[48px] sm:min-h-[52px] sm:min-w-[52px] shrink-0"
                   >
                     <Minus className="w-5 h-5" aria-hidden="true" />
                   </Button>
 
-                  <div className="relative">
+                  <div className="relative flex-1 max-w-[144px] sm:max-w-[160px] min-w-[96px]">
                     <Input
                       id={repsInputId}
                       type="number"
@@ -889,10 +894,10 @@ export function WorkoutLoggerModal({
                       enterKeyHint="done"
                       value={reps}
                       onChange={(e) => setReps(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="text-center font-extrabold text-3xl tabular-nums h-16 w-32 bg-card rounded-xl border-border"
+                      className="w-full pr-11 text-center font-extrabold text-2xl sm:text-3xl tabular-nums h-14 sm:h-16 bg-card rounded-xl border-border"
                       aria-label="Repetitions completed"
                     />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground pointer-events-none">
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-muted-foreground pointer-events-none">
                       REPS
                     </span>
                   </div>
@@ -900,9 +905,10 @@ export function WorkoutLoggerModal({
                   <Button
                     type="button"
                     variant="outline"
+                    size="icon"
                     aria-label="Increase reps by 1"
                     onClick={() => setReps(r => r + 1)}
-                    className="h-13 w-13 font-bold text-lg rounded-xl min-h-[52px] min-w-[52px]"
+                    className="h-12 w-12 sm:h-13 sm:w-13 font-bold text-lg rounded-xl min-h-[48px] min-w-[48px] sm:min-h-[52px] sm:min-w-[52px] shrink-0"
                   >
                     <Plus className="w-5 h-5" aria-hidden="true" />
                   </Button>
@@ -972,7 +978,7 @@ export function WorkoutLoggerModal({
               <div className="space-y-4">
                 {/* Search Filter Input with Dedicated Search Button */}
                 <div className="flex gap-2 items-center">
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true" />
                     <Input
                       id={searchInputId}
@@ -981,7 +987,7 @@ export function WorkoutLoggerModal({
                       placeholder={tx("Search 700+ exercises by name, muscle, or equipment...", "Buscar entre 700+ ejercicios por nombre, músculo o equipo...")}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-10 pr-9 h-12 text-sm rounded-xl bg-card border-border"
+                      className="pl-10 pr-9 h-12 text-base sm:text-sm rounded-xl bg-card border-border"
                       aria-label={tx("Search exercise options", "Buscar ejercicios")}
                     />
                     {searchQuery && (
@@ -1002,7 +1008,7 @@ export function WorkoutLoggerModal({
                       const el = document.getElementById(searchInputId);
                       if (el) el.focus();
                     }}
-                    className="h-12 px-4 rounded-xl font-bold gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                    className="h-12 px-3 sm:px-4 rounded-xl font-bold gap-1.5 shrink-0 cursor-pointer shadow-xs"
                   >
                     <Search className="w-4 h-4" />
                     <span>{tx("Search", "Buscar")}</span>
@@ -1026,23 +1032,23 @@ export function WorkoutLoggerModal({
                             key={rx.id}
                             type="button"
                             onClick={() => handleSelectExercise(rx.exerciseId)}
-                            className={`w-full text-left p-4 rounded-xl border transition-[border-color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] cursor-pointer flex items-center justify-between min-h-[56px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                            className={`w-full text-left p-3.5 sm:p-4 rounded-xl border transition-[border-color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] cursor-pointer flex items-center justify-between gap-2 min-h-[56px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
                               isSelected
                                 ? "border-brand bg-brand/10"
                                 : "border-border bg-card hover:bg-secondary/60"
                             }`}
                           >
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-bold text-sm sm:text-base text-foreground">{rx.exerciseName}</h4>
-                                <Badge variant="outline" className="text-[10px] uppercase">{tx("Prescribed", "Prescrito")}</Badge>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <h4 className="font-bold text-sm sm:text-base text-foreground truncate">{rx.exerciseName}</h4>
+                                <Badge variant="outline" className="text-[10px] uppercase shrink-0">{tx("Prescribed", "Prescrito")}</Badge>
                               </div>
                               <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
                                 {tx("Goal:", "Objetivo:")} {rx.sets} {tx("sets", "series")} × {rx.repTarget} reps @ {rx.targetLoadKg || 0} kg
                               </p>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <Badge
                                 variant="outline"
                                 className={
@@ -1067,7 +1073,7 @@ export function WorkoutLoggerModal({
                   <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
                     {searchQuery ? tx("Search Results:", "Resultados:") : tx("Exercise Library:", "Biblioteca de Ejercicios:")}
                   </span>
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1" role="group" aria-label="Exercise library list">
+                  <div className="space-y-2" role="group" aria-label="Exercise library list">
                     {filteredExercises.map((ex) => {
                       const isSelected = selectedExId === ex.id;
                       return (
@@ -1075,13 +1081,13 @@ export function WorkoutLoggerModal({
                           key={ex.id}
                           type="button"
                           onClick={() => handleSelectExercise(ex.id)}
-                          className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer flex items-center justify-between min-h-[56px] focus-visible:ring-2 focus-visible:ring-brand ${
+                          className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 min-h-[56px] focus-visible:ring-2 focus-visible:ring-brand ${
                             isSelected
                               ? "border-brand bg-brand/15"
                               : "border-border bg-card hover:bg-secondary/70"
                           }`}
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             {ex.thumbUrl ? (
                               <div className="w-11 h-11 rounded-lg bg-secondary/60 border border-border overflow-hidden shrink-0 p-0.5">
                                 <img
@@ -1096,9 +1102,9 @@ export function WorkoutLoggerModal({
                                 <Dumbbell className="w-5 h-5" aria-hidden="true" />
                               </div>
                             )}
-                            <div>
-                              <h4 className="font-semibold text-sm text-foreground">{ex.name}</h4>
-                              <span className="text-[11px] text-muted-foreground capitalize">
+                            <div className="min-w-0">
+                              <h4 className="font-semibold text-sm text-foreground truncate">{ex.name}</h4>
+                              <span className="text-[11px] text-muted-foreground capitalize block truncate">
                                 {ex.category} • {ex.primaryMuscle} • {ex.equipment}
                               </span>
                             </div>
@@ -1121,7 +1127,7 @@ export function WorkoutLoggerModal({
                       placeholder="e.g. Incline Landmine Press"
                       value={customExerciseName}
                       onChange={(e) => setCustomExerciseName(e.target.value)}
-                      className="h-12 text-sm rounded-xl bg-card border-border"
+                      className="h-12 text-base sm:text-sm rounded-xl bg-card border-border min-w-0 flex-1"
                       aria-label="Custom exercise name"
                     />
                     <Button
@@ -1192,8 +1198,8 @@ export function WorkoutLoggerModal({
                 </div>
 
                 <div className="space-y-3">
-                  <div className="flex justify-between items-center text-xs text-muted-foreground">
-                    <span className="font-semibold uppercase tracking-wider">
+                  <div className="flex flex-wrap justify-between items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="font-semibold uppercase tracking-wider text-left">
                       {isDumbbell
                         ? "Weight per dumbbell:"
                         : isWeightedBodyweight
@@ -1203,21 +1209,21 @@ export function WorkoutLoggerModal({
                     <button
                       type="button"
                       onClick={() => setWeightUnit(u => (u === "kg" ? "lbs" : "kg"))}
-                      className="text-brand font-semibold hover:underline cursor-pointer"
+                      className="text-brand font-semibold hover:underline cursor-pointer shrink-0"
                     >
                       Unit: {weightUnit.toUpperCase()} (Switch to {weightUnit === "kg" ? "lbs" : "kg"})
                     </button>
                   </div>
 
-                  {/* Big numerical input with large steppers */}
-                  <div className="flex items-center justify-center gap-2">
+                  {/* Big numerical input with large steppers (fits 320px-430px without clipping) */}
+                  <div className="flex items-center justify-center gap-1.5 sm:gap-2 w-full">
                     <Button
                       type="button"
                       variant="outline"
                       size="icon"
                       aria-label="Decrease weight by 10"
                       onClick={() => handleWeightChange(weight - 10)}
-                      className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
+                      className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                     >
                       -10
                     </Button>
@@ -1227,12 +1233,12 @@ export function WorkoutLoggerModal({
                       size="icon"
                       aria-label="Decrease weight by 2.5"
                       onClick={() => handleWeightChange(weight - 2.5)}
-                      className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
+                      className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                     >
                       -2.5
                     </Button>
 
-                    <div className="relative">
+                    <div className="relative flex-1 max-w-[136px] sm:max-w-[176px] min-w-[84px]">
                       <Input
                         id={weightInputId}
                         type="number"
@@ -1241,10 +1247,10 @@ export function WorkoutLoggerModal({
                         enterKeyHint="next"
                         value={isWeightSkipped ? 0 : displayWeight}
                         onChange={(e) => handleDisplayWeightInput(e.target.value)}
-                        className="text-center font-extrabold text-3xl sm:text-4xl tabular-nums h-18 w-38 sm:w-44 bg-card rounded-xl border-border"
+                        className="w-full pr-9 text-center font-extrabold text-2xl sm:text-4xl tabular-nums h-14 sm:h-18 bg-card rounded-xl border-border"
                         aria-label={`Weight in ${weightUnit}`}
                       />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground pointer-events-none">
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-muted-foreground pointer-events-none">
                         {weightUnit.toUpperCase()}
                       </span>
                     </div>
@@ -1255,7 +1261,7 @@ export function WorkoutLoggerModal({
                       size="icon"
                       aria-label="Increase weight by 2.5"
                       onClick={() => handleWeightChange(weight + 2.5)}
-                      className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
+                      className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                     >
                       +2.5
                     </Button>
@@ -1265,7 +1271,7 @@ export function WorkoutLoggerModal({
                       size="icon"
                       aria-label="Increase weight by 10"
                       onClick={() => handleWeightChange(weight + 10)}
-                      className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
+                      className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                     >
                       +10
                     </Button>
@@ -1415,14 +1421,14 @@ export function WorkoutLoggerModal({
                       Repetitions Completed:
                     </span>
 
-                    <div className="flex items-center justify-center gap-3">
+                    <div className="flex items-center justify-center gap-1.5 sm:gap-2.5 w-full">
                       <Button
                         type="button"
                         variant="outline"
                         size="icon"
                         aria-label="Decrease reps by 5"
                         onClick={() => setReps(r => Math.max(0, r - 5))}
-                        className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
+                        className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                       >
                         -5
                       </Button>
@@ -1432,12 +1438,12 @@ export function WorkoutLoggerModal({
                         size="icon"
                         aria-label="Decrease reps by 1"
                         onClick={() => setReps(r => Math.max(0, r - 1))}
-                        className="h-13 w-13 font-bold text-lg min-h-[52px] min-w-[52px] rounded-xl"
+                        className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-lg min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                       >
-                        <Minus className="w-5 h-5" />
+                        <Minus className="w-4 h-4 sm:w-5 sm:h-5" />
                       </Button>
 
-                      <div className="relative">
+                      <div className="relative flex-1 max-w-[136px] sm:max-w-[160px] min-w-[84px]">
                         <Input
                           id={repsInputId}
                           type="number"
@@ -1446,10 +1452,10 @@ export function WorkoutLoggerModal({
                           enterKeyHint="next"
                           value={reps}
                           onChange={(e) => setReps(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="text-center font-extrabold text-3xl sm:text-4xl tabular-nums h-18 w-36 sm:w-40 bg-card rounded-xl border-border"
+                          className="w-full pr-11 text-center font-extrabold text-2xl sm:text-4xl tabular-nums h-14 sm:h-18 bg-card rounded-xl border-border"
                           aria-label="Repetitions completed"
                         />
-                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground pointer-events-none">
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-muted-foreground pointer-events-none">
                           REPS
                         </span>
                       </div>
@@ -1460,9 +1466,9 @@ export function WorkoutLoggerModal({
                         size="icon"
                         aria-label="Increase reps by 1"
                         onClick={() => setReps(r => r + 1)}
-                        className="h-13 w-13 font-bold text-lg min-h-[52px] min-w-[52px] rounded-xl"
+                        className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-lg min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                       >
-                        <Plus className="w-5 h-5" />
+                        <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
                       </Button>
                       <Button
                         type="button"
@@ -1470,7 +1476,7 @@ export function WorkoutLoggerModal({
                         size="icon"
                         aria-label="Increase reps by 5"
                         onClick={() => setReps(r => r + 5)}
-                        className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
+                        className="h-11 w-11 sm:h-13 sm:w-13 font-bold text-xs min-h-[44px] min-w-[44px] sm:min-h-[52px] sm:min-w-[52px] rounded-xl shrink-0 px-0"
                       >
                         +5
                       </Button>
@@ -1806,9 +1812,9 @@ export function WorkoutLoggerModal({
                           Fine-tune individual sets:
                         </span>
                         {customSets.map((cSet, idx) => (
-                          <div key={idx} className="flex items-center justify-between gap-2 text-xs py-1 border-b border-border/40 last:border-b-0">
-                            <span className="font-bold text-foreground w-14">Set {cSet.setNumber}:</span>
-                            <div className="flex items-center gap-2">
+                          <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-xs py-1.5 border-b border-border/40 last:border-b-0">
+                            <span className="font-bold text-foreground w-12 shrink-0">Set {cSet.setNumber}:</span>
+                            <div className="flex items-center gap-1.5">
                               <Input
                                 type="number"
                                 value={cSet.weight}
@@ -1816,7 +1822,7 @@ export function WorkoutLoggerModal({
                                   const val = parseFloat(e.target.value) || 0;
                                   setCustomSets(cs => cs.map((item, i) => (i === idx ? { ...item, weight: val } : item)));
                                 }}
-                                className="h-8 w-20 text-center font-mono text-xs bg-secondary"
+                                className="h-9 w-18 text-center font-mono text-base sm:text-xs bg-secondary"
                                 aria-label={`Weight for set ${cSet.setNumber}`}
                               />
                               <span className="text-muted-foreground">kg ×</span>
@@ -1827,7 +1833,7 @@ export function WorkoutLoggerModal({
                                   const val = parseInt(e.target.value) || 0;
                                   setCustomSets(cs => cs.map((item, i) => (i === idx ? { ...item, reps: val } : item)));
                                 }}
-                                className="h-8 w-16 text-center font-mono text-xs bg-secondary"
+                                className="h-9 w-16 text-center font-mono text-base sm:text-xs bg-secondary"
                                 aria-label={`Reps for set ${cSet.setNumber}`}
                               />
                               <span className="text-muted-foreground">reps</span>
@@ -1966,7 +1972,7 @@ export function WorkoutLoggerModal({
         )}
       </div>
 
-      <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent border-t border-border/80 pt-3 px-0 pb-0 flex flex-row items-center justify-between sm:justify-between">
+      <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent border-t border-border/80 px-4 sm:px-6 py-3 shrink-0 flex flex-row items-center justify-between sm:justify-between">
         <Button
           type="button"
           variant="ghost"
