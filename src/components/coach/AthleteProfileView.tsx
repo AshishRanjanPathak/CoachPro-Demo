@@ -32,8 +32,9 @@ interface AthleteProfileViewProps {
   onBack: () => void;
 }
 
-export function AthleteProfileView({ athlete, onBack }: AthleteProfileViewProps) {
-  const { state, addProgram, addCoachNote, updateAthleteStatus, updateAthleteProfile, currentUser } = useAuth();
+export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProfileViewProps) {
+  const { state, addProgram, addCoachNote, updateAthleteStatus, updateAthleteProfile, resolveInjury, currentUser } = useAuth();
+  const athlete = state.athletes.find((a) => a.id === athleteProp.id) || athleteProp;
   const [reportOpen, setReportOpen] = useState(false);
   const [noteContent, setNoteContent] = useState("");
   const [isPrivateNote, setIsPrivateNote] = useState(false);
@@ -287,6 +288,49 @@ export function AthleteProfileView({ athlete, onBack }: AthleteProfileViewProps)
               <div className="text-xs text-muted-foreground mt-1">
                 Goal: <span className="font-medium text-foreground">{athlete.trainingGoal}</span>
               </div>
+              {((athlete.activeInjuries && athlete.activeInjuries.length > 0) || athlete.injuryStatus?.hasInjury) && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  {(athlete.activeInjuries && athlete.activeInjuries.length > 0
+                    ? athlete.activeInjuries
+                    : [
+                        {
+                          id: "legacy-injury",
+                          location: athlete.injuryStatus?.injuryLocation || "Reported Pain",
+                          severity: athlete.injuryStatus?.severity || "mild",
+                        },
+                      ]
+                  ).map((inj) => (
+                    <span
+                      key={inj.id}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-destructive/10 text-destructive border border-destructive/25"
+                    >
+                      <span>{inj.location} ({inj.severity})</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void resolveInjury({
+                            athleteId: athlete.id,
+                            injuryId: inj.id === "legacy-injury" ? undefined : inj.id,
+                            injuryLocation: inj.location,
+                          })
+                        }
+                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 cursor-pointer"
+                      >
+                        Recovered
+                      </button>
+                    </span>
+                  ))}
+                  {athlete.activeInjuries && athlete.activeInjuries.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void resolveInjury({ athleteId: athlete.id, recoverAll: true })}
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer"
+                    >
+                      Clear All
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

@@ -33,21 +33,21 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
   const athlete = resolveActiveAthlete(state, currentUser?.id);
 
   const [editOpen, setEditOpen] = useState(false);
-  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 83.5);
+  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 75);
   const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm || 178);
-  const [tempAge, setTempAge] = useState<number>(athlete?.age || 26);
+  const [tempAge, setTempAge] = useState<number>(athlete?.age || 22);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   // Helper conversions for imperial/metric convenience (helpful for older lifters)
   const heightInchesTotal = Math.round((athlete?.heightCm || 178) / 2.54);
   const feet = Math.floor(heightInchesTotal / 12);
   const inches = heightInchesTotal % 12;
-  const weightLbs = Math.round((athlete?.weightKg || 83.5) * 2.20462);
+  const weightLbs = Math.round((athlete?.weightKg || 75) * 2.20462);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!athlete) return;
-    updateAthleteProfile(athlete.id, {
+    await updateAthleteProfile(athlete.id, {
       weightKg: tempWeight,
       heightCm: tempHeight,
       age: tempAge
@@ -106,7 +106,11 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setEditOpen(true)}
+                onClick={() => {
+                  setTempWeight(athlete?.weightKg ?? 75);
+                  setTempHeight(athlete?.heightCm ?? 178);
+                  setEditOpen(true);
+                }}
                 className="text-xs h-9 px-3 gap-1.5 rounded-lg border-border hover:bg-secondary cursor-pointer focus-visible:ring-2 focus-visible:ring-brand"
                 aria-label={tx("Edit Profile Measurements", "Editar Medidas del Perfil")}
               >
@@ -172,7 +176,7 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
               </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-xl sm:text-2xl font-extrabold text-foreground tabular-nums">
-                  {athlete?.weightKg || 83.5}
+                  {athlete?.weightKg ?? 75}
                 </span>
                 <span className="text-[11px] text-muted-foreground font-medium">kg</span>
               </div>

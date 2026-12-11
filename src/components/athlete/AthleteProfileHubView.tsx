@@ -94,8 +94,17 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
 
   const handleAdjustWeight = (deltaKg: number) => {
     if (!athlete) return;
-    const nextWeight = Math.min(220, Math.max(35, Math.round(((athlete.weightKg || 83.5) + deltaKg) * 10) / 10));
-    updateAthleteProfile(athlete.id, { weightKg: nextWeight });
+    const baseWeight = athlete.weightKg ?? 75;
+    const nextWeight = Math.min(220, Math.max(35, Math.round((baseWeight + deltaKg) * 10) / 10));
+    void updateAthleteProfile(athlete.id, { weightKg: nextWeight });
+    soundController.playPop();
+  };
+
+  const handleAdjustHeight = (deltaCm: number) => {
+    if (!athlete) return;
+    const baseHeight = athlete.heightCm ?? 178;
+    const nextHeight = Math.min(240, Math.max(120, Math.round(baseHeight + deltaCm)));
+    void updateAthleteProfile(athlete.id, { heightCm: nextHeight });
     soundController.playPop();
   };
 
@@ -123,7 +132,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
   };
 
   const avatarSrc = currentUser.avatarUrl || createInitialsAvatarDataUrl(currentUser.name);
-  const weightKg = athlete?.weightKg || 83.5;
+  const weightKg = athlete?.weightKg ?? 75;
   const weightLbs = Math.round(weightKg * 2.20462);
   const blockShortTitle = program?.title
     ? program.title.split(" ").slice(0, 3).join(" ")
@@ -249,33 +258,59 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-3 bg-secondary/40 rounded-xl p-3 border border-border">
-          <div className="min-w-0">
-            <div className="text-base sm:text-lg font-extrabold text-foreground tabular-nums">
-              {weightKg.toFixed(1)} kg <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
+        <div className="space-y-2.5 bg-secondary/40 rounded-xl p-3 border border-border">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-base sm:text-lg font-extrabold text-foreground tabular-nums">
+                {weightKg.toFixed(1)} kg <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
+              </div>
+              <div className="text-[11px] text-emerald-400 font-medium mt-0.5">
+                {tx("Synced with Coach Emilio", "Sincronizado con Coach Emilio")}
+              </div>
             </div>
-            <div className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-              {tx("Height", "Altura")}: {athlete?.heightCm || 178} cm
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleAdjustWeight(-0.5)}
+                aria-label={tx("Decrease weight by 0.5 kg", "Restar 0.5 kg")}
+                className="w-12 h-11 rounded-xl bg-secondary border border-border border-b-4 border-b-background text-foreground font-bold text-xs active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
+              >
+                -0.5
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustWeight(0.5)}
+                aria-label={tx("Increase weight by 0.5 kg", "Sumar 0.5 kg")}
+                className="w-12 h-11 rounded-xl bg-primary text-primary-foreground border-b-4 border-neutral-400 font-bold text-xs active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
+              >
+                +0.5
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleAdjustWeight(-0.5)}
-              aria-label={tx("Decrease weight by 0.5 kg", "Restar 0.5 kg")}
-              className="w-12 h-12 rounded-xl bg-secondary border border-border border-b-4 border-b-background text-foreground font-bold text-xs active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
-            >
-              -0.5
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAdjustWeight(0.5)}
-              aria-label={tx("Increase weight by 0.5 kg", "Sumar 0.5 kg")}
-              className="w-12 h-12 rounded-xl bg-primary text-primary-foreground border-b-4 border-neutral-400 font-bold text-xs active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
-            >
-              +0.5
-            </button>
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/60">
+            <div className="text-xs sm:text-sm font-bold text-foreground tabular-nums">
+              {tx("Height", "Altura")}: {athlete?.heightCm ?? 178} cm
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleAdjustHeight(-1)}
+                aria-label={tx("Decrease height by 1 cm", "Restar 1 cm")}
+                className="w-12 h-10 rounded-xl bg-secondary border border-border border-b-4 border-b-background text-foreground font-bold text-xs active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
+              >
+                -1 cm
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustHeight(1)}
+                aria-label={tx("Increase height by 1 cm", "Sumar 1 cm")}
+                className="w-12 h-10 rounded-xl bg-primary text-primary-foreground border-b-4 border-neutral-400 font-bold text-xs active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
+              >
+                +1 cm
+              </button>
+            </div>
           </div>
         </div>
       </section>

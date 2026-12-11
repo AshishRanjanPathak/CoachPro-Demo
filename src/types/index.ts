@@ -164,6 +164,15 @@ export interface WorkoutSession {
   sets: WorkoutSet[];
 }
 
+export interface ActiveInjuryEntry {
+  id: string;
+  location: string;
+  view?: 'front' | 'side' | 'back';
+  severity: 'mild' | 'moderate' | 'severe';
+  details?: string;
+  flaggedAt: string;
+}
+
 export interface AthleteProfile {
   id: string;
   name: string;
@@ -190,6 +199,7 @@ export interface AthleteProfile {
   // Fatigue, Injury & Recovery Status
   fatigueLevel: 'low' | 'moderate' | 'high' | 'severe';
   readinessScore: number; // 1-10
+  activeInjuries?: ActiveInjuryEntry[];
   injuryStatus?: {
     hasInjury: boolean;
     injuryLocation: string;
@@ -221,6 +231,13 @@ export interface CheckIn {
   sleepHours: number;
   hasInjury: boolean;
   injuryLocation?: string;
+  injuryLocations?: string[];
+  injuries?: Array<{
+    location: string;
+    view?: 'front' | 'side' | 'back';
+    severity?: 'mild' | 'moderate' | 'severe';
+    details?: string;
+  }>;
   injurySeverity?: 'mild' | 'moderate' | 'severe';
   injuryNotes?: string;
   notes?: string;

@@ -80,7 +80,7 @@ export function AthleteHomeDashboard({
   const [dismissedReminders, setDismissedReminders] = useState<AthleteReminderId[]>([]);
   const [coachNudge, setCoachNudge] = useState<CoachNudgeRecord | null>(null);
   const [quickCompleteMsg, setQuickCompleteMsg] = useState<string | null>(null);
-  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 74);
+  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 75);
   const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm || 178);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -142,14 +142,15 @@ export function AthleteHomeDashboard({
     saveCompanionState(updated);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!athlete) return;
-    updateAthleteProfile(athlete.id, {
+    const ok = await updateAthleteProfile(athlete.id, {
       weightKg: tempWeight,
       heightCm: tempHeight,
       age: athlete.age,
     });
+    if (!ok) return;
     setSavedSuccess(true);
     setTimeout(() => {
       setSavedSuccess(false);
@@ -431,7 +432,11 @@ export function AthleteHomeDashboard({
 
         <button
           type="button"
-          onClick={() => setEditOpen(true)}
+          onClick={() => {
+            setTempWeight(athlete?.weightKg ?? 75);
+            setTempHeight(athlete?.heightCm ?? 178);
+            setEditOpen(true);
+          }}
           className="p-3.5 rounded-2xl border border-border bg-card hover:bg-secondary/40 text-left flex flex-col justify-between transition-colors duration-150 active:scale-[0.98] cursor-pointer"
           aria-label={tx("Update body measurements", "Actualizar medidas corporales")}
         >

@@ -92,8 +92,8 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   const [detailExercise, setDetailExercise] = useState<{ id: string; name: string } | null>(null);
   const [restDayConfirmed, setRestDayConfirmed] = useState(false);
 
-  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg || 83.5);
-  const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm || 178);
+  const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg ?? 75);
+  const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm ?? 178);
   const [measureSaved, setMeasureSaved] = useState(false);
 
   const sessionCardRef = useRef<HTMLElement | null>(null);
@@ -230,14 +230,15 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
     flashBanner(tx("Active Rest Day saved & streak protected! (+25 XP)", "¡Día de descanso guardado y racha protegida!"));
   };
 
-  const handleSaveMeasurements = (e: React.FormEvent) => {
+  const handleSaveMeasurements = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!athlete) return;
-    updateAthleteProfile(athlete.id, {
+    const ok = await updateAthleteProfile(athlete.id, {
       weightKg: tempWeight,
       heightCm: tempHeight,
       age: athlete.age,
     });
+    if (!ok) return;
     setMeasureSaved(true);
     window.setTimeout(() => {
       setMeasureSaved(false);
@@ -737,8 +738,8 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
           <button
             type="button"
             onClick={() => {
-              setTempWeight(athlete?.weightKg || 83.5);
-              setTempHeight(athlete?.heightCm || 178);
+              setTempWeight(athlete?.weightKg ?? 75);
+              setTempHeight(athlete?.heightCm ?? 178);
               setMeasureOpen(true);
             }}
             className="min-h-[68px] p-2.5 rounded-xl bg-card border border-border hover:bg-secondary active:translate-y-0.5 transition-all flex flex-col items-center justify-center text-center gap-1 cursor-pointer"
@@ -746,7 +747,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
             <Scale className="w-4 h-4 text-foreground" aria-hidden="true" />
             <span className="text-[11px] font-semibold text-foreground">{tx("Body Weight", "Peso")}</span>
             <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
-              {athlete?.weightKg || 83.5} kg
+              {athlete?.weightKg ?? 75} kg
             </span>
           </button>
         </div>

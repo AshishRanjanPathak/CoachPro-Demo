@@ -766,13 +766,18 @@ export function AthleteRoster() {
                       className="w-11 h-11 rounded-full object-cover border border-border"
                     />
                     <div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <h4 className="font-semibold text-foreground text-sm">{athlete.name}</h4>
                         <Badge variant={isAttention ? "destructive" : "outline"} className={isAttention ? "text-[10px] py-0" : "text-[10px] py-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"}>
                           {isAttention ? tx("Review", "Revisar") : tx("Optimal", "Óptimo")}
                         </Badge>
                       </div>
                       <span className="text-xs text-muted-foreground block">{athlete.squad || tx("General Cohort", "Grupo General")}</span>
+                      {athlete.injuryStatus?.hasInjury && athlete.injuryStatus.injuryLocation && (
+                        <span className="text-[11px] text-destructive font-medium block mt-0.5 truncate max-w-[200px]">
+                          {athlete.injuryStatus.injuryLocation}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <span className="text-xs font-mono font-bold text-brand tabular-nums">

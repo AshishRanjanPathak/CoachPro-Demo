@@ -72,6 +72,13 @@ export const createProgramInputSchema = z.object({
   days: data.days ?? [],
 }));
 
+export const injuryItemInputSchema = z.object({
+  location: z.string().trim().min(1).max(120),
+  view: z.enum(["front", "side", "back"]).optional(),
+  severity: z.enum(["mild", "moderate", "severe"]).optional(),
+  details: z.string().max(500).optional(),
+});
+
 export const checkInInputSchema = z.object({
   readinessScore: z.number().min(1).max(10).default(8).optional(),
   fatigueLevel: z.enum(["low", "moderate", "high", "severe"]).optional(),
@@ -82,6 +89,8 @@ export const checkInInputSchema = z.object({
   hasInjury: z.boolean().default(false),
   injuryDetails: z.string().max(500).optional(),
   injuryLocation: z.string().max(200).optional(),
+  injuryLocations: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  injuries: z.array(injuryItemInputSchema).max(12).optional(),
   injurySeverity: z.enum(["mild", "moderate", "severe"]).optional(),
   notes: z.string().max(500).optional(),
 }).transform((data) => {
@@ -95,13 +104,25 @@ export const checkInInputSchema = z.object({
   };
 });
 
+export const injuryRecoveryInputSchema = z
+  .object({
+    athleteId: z.string().min(1).optional(),
+    injuryId: z.string().min(1).max(120).optional(),
+    injuryLocation: z.string().trim().min(1).max(120).optional(),
+    recoverAll: z.boolean().optional().default(false),
+  })
+  .refine((d) => Boolean(d.recoverAll || d.injuryId || d.injuryLocation), {
+    message: "Provide injuryId, injuryLocation, or recoverAll=true",
+  });
+
 export const athleteProfileUpdateSchema = z.object({
+  athleteId: z.string().min(1).optional(),
   weightKg: z.number().min(20).max(300).optional(),
-  heightCm: z.number().min(100).max(250).optional(),
+  heightCm: z.number().int().min(100).max(250).optional(),
   age: z.number().int().min(10).max(120).optional(),
-  experienceLevel: z.string().max(50).optional(),
-  trainingGoal: z.string().max(100).optional(),
-  squad: z.string().max(50).optional(),
+  experienceLevel: z.string().max(80).optional(),
+  trainingGoal: z.string().max(300).optional(),
+  squad: z.string().max(60).optional(),
 });
 
 export type WorkoutSetInput = z.input<typeof workoutSetInputSchema>;
@@ -109,4 +130,5 @@ export type WorkoutSetOutput = z.output<typeof workoutSetInputSchema>;
 export type BatchWorkoutSetsInput = z.input<typeof batchWorkoutSetsInputSchema>;
 export type CreateProgramInput = z.input<typeof createProgramInputSchema>;
 export type CheckInInput = z.input<typeof checkInInputSchema>;
+export type InjuryRecoveryInput = z.infer<typeof injuryRecoveryInputSchema>;
 export type AthleteProfileUpdateInput = z.infer<typeof athleteProfileUpdateSchema>;

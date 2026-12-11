@@ -11,7 +11,8 @@ import {
 import { useLanguage } from "@/lib/i18n";
 
 interface AnatomyPainSelectorProps {
-  selectedHotspotId: string;
+  selectedHotspotIds?: string[];
+  selectedHotspotId?: string;
   onSelectHotspot: (hotspot: AnatomyHotspot) => void;
 }
 
@@ -19,8 +20,10 @@ interface AnatomyPainSelectorProps {
  * Interactive 3D-illusion rotatable human anatomy selector backed by
  * studio-lit Front (0 deg), Side (90 deg), and Back (180 deg) musculature
  * renders in /public/anatomy/*.jpg with 48 precision touch hotspots.
+ * Supports toggling multiple simultaneous pain/injury regions cleanly.
  */
 export function AnatomyPainSelector({
+  selectedHotspotIds,
   selectedHotspotId,
   onSelectHotspot,
 }: AnatomyPainSelectorProps) {
@@ -34,13 +37,17 @@ export function AnatomyPainSelector({
   });
 
   const activeView: AnatomyView = useMemo(() => getAnatomyViewFromAngle(angle), [angle]);
-  const activeSpot = useMemo(
-    () =>
-      selectedHotspotId
-        ? ANATOMY_HOTSPOTS.find((h) => h.id === selectedHotspotId)
-        : undefined,
-    [selectedHotspotId]
-  );
+  const activeSpots = useMemo(() => {
+    const ids =
+      selectedHotspotIds && selectedHotspotIds.length > 0
+        ? selectedHotspotIds
+        : selectedHotspotId
+          ? [selectedHotspotId]
+          : [];
+    const idSet = new Set(ids);
+    return ANATOMY_HOTSPOTS.filter((h) => idSet.has(h.id));
+  }, [selectedHotspotIds, selectedHotspotId]);
+  const activeIdSet = useMemo(() => new Set(activeSpots.map((s) => s.id)), [activeSpots]);
 
   const setTargetAngle = (nextAngle: number, animate = false) => {
     setIsAnimating(animate);
@@ -132,11 +139,18 @@ export function AnatomyPainSelector({
       <div className="body-stage relative rounded-2xl bg-[#111113] border border-zinc-800/80 p-3 overflow-hidden select-none">
         <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400 mb-1.5 relative z-20">
           <span>
-            {tx("Swipe to rotate • Tap any muscle", "Desliza para girar • Toca un músculo")}
+            {tx("Swipe to rotate • Tap muscles (multi-select)", "Desliza • Toca uno o varios músculos")}
           </span>
-          <span className="font-mono tabular-nums text-zinc-300" aria-live="polite">
-            {Math.round(angle)}°
-          </span>
+          <div className="flex items-center gap-2">
+            {activeSpots.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[#ef4444]/20 border border-[#ef4444]/40 text-[#fecaca] font-semibold tabular-nums">
+                {activeSpots.length} {tx(activeSpots.length === 1 ? "zone" : "zones", activeSpots.length === 1 ? "zona" : "zonas")}
+              </span>
+            )}
+            <span className="font-mono tabular-nums text-zinc-300" aria-live="polite">
+              {Math.round(angle)}°
+            </span>
+          </div>
         </div>
 
         {/* Exact 764:1024 aspect box so all 48 percentage coordinates align cleanly at every viewport size */}
@@ -192,8 +206,10 @@ export function AnatomyPainSelector({
             {/* Precision 44px+ Tap Targets with Minimal Unselected Pins */}
             <div className="absolute inset-0 z-10">
               {visibleHotspots.map((spot) => {
-                const isPrimary = Boolean(activeSpot && spot.id === activeSpot.id);
-                const isSurrounding = isSurroundingHotspot(spot, activeSpot);
+                const isPrimary = activeIdSet.has(spot.id);
+                const isSurrounding =
+                  !isPrimary &&
+                  activeSpots.some((selected) => isSurroundingHotspot(spot, selected));
                 const spotLabel = isEs ? spot.labelEs : spot.label;
 
                 return (

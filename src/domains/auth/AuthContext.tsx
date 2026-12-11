@@ -21,6 +21,10 @@ import {
   saveCompanionState,
 } from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
+import {
+  normalizeCheckInInjuries,
+  summarizeActiveInjuries,
+} from "@/lib/injuryUtils";
 import { getSavedLocale } from "@/lib/i18n";
 import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
@@ -63,6 +67,12 @@ interface AuthContextType {
   resetWorkoutSession: () => void;
   addCoachNote: (athleteId: string, content: string, isPrivate: boolean) => void;
   addCheckIn: (checkInData: Omit<CheckIn, "id" | "date" | "athleteId" | "athleteName">) => void;
+  resolveInjury: (params: {
+    athleteId?: string;
+    injuryId?: string;
+    injuryLocation?: string;
+    recoverAll?: boolean;
+  }) => Promise<boolean>;
   sendMessage: (recipientId: string, content: string) => void;
   sendFriendlyNudge: (athleteId: string) => void;
   sendBulkFriendlyNudge: (athleteIds: string[]) => number;
@@ -70,7 +80,7 @@ interface AuthContextType {
   addProgram: (program: Program) => void;
   deleteProgram: (programId: string) => void;
   updateAthleteStatus: (athleteId: string, status: 'active' | 'needs_attention' | 'inactive') => void;
-  updateAthleteProfile: (athleteId: string, updates: Partial<AthleteProfile>) => void;
+  updateAthleteProfile: (athleteId: string, updates: Partial<AthleteProfile>) => Promise<boolean>;
   updateUserProfile: (userId: string, updates: Partial<Pick<User, "name" | "avatarUrl" | "email">>) => void;
   recordSecurityAudit: (action: string, target?: string) => void;
 }
@@ -563,55 +573,283 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       recordProtectedRecoveryDate(todayIso);
     }
 
+    const normalizedNewInjuries = normalizeCheckInInjuries({
+      hasInjury: data.hasInjury,
+      injuryLocation: data.injuryLocation,
+      injuryLocations: data.injuryLocations,
+      injuries: data.injuries,
+      injurySeverity: data.injurySeverity,
+      injuryDetails: data.injuryNotes,
+      notes: data.notes,
+    });
+    const summaryLocation =
+      normalizedNewInjuries.length > 0
+        ? normalizedNewInjuries.map((i) => i.location).join(" • ")
+        : data.injuryLocation;
+
     const newCheckIn: CheckIn = {
       ...data,
+      injuryLocation: summaryLocation,
+      injuryLocations: normalizedNewInjuries.map((i) => i.location),
+      injuries: normalizedNewInjuries,
       id: `chk-${Date.now()}`,
       athleteId: currentUser.id,
       athleteName: currentUser.name,
-      date: todayIso
+      date: todayIso,
     };
 
-    setState(prev => {
-      // Update athlete's current recovery and injury status
-      const updatedAthletes = prev.athletes.map(ath => {
-        if (ath.id === currentUser.id) {
-          const isInjured = data.hasInjury;
-          return {
-            ...ath,
-            readinessScore: data.readinessScore,
-            fatigueLevel: data.fatigueLevel,
-            status: isInjured ? ("needs_attention" as const) : ath.status,
-            priorityRank: isInjured ? 1 : data.fatigueLevel === "high" || data.fatigueLevel === "severe" ? 2 : 3,
-            injuryStatus: isInjured
-              ? {
-                  hasInjury: true,
-                  injuryLocation: data.injuryLocation || "General pain",
-                  severity: data.injurySeverity || "moderate",
-                  details: data.injuryNotes || "Reported during daily check-in",
-                  flaggedAt: todayIso
-                }
-              : ath.injuryStatus
+    const matchesCurrentAthlete = (ath: AthleteProfile) =>
+      ath.id === currentUser.id ||
+      ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+      (prevSingleAthleteFallback(ath));
+
+    function prevSingleAthleteFallback(ath: AthleteProfile) {
+      return currentUser.role === "athlete" && Boolean(ath.id);
+    }
+
+    setState((prev) => {
+      const updatedAthletes = prev.athletes.map((ath) => {
+        const isSelfMatch =
+          ath.id === currentUser.id ||
+          ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+          (currentUser.role === "athlete" && prev.athletes.length === 1);
+        if (!isSelfMatch) return ath;
+
+        const existingList =
+          ath.activeInjuries && ath.activeInjuries.length > 0
+            ? [...ath.activeInjuries]
+            : ath.injuryStatus?.hasInjury && ath.injuryStatus.injuryLocation && ath.injuryStatus.injuryLocation !== "None"
+              ? ath.injuryStatus.injuryLocation
+                  .split(/[•,;]+/)
+                  .map((loc, i) => ({
+                    id: `inj-legacy-${i}`,
+                    location: loc.trim(),
+                    severity: ath.injuryStatus?.severity || ("mild" as const),
+                    details: ath.injuryStatus?.details,
+                    flaggedAt: ath.injuryStatus?.flaggedAt || todayIso,
+                  }))
+                  .filter((e) => e.location.length > 0)
+              : [];
+
+        for (const item of normalizedNewInjuries) {
+          const existingIdx = existingList.findIndex(
+            (e) => e.location.trim().toLowerCase() === item.location.toLowerCase()
+          );
+          const entry = {
+            id: existingIdx >= 0 ? existingList[existingIdx].id : `inj-${Date.now()}-${existingList.length}`,
+            location: item.location,
+            view: item.view,
+            severity: item.severity,
+            details: item.details || undefined,
+            flaggedAt: todayIso,
           };
+          if (existingIdx >= 0) {
+            existingList[existingIdx] = entry;
+          } else {
+            existingList.push(entry);
+          }
         }
-        return ath;
+
+        const nextSummary = summarizeActiveInjuries(existingList);
+        const hasAnyInjury = nextSummary.hasInjury;
+
+        return {
+          ...ath,
+          readinessScore: data.readinessScore,
+          sleepHours: data.sleepHours,
+          fatigueLevel: data.fatigueLevel,
+          status: hasAnyInjury ? ("needs_attention" as const) : ("active" as const),
+          priorityRank: hasAnyInjury ? 1 : data.fatigueLevel === "high" || data.fatigueLevel === "severe" ? 2 : 3,
+          activeInjuries: existingList,
+          injuryStatus: nextSummary,
+        };
       });
 
       const auditEvent = {
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
         actorName: `${currentUser.name} (Athlete)`,
-        action: data.hasInjury ? `FLAGGED INJURY: ${data.injuryLocation}` : `Logged Recovery Check-In (Fatigue: ${data.fatigueLevel}, Soreness: ${data.sorenessScore}/5)`,
+        action:
+          normalizedNewInjuries.length > 0
+            ? `FLAGGED INJURY: ${summaryLocation}`
+            : `Logged Recovery Check-In (Fatigue: ${data.fatigueLevel}, Soreness: ${data.sorenessScore}/5)`,
         target: "Coach Attention Queue",
-        status: data.hasInjury ? ("warning" as const) : ("success" as const)
+        status: data.hasInjury ? ("warning" as const) : ("success" as const),
       };
 
       return {
         ...prev,
         checkIns: [newCheckIn, ...prev.checkIns],
         athletes: updatedAthletes,
-        auditLogs: [auditEvent, ...prev.auditLogs]
+        auditLogs: [auditEvent, ...prev.auditLogs],
       };
     });
+
+    if (isAuthenticated) {
+      void fetch("/api/check-ins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          readinessScore: data.readinessScore,
+          sorenessScore: data.sorenessScore,
+          fatigueLevel: data.fatigueLevel,
+          sleepHours: data.sleepHours,
+          hasInjury: data.hasInjury,
+          injuryLocation: summaryLocation,
+          injuryLocations: normalizedNewInjuries.map((i) => i.location),
+          injuries: normalizedNewInjuries,
+          injurySeverity: data.injurySeverity,
+          injuryDetails: data.injuryNotes,
+          notes: data.notes,
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const json = await res.json();
+          const serverInjuries = json?.data?.activeInjuries;
+          if (!Array.isArray(serverInjuries)) return;
+          const serverSummary = summarizeActiveInjuries(serverInjuries);
+          setState((prev) => ({
+            ...prev,
+            athletes: prev.athletes.map((ath) => {
+              const isSelfMatch =
+                ath.id === currentUser.id ||
+                ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+                (currentUser.role === "athlete" && prev.athletes.length === 1);
+              if (!isSelfMatch) return ath;
+              return {
+                ...ath,
+                status: serverSummary.hasInjury ? ("needs_attention" as const) : ("active" as const),
+                activeInjuries: serverInjuries,
+                injuryStatus: serverSummary,
+              };
+            }),
+          }));
+        })
+        .catch(() => {
+          // Retain local state when offline
+        });
+    }
+    void matchesCurrentAthlete;
+  };
+
+  const resolveInjury = async (params: {
+    athleteId?: string;
+    injuryId?: string;
+    injuryLocation?: string;
+    recoverAll?: boolean;
+  }): Promise<boolean> => {
+    const cleanTargetLoc = params.injuryLocation?.trim().toLowerCase();
+    const todayIso = getTodayIsoDate();
+
+    setState((prev) => {
+      const updatedAthletes = prev.athletes.map((ath) => {
+        const isMatch = params.athleteId
+          ? ath.id === params.athleteId
+          : ath.id === currentUser.id ||
+            ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+            (currentUser.role === "athlete" && prev.athletes.length === 1);
+        if (!isMatch) return ath;
+
+        const baseList =
+          ath.activeInjuries && ath.activeInjuries.length > 0
+            ? ath.activeInjuries
+            : ath.injuryStatus?.hasInjury && ath.injuryStatus.injuryLocation && ath.injuryStatus.injuryLocation !== "None"
+              ? ath.injuryStatus.injuryLocation
+                  .split(/[•,;]+/)
+                  .map((loc, i) => ({
+                    id: `inj-legacy-${i}`,
+                    location: loc.trim(),
+                    severity: ath.injuryStatus?.severity || ("mild" as const),
+                    details: ath.injuryStatus?.details,
+                    flaggedAt: ath.injuryStatus?.flaggedAt || todayIso,
+                  }))
+                  .filter((e) => e.location.length > 0)
+              : [];
+
+        const nextActive = params.recoverAll
+          ? []
+          : baseList.filter((item) => {
+              if (params.injuryId && item.id === params.injuryId) return false;
+              if (cleanTargetLoc && item.location.trim().toLowerCase() === cleanTargetLoc) return false;
+              return true;
+            });
+
+        const nextSummary = summarizeActiveInjuries(nextActive);
+        return {
+          ...ath,
+          status: nextSummary.hasInjury ? ("needs_attention" as const) : ("active" as const),
+          priorityRank: nextSummary.hasInjury ? 1 : 5,
+          activeInjuries: nextActive,
+          injuryStatus: nextSummary,
+        };
+      });
+
+      const auditEvent: AuditEvent = {
+        id: `aud-rec-${Date.now()}`,
+        timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
+        actorName: `${currentUser.name} (${currentUser.role})`,
+        action: params.recoverAll
+          ? "Marked all active injuries as recovered"
+          : `Recovered from injury: ${params.injuryLocation || params.injuryId || "selected zone"}`,
+        target: "Recovery & Readiness",
+        status: "success",
+      };
+
+      return {
+        ...prev,
+        athletes: updatedAthletes,
+        auditLogs: [auditEvent, ...prev.auditLogs],
+      };
+    });
+
+    if (!isAuthenticated) return true;
+
+    try {
+      const payload: Record<string, unknown> = {
+        recoverAll: Boolean(params.recoverAll),
+      };
+      if (params.athleteId && currentUser.role === "coach") {
+        payload.athleteId = params.athleteId;
+      }
+      if (params.injuryId) payload.injuryId = params.injuryId;
+      if (params.injuryLocation) payload.injuryLocation = params.injuryLocation;
+
+      const res = await fetch("/api/injuries/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return false;
+      const json = await res.json();
+      const serverActive = json?.data?.activeInjuries;
+      if (Array.isArray(serverActive) && !json?.data?.localFallback) {
+        const nextSummary = summarizeActiveInjuries(serverActive);
+        setState((prev) => ({
+          ...prev,
+          athletes: prev.athletes.map((ath) => {
+            const isMatch = params.athleteId
+              ? ath.id === params.athleteId
+              : ath.id === currentUser.id ||
+                ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+                (currentUser.role === "athlete" && prev.athletes.length === 1);
+            if (!isMatch) return ath;
+            return {
+              ...ath,
+              status: nextSummary.hasInjury ? ("needs_attention" as const) : ("active" as const),
+              priorityRank: nextSummary.hasInjury ? 1 : 5,
+              activeInjuries: serverActive,
+              injuryStatus: nextSummary,
+            };
+          }),
+        }));
+      }
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const sendMessage = (recipientId: string, content: string) => {
@@ -845,17 +1083,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const updateAthleteProfile = (athleteId: string, updates: Partial<AthleteProfile>) => {
-    setState(prev => {
-      const updatedAthletes = prev.athletes.map(ath => ath.id === athleteId ? { ...ath, ...updates } : ath);
+  const updateAthleteProfile = async (
+    athleteId: string,
+    updates: Partial<AthleteProfile>
+  ): Promise<boolean> => {
+    setState((prev) => {
+      const updatedAthletes = prev.athletes.map((ath) => {
+        const matches =
+          ath.id === athleteId ||
+          (currentUser.role === "athlete" &&
+            (ath.id === currentUser.id ||
+              ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+              prev.athletes.length === 1));
+        return matches ? { ...ath, ...updates } : ath;
+      });
       const isSessionAthlete = prev.activeSession.athleteId === athleteId;
-      const updatedSession = isSessionAthlete && updates.assignedProgramId
-        ? {
-            ...prev.activeSession,
-            programId: updates.assignedProgramId,
-            programTitle: updates.assignedProgramTitle || prev.activeSession.programTitle
-          }
-        : prev.activeSession;
+      const updatedSession =
+        isSessionAthlete && updates.assignedProgramId
+          ? {
+              ...prev.activeSession,
+              programId: updates.assignedProgramId,
+              programTitle: updates.assignedProgramTitle || prev.activeSession.programTitle,
+            }
+          : prev.activeSession;
 
       const auditEvent: AuditEvent = {
         id: `aud-${Date.now()}-${athleteId}`,
@@ -865,16 +1115,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? `Assigned Program: ${updates.assignedProgramTitle}`
           : `Updated Athlete Profile`,
         target: `Athlete ${athleteId}`,
-        status: "success"
+        status: "success",
       };
 
       return {
         ...prev,
         athletes: updatedAthletes,
         activeSession: updatedSession,
-        auditLogs: [auditEvent, ...prev.auditLogs]
+        auditLogs: [auditEvent, ...prev.auditLogs],
       };
     });
+
+    const hasServerFields =
+      updates.weightKg !== undefined ||
+      updates.heightCm !== undefined ||
+      updates.age !== undefined ||
+      updates.trainingGoal !== undefined ||
+      updates.squad !== undefined;
+
+    if (!isAuthenticated || !hasServerFields) return true;
+
+    try {
+      const payload: Record<string, unknown> = {};
+      if (currentUser.role === "coach") payload.athleteId = athleteId;
+      if (updates.weightKg !== undefined) payload.weightKg = Number(updates.weightKg);
+      if (updates.heightCm !== undefined) payload.heightCm = Math.round(Number(updates.heightCm));
+      if (updates.age !== undefined) payload.age = Math.round(Number(updates.age));
+      if (updates.trainingGoal !== undefined) payload.trainingGoal = updates.trainingGoal;
+      if (updates.squad !== undefined) payload.squad = updates.squad;
+
+      const res = await fetch("/api/athlete/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return false;
+      const json = await res.json();
+      const canonical = json?.data;
+      if (canonical && typeof canonical === "object" && !canonical.localFallback) {
+        setState((prev) => ({
+          ...prev,
+          athletes: prev.athletes.map((ath) => {
+            const matches =
+              ath.id === athleteId ||
+              ath.id === canonical.id ||
+              (currentUser.role === "athlete" &&
+                (ath.id === currentUser.id ||
+                  ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+                  prev.athletes.length === 1));
+            if (!matches) return ath;
+            return {
+              ...ath,
+              ...(typeof canonical.weightKg === "number" ? { weightKg: canonical.weightKg } : {}),
+              ...(typeof canonical.heightCm === "number" ? { heightCm: canonical.heightCm } : {}),
+              ...(typeof canonical.age === "number" ? { age: canonical.age } : {}),
+              ...(typeof canonical.trainingGoal === "string" && canonical.trainingGoal
+                ? { trainingGoal: canonical.trainingGoal }
+                : {}),
+              ...(typeof canonical.squad === "string" && canonical.squad
+                ? { squad: canonical.squad }
+                : {}),
+            };
+          }),
+        }));
+      }
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const updateUserProfile = (
@@ -954,6 +1263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         resetWorkoutSession,
         addCoachNote,
         addCheckIn,
+        resolveInjury,
         sendMessage,
         sendFriendlyNudge,
         sendBulkFriendlyNudge,

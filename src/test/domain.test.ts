@@ -53,8 +53,14 @@ import {
   workoutSetInputSchema,
   batchWorkoutSetsInputSchema,
   checkInInputSchema,
-  createProgramInputSchema
+  createProgramInputSchema,
+  injuryRecoveryInputSchema,
+  athleteProfileUpdateSchema,
 } from "../lib/schemas";
+import {
+  normalizeCheckInInjuries,
+  summarizeActiveInjuries,
+} from "../lib/injuryUtils";
 import { localBackendAdapter } from "../services/localBackendAdapter";
 import {
   checkRateLimit,
@@ -1605,6 +1611,69 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       sampleAnalyticsSets[0].est1rm > 100 &&
       onboardingBiometricsParsed.success,
     "Analytics helpers produce zero fake records when empty, compute real 1RM from logged sets, and validate onboarding biometrics"
+  );
+
+  // Multi-injury logging, recovery, and persisted athlete biometric updates
+  const multiInjuryList = normalizeCheckInInjuries({
+    hasInjury: true,
+    injurySeverity: "moderate",
+    injuries: [
+      { location: "Chest (Mid)", view: "front", severity: "mild", details: "Tight pec insertion" },
+      { location: "Right Shoulder (Anterior)", view: "front", severity: "moderate" },
+      { location: "chest (mid)", view: "front", severity: "severe" },
+    ],
+  });
+  const multiSummary = summarizeActiveInjuries(
+    multiInjuryList.map((item, idx) => ({
+      id: `inj-test-${idx}`,
+      location: item.location,
+      view: item.view,
+      severity: item.severity,
+      details: item.details,
+      flaggedAt: "2026-12-11",
+    }))
+  );
+  const recoveredSummary = summarizeActiveInjuries([]);
+  const multiCheckInValid = checkInInputSchema.safeParse({
+    sleepHours: 8,
+    readinessScore: 7,
+    sorenessScore: 3,
+    fatigueLevel: "moderate",
+    hasInjury: true,
+    injuryLocations: ["Chest (Mid)", "Right Shoulder (Anterior)"],
+    injuries: [
+      { location: "Chest (Mid)", view: "front", severity: "mild" },
+      { location: "Right Shoulder (Anterior)", view: "front", severity: "moderate" },
+    ],
+  });
+  const recoverOneValid = injuryRecoveryInputSchema.safeParse({ injuryId: "inj-test-1" });
+  const recoverAllValid = injuryRecoveryInputSchema.safeParse({ recoverAll: true });
+  const recoverEmptyInvalid = injuryRecoveryInputSchema.safeParse({});
+  const profilePatchValid = athleteProfileUpdateSchema.safeParse({
+    weightKg: 68.5,
+    heightCm: 181,
+    age: 23,
+    trainingGoal: "Sprint durability",
+  });
+  const profilePatchInvalid = athleteProfileUpdateSchema.safeParse({
+    weightKg: 10,
+    heightCm: 50,
+  });
+
+  assert(
+    multiInjuryList.length === 2 &&
+      multiSummary.hasInjury === true &&
+      multiSummary.injuryLocation === "Chest (Mid) • Right Shoulder (Anterior)" &&
+      multiSummary.severity === "moderate" &&
+      recoveredSummary.hasInjury === false &&
+      recoveredSummary.injuryLocation === "None" &&
+      multiCheckInValid.success &&
+      recoverOneValid.success &&
+      recoverAllValid.success &&
+      !recoverEmptyInvalid.success &&
+      profilePatchValid.success &&
+      !profilePatchInvalid.success,
+    "Multi-injury check-in normalization/recovery summary and athlete biometric update schemas behave strictly"
   );
 
   return { passed, failed, results };

@@ -10,6 +10,7 @@ import {
   users,
 } from "@/db/schema";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
+import { severityFromIntensity, summarizeActiveInjuries } from "@/lib/injuryUtils";
 import type { SessionPayload } from "@/lib/server/authCrypto";
 import {
   fetchAllRecentWorkoutSetsFromPostgres,
@@ -214,7 +215,16 @@ async function buildBootstrapFromPostgres(
         .limit(1);
 
       const catalogBase = resolveMatchedCatalogAthlete(dbAth.email, dbAth.nombreCompleto);
-      const activeInjury = injuries.find((i) => !i.resuelta);
+      const unresolvedInjuries = injuries.filter((i) => !i.resuelta);
+      const mappedActiveInjuries = unresolvedInjuries.map((inj) => ({
+        id: inj.id,
+        location: inj.zona,
+        view: (inj.vista === "trasero" ? "back" : "front") as "front" | "side" | "back",
+        severity: severityFromIntensity(inj.intensidad),
+        details: inj.nota || undefined,
+        flaggedAt: inj.fechaInicio,
+      }));
+      const injurySummary = summarizeActiveInjuries(mappedActiveInjuries);
       const latestCheckIn = latestCheckIns[0];
       const scheduledWeekdays = parseWeekdays(dbAth.diasSesion, dbAth.squad);
       const persistedSets = await fetchRecentWorkoutSetsFromPostgres(dbAth.id, 100);
@@ -225,7 +235,7 @@ async function buildBootstrapFromPostgres(
         name: dbAth.nombreCompleto,
         email: dbAth.email || session.email,
         avatarUrl: createInitialsAvatarDataUrl(dbAth.nombreCompleto),
-        status: activeInjury ? "needs_attention" : "active",
+        status: injurySummary.hasInjury ? "needs_attention" : "active",
         squad: dbAth.squad,
         sleepHours: latestCheckIn ? Number(latestCheckIn.sleepHours) : 0,
         age: dbAth.edad || catalogBase?.age || 22,
@@ -246,22 +256,9 @@ async function buildBootstrapFromPostgres(
         fatigueLevel:
           (latestCheckIn?.fatigueLevel as AthleteProfile["fatigueLevel"]) || "low",
         readinessScore: latestCheckIn?.readinessScore ?? 0,
-        injuryStatus: activeInjury
-          ? {
-              hasInjury: true,
-              injuryLocation: activeInjury.zona,
-              severity: activeInjury.intensidad >= 4 ? "moderate" : "mild",
-              details: activeInjury.nota || activeInjury.zona,
-              flaggedAt: activeInjury.fechaInicio,
-            }
-          : {
-              hasInjury: false,
-              injuryLocation: "None",
-              severity: "mild",
-              details: "",
-              flaggedAt: "",
-            },
-        priorityRank: activeInjury ? 1 : 10,
+        activeInjuries: mappedActiveInjuries,
+        injuryStatus: injurySummary,
+        priorityRank: injurySummary.hasInjury ? 1 : 10,
       };
 
       const selfUser: User = {
@@ -372,7 +369,18 @@ async function buildBootstrapFromPostgres(
       const mappedAthletes: AthleteProfile[] = dbAthletes.map((ath, idx) => {
         const catalogBase = resolveMatchedCatalogAthlete(ath.email, ath.nombreCompleto);
         const latestChk = dbCheckIns.find((c) => c.futbolistaId === ath.id);
-        const activeInjury = dbInjuries.find((i) => i.futbolistaId === ath.id && !i.resuelta);
+        const unresolvedInjuries = dbInjuries.filter(
+          (i) => i.futbolistaId === ath.id && !i.resuelta
+        );
+        const mappedActiveInjuries = unresolvedInjuries.map((inj) => ({
+          id: inj.id,
+          location: inj.zona,
+          view: (inj.vista === "trasero" ? "back" : "front") as "front" | "side" | "back",
+          severity: severityFromIntensity(inj.intensidad),
+          details: inj.nota || undefined,
+          flaggedAt: inj.fechaInicio,
+        }));
+        const injurySummary = summarizeActiveInjuries(mappedActiveInjuries);
         const scheduledWeekdays = parseWeekdays(ath.diasSesion, ath.squad);
         const athleteSets = setsByAthlete.get(ath.id) || [];
         const telemetryStats = computeAthleteTelemetryStats(athleteSets, scheduledWeekdays);
@@ -382,7 +390,7 @@ async function buildBootstrapFromPostgres(
           name: ath.nombreCompleto,
           email: ath.email || "",
           avatarUrl: createInitialsAvatarDataUrl(ath.nombreCompleto),
-          status: activeInjury ? "needs_attention" : "active",
+          status: injurySummary.hasInjury ? "needs_attention" : "active",
           squad: ath.squad,
           sleepHours: latestChk ? Number(latestChk.sleepHours) : 0,
           age: ath.edad || catalogBase?.age || 22,
@@ -403,22 +411,9 @@ async function buildBootstrapFromPostgres(
           fatigueLevel:
             (latestChk?.fatigueLevel as AthleteProfile["fatigueLevel"]) || "low",
           readinessScore: latestChk?.readinessScore ?? 0,
-          injuryStatus: activeInjury
-            ? {
-                hasInjury: true,
-                injuryLocation: activeInjury.zona,
-                severity: activeInjury.intensidad >= 4 ? "moderate" : "mild",
-                details: activeInjury.nota || activeInjury.zona,
-                flaggedAt: activeInjury.fechaInicio,
-              }
-            : {
-                hasInjury: false,
-                injuryLocation: "None",
-                severity: "mild",
-                details: "",
-                flaggedAt: "",
-              },
-          priorityRank: activeInjury ? 1 : idx + 2,
+          activeInjuries: mappedActiveInjuries,
+          injuryStatus: injurySummary,
+          priorityRank: injurySummary.hasInjury ? 1 : idx + 2,
         };
       });
 

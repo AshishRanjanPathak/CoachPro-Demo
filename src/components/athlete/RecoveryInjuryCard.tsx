@@ -18,51 +18,119 @@ import {
   CheckCircle2,
   HeartPulse,
   Shield,
+  X,
 } from "lucide-react";
+import type { ActiveInjuryEntry } from "@/types";
 
 interface RecoveryInjuryCardProps {
   onSubmitted?: () => void;
 }
 
 export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}) {
-  const { state, addCheckIn, currentUser } = useAuth();
+  const { state, addCheckIn, resolveInjury, currentUser } = useAuth();
   const { isEs, tx } = useLanguage();
   const currentAthlete = resolveActiveAthlete(state, currentUser?.id);
 
-  const initialHotspot = useMemo(
-    () => findAnatomyHotspot(currentAthlete?.injuryStatus?.injuryLocation),
-    [currentAthlete?.injuryStatus?.injuryLocation]
-  );
+  const activeInjuriesList: ActiveInjuryEntry[] = useMemo(() => {
+    if (currentAthlete?.activeInjuries && currentAthlete.activeInjuries.length > 0) {
+      return currentAthlete.activeInjuries;
+    }
+    if (
+      currentAthlete?.injuryStatus?.hasInjury &&
+      currentAthlete.injuryStatus.injuryLocation &&
+      currentAthlete.injuryStatus.injuryLocation !== "None"
+    ) {
+      return currentAthlete.injuryStatus.injuryLocation
+        .split(/[•,;]+/)
+        .map((loc, idx) => ({
+          id: `inj-legacy-${idx}`,
+          location: loc.trim(),
+          severity: currentAthlete.injuryStatus?.severity || "mild",
+          details: currentAthlete.injuryStatus?.details,
+          flaggedAt: currentAthlete.injuryStatus?.flaggedAt || "",
+        }))
+        .filter((e) => e.location.length > 0);
+    }
+    return [];
+  }, [currentAthlete]);
 
   const [soreness, setSoreness] = useState<number>(3);
   const [fatigue, setFatigue] = useState<"low" | "moderate" | "high" | "severe">(
     currentAthlete?.fatigueLevel || "moderate"
   );
   const [sleep, setSleep] = useState<number>(7.5);
-  const [hasInjury, setHasInjury] = useState<boolean>(
-    currentAthlete?.injuryStatus?.hasInjury || false
-  );
+  const [hasInjury, setHasInjury] = useState<boolean>(false);
   const [showBodyMap, setShowBodyMap] = useState<boolean>(true);
-  const [selectedHotspot, setSelectedHotspot] = useState<AnatomyHotspot>(initialHotspot);
+  const [selectedHotspots, setSelectedHotspots] = useState<AnatomyHotspot[]>([]);
   const [injurySeverity, setInjurySeverity] = useState<"mild" | "moderate" | "severe">(
     currentAthlete?.injuryStatus?.severity || "mild"
   );
-  const [notes, setNotes] = useState<string>(
-    currentAthlete?.injuryStatus?.details || ""
-  );
+  const [notes, setNotes] = useState<string>("");
   const [submitted, setSubmitted] = useState<boolean>(false);
+  const [recoveringId, setRecoveringId] = useState<string | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
   const hasCheckedInToday = (state.checkIns || []).some(
     (c) =>
-      (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") &&
+      (c.athleteId === currentUser.id ||
+        c.athleteId === currentAthlete?.id ||
+        c.athleteId === "usr-athlete-1") &&
       c.date?.slice(0, 10) === todayIso
   );
 
-  const handleSelectHotspot = (spot: AnatomyHotspot) => {
-    setSelectedHotspot(spot);
-    setHasInjury(true);
+  const handleToggleHotspot = (spot: AnatomyHotspot) => {
+    setSelectedHotspots((prev) => {
+      const exists = prev.some((s) => s.id === spot.id);
+      const next = exists ? prev.filter((s) => s.id !== spot.id) : [...prev, spot];
+      setHasInjury(next.length > 0);
+      return next;
+    });
     soundController.playPop();
+  };
+
+  const handleRemoveHotspot = (spotId: string) => {
+    setSelectedHotspots((prev) => {
+      const next = prev.filter((s) => s.id !== spotId);
+      setHasInjury(next.length > 0);
+      return next;
+    });
+  };
+
+  const handleMarkRecovered = async (entry: ActiveInjuryEntry) => {
+    setRecoveringId(entry.id);
+    await resolveInjury({
+      injuryId: entry.id,
+      injuryLocation: entry.location,
+    });
+    soundController.playChime();
+    setRecoveringId(null);
+    const displayLoc = (() => {
+      const matched = findAnatomyHotspot(entry.location);
+      const isExact = matched.label.toLowerCase() === entry.location.toLowerCase();
+      return isExact && isEs ? matched.labelEs : entry.location;
+    })();
+    setRecoveryNotice(
+      tx(
+        `${displayLoc} marked as recovered & synced with Coach Emilio.`,
+        `${displayLoc} marcada como recuperada y sincronizada con Emilio.`
+      )
+    );
+    window.setTimeout(() => setRecoveryNotice(null), 3200);
+  };
+
+  const handleMarkAllRecovered = async () => {
+    setRecoveringId("__all__");
+    await resolveInjury({ recoverAll: true });
+    soundController.playChime();
+    setRecoveringId(null);
+    setRecoveryNotice(
+      tx(
+        "All active injuries cleared as recovered!",
+        "¡Todas las molestias marcadas como recuperadas!"
+      )
+    );
+    window.setTimeout(() => setRecoveryNotice(null), 3200);
   };
 
   const adjustSleep = (delta: number) => {
@@ -80,20 +148,52 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
     const computedReadiness = Math.max(1, Math.min(10, 10 - soreness - fatiguePenalty - injuryPenalty));
 
     const cleanNotes = notes.trim();
+    const chosenSpots = hasInjury ? selectedHotspots : [];
+    const injuriesPayload =
+      hasInjury && chosenSpots.length > 0
+        ? chosenSpots.map((spot) => ({
+            location: spot.label,
+            view: spot.view,
+            severity: injurySeverity,
+            details: cleanNotes || undefined,
+          }))
+        : hasInjury
+          ? [
+              {
+                location: cleanNotes ? cleanNotes.slice(0, 60) : "General pain",
+                view: "front" as const,
+                severity: injurySeverity,
+                details: cleanNotes || undefined,
+              },
+            ]
+          : [];
+
+    const summaryLoc =
+      injuriesPayload.length > 0
+        ? injuriesPayload.map((i) => i.location).join(" • ")
+        : undefined;
+
     addCheckIn({
       readinessScore: computedReadiness,
       sorenessScore: soreness,
       fatigueLevel: fatigue,
       sleepHours: sleep,
       hasInjury,
-      injuryLocation: hasInjury ? selectedHotspot.label : undefined,
+      injuryLocation: summaryLoc,
+      injuryLocations: injuriesPayload.map((i) => i.location),
+      injuries: injuriesPayload,
       injurySeverity: hasInjury ? injurySeverity : undefined,
       injuryNotes: hasInjury
-        ? cleanNotes || `Pain reported at ${selectedHotspot.label}`
+        ? cleanNotes || `Pain reported at ${summaryLoc}`
         : undefined,
       notes: cleanNotes || "Daily readiness check-in completed",
     });
 
+    if (hasInjury) {
+      setSelectedHotspots([]);
+      setHasInjury(false);
+    }
+    setNotes("");
     soundController.playChime();
     setSubmitted(true);
     onSubmitted?.();
@@ -102,40 +202,100 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
     }, 3200);
   };
 
-  const displayPartName = isEs ? selectedHotspot.labelEs : selectedHotspot.label;
-  const surroundingText = (isEs
-    ? selectedHotspot.surroundingEs
-    : selectedHotspot.surrounding
-  ).join(", ");
+  const selectedLabelList = selectedHotspots.map((s) => (isEs ? s.labelEs : s.label));
+  const displayPartName =
+    selectedLabelList.length > 0
+      ? selectedLabelList.join(" • ")
+      : tx("Tap 1+ areas on map", "Toca 1+ zonas en el mapa");
+  const surroundingText = Array.from(
+    new Set(
+      selectedHotspots.flatMap((s) => (isEs ? s.surroundingEs : s.surrounding))
+    )
+  )
+    .filter((name) => !selectedLabelList.includes(name))
+    .slice(0, 6)
+    .join(", ");
 
   return (
     <div className="space-y-4">
-      {/* Existing Coach-Flagged Active Injury Notice */}
-      {currentAthlete?.injuryStatus?.hasInjury && (
+      {recoveryNotice && (
         <div
-          className="p-3.5 rounded-xl border border-[#ffb95f]/40 bg-[#ffb95f]/10 flex items-start gap-3"
-          role="alert"
+          role="status"
+          aria-live="polite"
+          className="px-3.5 py-2.5 rounded-xl border border-[#4ae176]/40 bg-[#4ae176]/15 text-[#4ae176] text-xs font-bold flex items-center gap-2"
         >
-          <AlertTriangle className="w-5 h-5 text-[#ffb95f] shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-xs min-w-0">
-            <span className="font-bold text-foreground block">
-              {tx(
-                "Active Injury Flagged with Coach Emilio Pazos",
-                "Molestia Activa Reportada a Emilio Pazos"
-              )}
-            </span>
-            <span className="text-muted-foreground mt-0.5 block break-words">
-              {currentAthlete.injuryStatus.injuryLocation} ({currentAthlete.injuryStatus.severity})
-              {currentAthlete.injuryStatus.details
-                ? ` — "${currentAthlete.injuryStatus.details}"`
-                : ""}
-            </span>
-            <span className="text-[#ffb95f] font-semibold text-[11px] mt-1 block">
-              {tx(
-                "Coach has prioritized your profile in the Attention Queue.",
-                "Tu entrenadora ha priorizado tu perfil en los avisos."
-              )}
-            </span>
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{recoveryNotice}</span>
+        </div>
+      )}
+
+      {/* Existing Active Injuries List + 1-Tap Mark Recovered */}
+      {activeInjuriesList.length > 0 && (
+        <div
+          className="p-3.5 sm:p-4 rounded-xl border border-[#ffb95f]/40 bg-[#ffb95f]/10 space-y-3"
+          role="region"
+          aria-label={tx("Active injuries with recovery controls", "Molestias activas y recuperación")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-[#ffb95f] shrink-0" aria-hidden="true" />
+              <span className="font-bold text-foreground text-xs sm:text-sm">
+                {tx(
+                  `Active Injuries (${activeInjuriesList.length})`,
+                  `Molestias Activas (${activeInjuriesList.length})`
+                )}
+              </span>
+            </div>
+            {activeInjuriesList.length >= 2 && (
+              <button
+                type="button"
+                disabled={recoveringId === "__all__"}
+                onClick={handleMarkAllRecovered}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#00b954]/20 border border-[#4ae176]/40 text-[#4ae176] hover:bg-[#00b954]/30 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {tx("Mark All Recovered ✓", "Todas Recuperadas ✓")}
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {activeInjuriesList.map((inj) => {
+              const matched = findAnatomyHotspot(inj.location);
+              const isExactSpot = matched.label.toLowerCase() === inj.location.toLowerCase();
+              const label = isExactSpot && isEs ? matched.labelEs : inj.location;
+              const isBusy = recoveringId === inj.id || recoveringId === "__all__";
+
+              return (
+                <div
+                  key={inj.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/70 border border-border px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-foreground">{label}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#ffb95f]/15 text-[#ffb95f] text-[10px] font-semibold uppercase">
+                        {inj.severity}
+                      </span>
+                    </div>
+                    {inj.details && (
+                      <p className="text-[11px] text-muted-foreground mt-0.5 break-words">
+                        “{inj.details}”
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleMarkRecovered(inj)}
+                    className="min-h-[38px] shrink-0 px-3 py-1.5 rounded-lg bg-[#4ae176] hover:bg-[#5ce885] text-[#003915] font-bold text-xs flex items-center gap-1.5 active:translate-y-0.5 transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{tx("Recovered", "Recuperado")}</span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -318,8 +478,8 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
 
             {showBodyMap && (
               <AnatomyPainSelector
-                selectedHotspotId={hasInjury ? selectedHotspot.id : ""}
-                onSelectHotspot={handleSelectHotspot}
+                selectedHotspotIds={hasInjury ? selectedHotspots.map((s) => s.id) : []}
+                onSelectHotspot={handleToggleHotspot}
               />
             )}
 
@@ -335,11 +495,41 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-foreground leading-snug">
-                          {tx("Pain Reported:", "Dolor Reportado:")}{" "}
+                          {tx(
+                            selectedHotspots.length > 1
+                              ? `Pain Reported (${selectedHotspots.length} areas):`
+                              : "Pain Reported:",
+                            selectedHotspots.length > 1
+                              ? `Dolor Reportado (${selectedHotspots.length} zonas):`
+                              : "Dolor Reportado:"
+                          )}{" "}
                           <span className="text-[#ffb95f] font-bold">{displayPartName}</span>
                         </p>
+                        {selectedHotspots.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            {selectedHotspots.map((spot) => (
+                              <span
+                                key={spot.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#ffb95f]/15 text-[#ffb95f] border border-[#ffb95f]/35"
+                              >
+                                {isEs ? spot.labelEs : spot.label}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveHotspot(spot.id)}
+                                  aria-label={tx(
+                                    `Remove ${spot.label}`,
+                                    `Quitar ${spot.labelEs}`
+                                  )}
+                                  className="ml-0.5 text-[#ffb95f]/80 hover:text-white leading-none cursor-pointer inline-flex items-center"
+                                >
+                                  <X className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {surroundingText && (
-                          <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                          <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
                             {tx("Surrounding area:", "Zonas cercanas:")} {surroundingText}
                           </p>
                         )}
@@ -347,10 +537,13 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                     </div>
                     <button
                       type="button"
-                      onClick={() => setHasInjury(false)}
+                      onClick={() => {
+                        setSelectedHotspots([]);
+                        setHasInjury(false);
+                      }}
                       className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-secondary/90 border border-border text-muted-foreground hover:text-foreground cursor-pointer"
                     >
-                      {tx("Clear", "Quitar")}
+                      {tx("Clear all", "Quitar todo")}
                     </button>
                   </div>
 
