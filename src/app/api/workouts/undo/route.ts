@@ -30,13 +30,19 @@ export const POST = withApiHandler(
     const scopedAthleteId = resolveScopedAthleteId(session, parsed.athleteId);
 
     if (isDatabaseConfigured()) {
-      const deletedCount = await deleteWorkoutSetsFromPostgres({
+      const undoResult = await deleteWorkoutSetsFromPostgres({
         session,
         requestedAthleteId: scopedAthleteId,
         setIds: parsed.setIds,
       });
       return apiSuccess(
-        { deletedCount, setIds: parsed.setIds },
+        {
+          deletedCount: undoResult.deletedCount,
+          deletedIds: undoResult.deletedIds,
+          idempotentReplay: undoResult.idempotentReplay,
+          telemetry: undoResult.telemetry,
+          setIds: parsed.setIds,
+        },
         requestId,
         startTime,
         200
@@ -44,7 +50,14 @@ export const POST = withApiHandler(
     }
 
     return apiSuccess(
-      { deletedCount: parsed.setIds.length, setIds: parsed.setIds, localFallback: true },
+      {
+        deletedCount: parsed.setIds.length,
+        deletedIds: parsed.setIds,
+        idempotentReplay: false,
+        telemetry: null,
+        setIds: parsed.setIds,
+        localFallback: true,
+      },
       requestId,
       startTime,
       200

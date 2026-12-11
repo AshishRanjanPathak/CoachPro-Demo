@@ -1,8 +1,13 @@
-import { desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, ilike, or } from "drizzle-orm";
 import { getDb } from "@/db";
+import { ensureExtendedBackendSchema } from "./ensureSchema";
 import {
   atletaCheckins,
   athleteInvites,
+  bonoboChatMessages,
+  chatMessages,
+  coachNotes,
+  rewardTransactions,
   auditLogs,
   bonoboCompanion,
   dolenciasAtleta,
@@ -72,6 +77,25 @@ export interface GdprExportBundle {
     revokedAt: string | null;
     createdAt: string;
   }>;
+  chatMessages?: Array<Record<string, unknown>>;
+  bonoboChatMessages?: Array<Record<string, unknown>>;
+  coachNotes?: Array<Record<string, unknown>>;
+  rewardTransactions?: Array<Record<string, unknown>>;
+  gdprRights?: {
+    art15Access: string;
+    art16Rectification: string;
+    art17Erasure: string;
+    art18RestrictionOfProcessing: string;
+    art20DataPortability: string;
+    art21ObjectToAiProcessing: string;
+    processingRestricted: boolean;
+    aiOptOut: boolean;
+  };
+  retentionAndProcessors?: {
+    storageRegion: string;
+    backupRetentionDays: number;
+    processors: string[];
+  };
 }
 
 function mapDbRoleToAppRole(rol: "admin" | "coach" | "atleta" | "platform_admin"): UserRole {
@@ -96,6 +120,7 @@ export async function pgExportUserGdprData(session: SessionPayload): Promise<{
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [userRow] = await db
     .select()
@@ -272,6 +297,51 @@ export async function pgExportUserGdprData(session: SessionPayload): Promise<{
     }));
   }
 
+  const [bonoboRows, chatRows, noteRows, rewardRows] = await Promise.all([
+    db
+      .select()
+      .from(bonoboChatMessages)
+      .where(eq(bonoboChatMessages.userId, userRow.id))
+      .orderBy(desc(bonoboChatMessages.createdAt))
+      .limit(250),
+    userRow.futbolistaId
+      ? db
+          .select()
+          .from(chatMessages)
+          .where(eq(chatMessages.futbolistaId, userRow.futbolistaId))
+          .orderBy(desc(chatMessages.createdAt))
+          .limit(250)
+      : db
+          .select()
+          .from(chatMessages)
+          .where(eq(chatMessages.senderUserId, userRow.id))
+          .orderBy(desc(chatMessages.createdAt))
+          .limit(250),
+    userRow.futbolistaId
+      ? db
+          .select()
+          .from(coachNotes)
+          .where(
+            and(
+              eq(coachNotes.futbolistaId, userRow.futbolistaId),
+              eq(coachNotes.isPrivate, false)
+            )
+          )
+          .orderBy(desc(coachNotes.createdAt))
+      : db
+          .select()
+          .from(coachNotes)
+          .where(eq(coachNotes.coachUserId, userRow.id))
+          .orderBy(desc(coachNotes.createdAt)),
+    userRow.futbolistaId
+      ? db
+          .select()
+          .from(rewardTransactions)
+          .where(eq(rewardTransactions.futbolistaId, userRow.futbolistaId))
+          .orderBy(desc(rewardTransactions.createdAt))
+      : Promise.resolve([]),
+  ]);
+
   try {
     await db.insert(auditLogs).values({
       actorUserId: userRow.id,
@@ -330,6 +400,57 @@ export async function pgExportUserGdprData(session: SessionPayload): Promise<{
       workoutSets: sets,
       companion,
       invitations: invites,
+      chatMessages: chatRows.map((m) => ({
+        id: m.id,
+        senderRole: m.senderRole,
+        senderName: m.senderName,
+        content: m.content,
+        isNudge: m.isNudge,
+        createdAt: m.createdAt.toISOString(),
+      })),
+      bonoboChatMessages: bonoboRows.map((b) => ({
+        id: b.id,
+        sender: b.sender,
+        text: b.text,
+        confirmed: b.confirmed,
+        rejected: b.rejected,
+        source: b.source,
+        createdAt: b.createdAt.toISOString(),
+      })),
+      coachNotes: noteRows.map((n) => ({
+        id: n.id,
+        authorName: n.authorName,
+        content: n.content,
+        createdAt: n.createdAt.toISOString(),
+      })),
+      rewardTransactions: rewardRows.map((r) => ({
+        id: r.id,
+        rewardKey: r.rewardKey,
+        xpDelta: r.xpDelta,
+        bananasDelta: r.bananasDelta,
+        reason: r.reason,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      gdprRights: {
+        art15Access: "/api/gdpr/export",
+        art16Rectification: "/api/user/profile & /api/athlete/profile",
+        art17Erasure: "/api/gdpr/account",
+        art18RestrictionOfProcessing: "/api/gdpr/preferences",
+        art20DataPortability: "/api/gdpr/export",
+        art21ObjectToAiProcessing: "/api/gdpr/preferences",
+        processingRestricted: Boolean(userRow.processingRestricted),
+        aiOptOut: Boolean(userRow.aiOptOut),
+      },
+      retentionAndProcessors: {
+        storageRegion: "EU Central (Frankfurt, fra1)",
+        backupRetentionDays: 30,
+        processors: [
+          "Neon Serverless Postgres (eu-central-1, Frankfurt)",
+          "Vercel Functions & Edge Network (fra1, Frankfurt)",
+          "Upstash Redis (EU rate-limiting & daily AI quota)",
+          "Google Gemini API (sanitized zero-PII fitness context only)",
+        ],
+      },
     },
   };
 }
@@ -358,6 +479,7 @@ export async function pgEraseAccountWithVerification(params: {
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [userRow] = await db
     .select()
@@ -425,8 +547,13 @@ export async function pgEraseAccountWithVerification(params: {
     );
 
   // Cascade-delete all athlete PII & telemetry first
+  await db.delete(bonoboChatMessages).where(eq(bonoboChatMessages.userId, userRow.id));
+
   if (userRow.futbolistaId && userRow.rol === "atleta") {
     const fid = userRow.futbolistaId;
+    await db.delete(chatMessages).where(eq(chatMessages.futbolistaId, fid));
+    await db.delete(coachNotes).where(eq(coachNotes.futbolistaId, fid));
+    await db.delete(rewardTransactions).where(eq(rewardTransactions.futbolistaId, fid));
     await db.delete(dolenciasAtleta).where(eq(dolenciasAtleta.futbolistaId, fid));
     await db.delete(atletaCheckins).where(eq(atletaCheckins.futbolistaId, fid));
     await db.delete(workoutSets).where(eq(workoutSets.futbolistaId, fid));
@@ -454,5 +581,98 @@ export async function pgEraseAccountWithVerification(params: {
     status: 200,
     code: "ACCOUNT_ERASED",
     message: "Your account and personal training telemetry have been permanently deleted.",
+  };
+}
+
+export async function pgGetUserGdprPreferences(session: SessionPayload): Promise<{
+  processingRestricted: boolean;
+  aiOptOut: boolean;
+}> {
+  if (!UUID_RE.test(session.userId)) {
+    return { processingRestricted: false, aiOptOut: false };
+  }
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+  const [row] = await db
+    .select({
+      processingRestricted: users.processingRestricted,
+      aiOptOut: users.aiOptOut,
+    })
+    .from(users)
+    .where(eq(users.id, session.userId))
+    .limit(1);
+
+  return {
+    processingRestricted: Boolean(row?.processingRestricted),
+    aiOptOut: Boolean(row?.aiOptOut),
+  };
+}
+
+export async function pgUpdateUserGdprPreferences(params: {
+  session: SessionPayload;
+  processingRestricted?: boolean;
+  aiOptOut?: boolean;
+  ipAddress: string;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  preferences: { processingRestricted: boolean; aiOptOut: boolean };
+}> {
+  if (!UUID_RE.test(params.session.userId)) {
+    return {
+      ok: false,
+      status: 404,
+      preferences: { processingRestricted: false, aiOptOut: false },
+    };
+  }
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+
+  const patch: Partial<{ processingRestricted: boolean; aiOptOut: boolean }> = {};
+  if (params.processingRestricted !== undefined) {
+    patch.processingRestricted = params.processingRestricted;
+  }
+  if (params.aiOptOut !== undefined) {
+    patch.aiOptOut = params.aiOptOut;
+  }
+
+  const [updated] = await db
+    .update(users)
+    .set(patch)
+    .where(eq(users.id, params.session.userId))
+    .returning({
+      id: users.id,
+      processingRestricted: users.processingRestricted,
+      aiOptOut: users.aiOptOut,
+    });
+
+  if (!updated) {
+    return {
+      ok: false,
+      status: 404,
+      preferences: { processingRestricted: false, aiOptOut: false },
+    };
+  }
+
+  try {
+    await db.insert(auditLogs).values({
+      actorUserId: updated.id,
+      actorEmail: params.session.email,
+      accion: "GDPR_ART18_21_PREFERENCES_UPDATED",
+      objetivo: updated.id,
+      ipHash: sha256Hex(params.ipAddress),
+      status: "success",
+    });
+  } catch {
+    // Non-blocking audit insert
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    preferences: {
+      processingRestricted: Boolean(updated.processingRestricted),
+      aiOptOut: Boolean(updated.aiOptOut),
+    },
   };
 }

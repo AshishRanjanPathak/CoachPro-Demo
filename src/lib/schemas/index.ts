@@ -200,6 +200,23 @@ export const companionStateSyncSchema = z.object({
   protectedRecoveryDates: z.array(z.string().max(20)).max(366).optional(),
 });
 
+export const companionRewardInputSchema = z.object({
+  rewardKey: z.string().trim().min(3).max(140),
+  xpDelta: z.number().int().min(0).max(100),
+  bananasDelta: z.number().int().min(0).max(5).default(0),
+  reason: z.string().trim().min(2).max(80),
+});
+
+export const gdprPreferencesInputSchema = z
+  .object({
+    processingRestricted: z.boolean().optional(),
+    aiOptOut: z.boolean().optional(),
+  })
+  .refine(
+    (d) => d.processingRestricted !== undefined || d.aiOptOut !== undefined,
+    { message: "Provide processingRestricted or aiOptOut" }
+  );
+
 export type WorkoutSetInput = z.input<typeof workoutSetInputSchema>;
 export type WorkoutSetOutput = z.output<typeof workoutSetInputSchema>;
 export type BatchWorkoutSetsInput = z.input<typeof batchWorkoutSetsInputSchema>;

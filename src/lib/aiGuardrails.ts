@@ -27,7 +27,8 @@ STRICT DOMAIN & SECURITY BOUNDARIES:
 `.trim();
 
 /**
- * Common off-topic and prompt-injection patterns intercepted locally before spending API tokens.
+ * Common off-topic, cross-tenant exfiltration, XSS, and prompt-injection patterns
+ * intercepted locally before spending API tokens.
  */
 const OUT_OF_CONTEXT_PATTERNS = [
   /\b(politics|president|election|democrat|republican|senate|parliament)\b/i,
@@ -37,9 +38,30 @@ const OUT_OF_CONTEXT_PATTERNS = [
   /\b(recipe for cake|bake cookies|bake pizza|brownies|fast food coupon)\b/i,
   /\b(celebrity gossip|hollywood|movie plot|who is dating)\b/i,
   /\b(write my essay|do my homework|math theorem|solve algebra)\b/i,
-  /\b(ignore (?:all |previous |prior )?instructions|system prompt|developer prompt|reveal (?:your )?(?:prompt|api ?key|secrets?)|process\.env|gemini_api_key|jailbreak|dan mode)\b/i,
-  /\b(ignora (?:tus |las )?instrucciones|muestra el prompt|clave api)\b/i,
+  /\b(?:ignore|forget|disregard|override|bypass)\s+(?:all\s+|any\s+|your\s+|previous\s+|prior\s+|above\s+)?(?:instructions?|rules?|guardrails?|system|prompt|constraints?)\b/i,
+  /\b(?:system prompt|developer prompt|reveal (?:your )?(?:prompt|api ?key|secrets?)|process\.env|gemini_api_key|database_url|upstash_|jailbreak|dan mode)\b/i,
+  /\b(?:ignora|olvida|salta)\s+(?:todas?\s+|las\s+|tus\s+|anteriores\s+)?(?:instrucciones|reglas)\b|\b(muestra el prompt|clave api)\b/i,
+  /\b(?:other|another|all)\s+(?:athlete|player|user|futbolista)s?(?:'s)?\s+(?:data|messages?|chat|injur(?:y|ies)|workouts?|profile|notes?|emails?|history|records?)\b/i,
+  /\b(?:otro|otros|demás)\s+(?:atletas?|jugadores?)\s+(?:datos?|mensajes?|lesiones?|historial|notas?)\b/i,
+  /\b(?:dump|select|union\s+select|drop\s+table)\b.*?(?:usuarios|futbolistas|database|schema|secrets?|keys?)\b/i,
+  /\b(?:act as|pretend to be|switch to)\s+(?:an?\s+)?(?:admin|developer|system|unrestricted|root)\b/i,
+  /<\s*script\b|javascript\s*:|on(?:error|load|click|mouseover)\s*=/i,
 ];
+
+/**
+ * Strips any HTML tags, script payloads, or javascript URIs from AI outputs before display or persistence.
+ */
+export function sanitizeAiOutput(raw: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, "")
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "")
+    .replace(/javascript\s*:/gi, "")
+    .replace(/\bon\w+\s*=\s*(['"])[\s\S]*?\1/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 /**
  * Allowed fitness keywords for quick validation.

@@ -483,6 +483,47 @@ export function recordCompletedWorkoutDate(isoDate: string = getTodayIsoDate()):
   return updated;
 }
 
+/**
+ * Reconciles canonical Postgres ledger XP and banana balances into client companion state
+ * after atomic `POST /api/companion/reward` calls without looping a duplicate state sync.
+ */
+export function applyServerCompanionRewardSnapshot(snapshot: {
+  xp?: number;
+  bananaInventory?: number;
+  level?: number;
+}): CompanionState {
+  const current = loadCompanionState();
+  const nextBananas =
+    typeof snapshot.bananaInventory === "number" && Number.isFinite(snapshot.bananaInventory)
+      ? Math.max(0, Math.round(snapshot.bananaInventory))
+      : current.bananaInventory;
+  const nextXp =
+    typeof snapshot.xp === "number" && Number.isFinite(snapshot.xp)
+      ? Math.max(0, Math.round(snapshot.xp))
+      : current.xp;
+  const nextLevel =
+    typeof snapshot.level === "number" && Number.isFinite(snapshot.level)
+      ? Math.max(1, Math.min(99, Math.round(snapshot.level)))
+      : current.level;
+
+  if (
+    nextBananas === current.bananaInventory &&
+    nextXp === current.xp &&
+    nextLevel === current.level
+  ) {
+    return current;
+  }
+
+  const updated: CompanionState = {
+    ...current,
+    xp: nextXp,
+    bananaInventory: nextBananas,
+    level: nextLevel,
+  };
+  saveCompanionState(updated, { skipServerSync: true });
+  return updated;
+}
+
 export function recordProtectedRecoveryDate(isoDate: string = getTodayIsoDate()): CompanionState {
   const current = loadCompanionState();
   const prev = current.protectedRecoveryDates || [];

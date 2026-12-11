@@ -115,6 +115,11 @@ export function ProfileSettingsDialog({
   const [isDarkTheme, setIsDarkTheme] = useState(true);
   const [remindersResetDone, setRemindersResetDone] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
+  const [gdprPrefs, setGdprPrefs] = useState<{ processingRestricted: boolean; aiOptOut: boolean }>({
+    processingRestricted: false,
+    aiOptOut: false,
+  });
+  const [gdprPrefsSaving, setGdprPrefsSaving] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -151,7 +156,53 @@ export function ProfileSettingsDialog({
 
     setCompanionMode(loadCompanionState().mode);
     setIsDarkTheme(localStorage.getItem("coachpro_theme") !== "light");
+
+    void fetch("/api/gdpr/preferences", { credentials: "same-origin", cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const j = await r.json();
+        const p = j?.data?.preferences;
+        if (p) {
+          setGdprPrefs({
+            processingRestricted: Boolean(p.processingRestricted),
+            aiOptOut: Boolean(p.aiOptOut),
+          });
+        }
+      })
+      .catch(() => {
+        // Keep default local preferences when offline
+      });
   }, [open, initialTab, currentUser.id, currentUser.name, currentUser.avatarUrl, athlete?.trainingGoal]);
+
+  const handleToggleGdprPreference = async (
+    key: "processingRestricted" | "aiOptOut",
+    value: boolean
+  ) => {
+    setGdprPrefs((prev) => ({ ...prev, [key]: value }));
+    setGdprPrefsSaving(true);
+    try {
+      const res = await fetch("/api/gdpr/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ [key]: value }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        const p = j?.data?.preferences;
+        if (p) {
+          setGdprPrefs({
+            processingRestricted: Boolean(p.processingRestricted),
+            aiOptOut: Boolean(p.aiOptOut),
+          });
+        }
+      }
+    } catch {
+      // Keep local toggle visual cleanly
+    } finally {
+      setGdprPrefsSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (lockSeconds <= 0) return;
@@ -928,6 +979,65 @@ export function ProfileSettingsDialog({
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{exportBusy ? tx("Exporting…", "Exportando…") : tx("Download Data", "Descargar")}</span>
                   </Button>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-medium text-foreground">
+                        {tx("Restrict Data Processing (Art. 18)", "Limitar Tratamiento de Datos (Art. 18)")}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {tx("Pause automated AI coaching & non-essential processing", "Pausa el procesamiento de IA y análisis no esenciales")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={gdprPrefs.processingRestricted}
+                      disabled={gdprPrefsSaving}
+                      onClick={() =>
+                        void handleToggleGdprPreference(
+                          "processingRestricted",
+                          !gdprPrefs.processingRestricted
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors shrink-0 ${
+                        gdprPrefs.processingRestricted
+                          ? "bg-amber-500/20 text-amber-400 border border-amber-500/40"
+                          : "bg-secondary text-muted-foreground border border-border"
+                      }`}
+                    >
+                      {gdprPrefs.processingRestricted ? tx("Restricted", "Limitado") : tx("Active", "Activo")}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-medium text-foreground">
+                        {tx("Object to AI Analysis (Art. 21)", "Oposición al Análisis con IA (Art. 21)")}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {tx("Opt out of Gemini / Bonobo AI suggestions anytime", "Desactiva las sugerencias de Gemini / Bonobo IA")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={gdprPrefs.aiOptOut}
+                      disabled={gdprPrefsSaving}
+                      onClick={() =>
+                        void handleToggleGdprPreference("aiOptOut", !gdprPrefs.aiOptOut)
+                      }
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors shrink-0 ${
+                        gdprPrefs.aiOptOut
+                          ? "bg-amber-500/20 text-amber-400 border border-amber-500/40"
+                          : "bg-secondary text-muted-foreground border border-border"
+                      }`}
+                    >
+                      {gdprPrefs.aiOptOut ? tx("Opted Out", "Desactivado") : tx("Enabled", "Activado")}
+                    </button>
+                  </div>
                 </div>
 
                 <Separator />

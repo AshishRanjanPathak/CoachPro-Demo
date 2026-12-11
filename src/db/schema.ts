@@ -83,6 +83,8 @@ export const users = pgTable(
     nombre: varchar("nombre", { length: 120 }).notNull(),
     email: varchar("email", { length: 120 }).notNull().unique(),
     avatarUrl: text("avatar_url"),
+    processingRestricted: boolean("processing_restricted").notNull().default(false),
+    aiOptOut: boolean("ai_opt_out").notNull().default(false),
     passwordHash: text("password_hash"),
     passwordVersion: integer("password_version").notNull().default(1),
     rol: userRoleEnum("rol").notNull().default("atleta"),
@@ -330,3 +332,21 @@ export const trainingPrograms = pgTable("training_programs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const rewardTransactions = pgTable(
+  "reward_transactions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    rewardKey: varchar("reward_key", { length: 140 }).notNull(),
+    xpDelta: integer("xp_delta").notNull().default(0),
+    bananasDelta: integer("bananas_delta").notNull().default(0),
+    reason: varchar("reason", { length: 80 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uk_reward_tx_athlete_key").on(table.futbolistaId, table.rewardKey),
+  ]
+);

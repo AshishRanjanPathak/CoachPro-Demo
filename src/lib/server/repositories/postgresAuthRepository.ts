@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { ensureExtendedBackendSchema } from "./ensureSchema";
 import {
   athleteInvites,
   auditLogs,
@@ -51,6 +52,7 @@ function mapDbRoleToAppRole(rol: "admin" | "coach" | "atleta" | "platform_admin"
 }
 
 async function ensureClubOrganization() {
+  await ensureExtendedBackendSchema();
   const db = getDb();
   await db
     .insert(organizations)
@@ -103,6 +105,7 @@ async function persistUserSession(params: {
   sessionToken: string;
   ipAddress: string;
 }) {
+  await ensureExtendedBackendSchema();
   const db = getDb();
   await db.insert(userSessions).values({
     sid: params.payload.sid,
@@ -157,6 +160,7 @@ export async function pgVerifySignedSessionAsync(
     return null;
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [sessionRow] = await db
     .select()
@@ -213,6 +217,7 @@ export async function pgAuthenticateWithCredentials(
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [userRow] = await db
     .select()
@@ -353,6 +358,7 @@ export async function pgRevokeSessionById(
   email: string,
   ipAddress: string
 ): Promise<void> {
+  await ensureExtendedBackendSchema();
   const db = getDb();
   await db
     .update(userSessions)
@@ -380,6 +386,7 @@ export async function pgChangeUserPassword(params: {
     return { ok: false, status: 404, code: "USER_NOT_FOUND", message: "Account not found" };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [userRow] = await db
     .select()
@@ -482,6 +489,7 @@ export async function pgCreateAthleteInvite(params: {
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const org = await ensureClubOrganization();
   const cleanEmail = params.email.trim().toLowerCase();
@@ -736,6 +744,7 @@ export async function pgVerifyInviteCredentials(params: {
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   let inviteRow: typeof athleteInvites.$inferSelect | undefined;
   let athleteName = "Athlete";
@@ -1009,6 +1018,7 @@ export async function pgActivateInviteWithPassword(params: {
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const now = new Date();
 
@@ -1163,6 +1173,7 @@ export async function pgCompleteAthleteOnboarding(params: {
     return { ok: false, status: 404 };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [existing] = await db
     .select()
@@ -1282,6 +1293,7 @@ export async function pgListCoachInvitesAndAccess(session: SessionPayload | null
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const allAthletes = await db.select().from(futbolistas);
   const athleteById = new Map(allAthletes.map((a) => [a.id, a]));
@@ -1375,6 +1387,7 @@ export async function pgManageInviteOrAccess(params: {
     };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const now = new Date();
 
@@ -1523,6 +1536,7 @@ export async function pgRegenerateInviteById(params: {
     return { ok: false, status: 404, code: "INVITE_NOT_FOUND", message: "Invitation not found." };
   }
 
+  await ensureExtendedBackendSchema();
   const db = getDb();
   const [existing] = await db
     .select()

@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, inArray, like } from "drizzle-orm";
-import { getDb, getRawNeonSql, isDatabaseConfigured } from "@/db";
+import crypto from "node:crypto";
+import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { getDb } from "@/db";
 import {
   atletaCheckins,
   bonoboChatMessages,
@@ -8,6 +9,7 @@ import {
   coachNotes,
   dolenciasAtleta,
   futbolistas,
+  rewardTransactions,
   trainingPrograms,
   users,
   workoutSets,
@@ -26,6 +28,7 @@ import type {
 import { sha256Hex, type SessionPayload } from "@/lib/server/authCrypto";
 import { INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { calculateEstimated1RM } from "@/lib/utils";
+import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 import type {
   ActiveInjuryEntry,
   CheckIn,
@@ -35,113 +38,11 @@ import type {
   ProgramDay,
   WorkoutSet,
 } from "@/types";
+import { ensureExtendedBackendSchema } from "./ensureSchema";
+
+export { ensureExtendedBackendSchema };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-let extendedSchemaPromise: Promise<void> | null = null;
-
-/**
- * Ensures additive columns and tables exist in Neon Postgres without requiring
- * manual `drizzle-kit push` before Vercel deploys take traffic.
- */
-export async function ensureExtendedBackendSchema(): Promise<void> {
-  if (!isDatabaseConfigured()) return;
-  if (!extendedSchemaPromise) {
-    extendedSchemaPromise = (async () => {
-      const sql = getRawNeonSql();
-      await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
-      await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS estatus VARCHAR(24) NOT NULL DEFAULT 'active'`;
-      await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS assigned_program_id VARCHAR(80) NOT NULL DEFAULT 'prog-1'`;
-      await sql`ALTER TABLE bonobo_companion ADD COLUMN IF NOT EXISTS extra_state JSONB`;
-
-      await sql`
-        CREATE TABLE IF NOT EXISTS workout_sets (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
-          exercise_id VARCHAR(80) NOT NULL,
-          exercise_name VARCHAR(160) NOT NULL,
-          set_number INTEGER NOT NULL DEFAULT 1,
-          prescribed_weight_kg NUMERIC(6,2),
-          prescribed_reps VARCHAR(32),
-          completed_weight_kg NUMERIC(6,2) NOT NULL DEFAULT 0,
-          completed_reps INTEGER NOT NULL DEFAULT 0,
-          completed_minutes NUMERIC(6,2),
-          completed_distance_km NUMERIC(6,2),
-          is_bodyweight_only BOOLEAN NOT NULL DEFAULT false,
-          rpe NUMERIC(3,1),
-          is_pr BOOLEAN NOT NULL DEFAULT false,
-          notes TEXT,
-          idempotency_key VARCHAR(120),
-          completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `;
-      await sql`CREATE INDEX IF NOT EXISTS idx_workout_sets_fid_date ON workout_sets(futbolista_id, completed_at)`;
-      await sql`CREATE UNIQUE INDEX IF NOT EXISTS uk_workout_sets_idempotency ON workout_sets(futbolista_id, idempotency_key)`;
-
-      await sql`
-        CREATE TABLE IF NOT EXISTS chat_messages (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
-          sender_user_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-          sender_role VARCHAR(20) NOT NULL,
-          sender_name VARCHAR(120) NOT NULL,
-          content TEXT NOT NULL,
-          is_nudge BOOLEAN NOT NULL DEFAULT false,
-          is_read BOOLEAN NOT NULL DEFAULT false,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `;
-      await sql`CREATE INDEX IF NOT EXISTS idx_chat_messages_fid ON chat_messages(futbolista_id, created_at)`;
-
-      await sql`
-        CREATE TABLE IF NOT EXISTS bonobo_chat_messages (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          user_id UUID NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-          sender VARCHAR(20) NOT NULL,
-          text TEXT NOT NULL,
-          nlp_result JSONB,
-          confirmed BOOLEAN NOT NULL DEFAULT false,
-          rejected BOOLEAN NOT NULL DEFAULT false,
-          source VARCHAR(30),
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `;
-      await sql`CREATE INDEX IF NOT EXISTS idx_bonobo_chat_user ON bonobo_chat_messages(user_id, created_at)`;
-
-      await sql`
-        CREATE TABLE IF NOT EXISTS coach_notes (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
-          coach_user_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-          author_name VARCHAR(120) NOT NULL,
-          content TEXT NOT NULL,
-          is_private BOOLEAN NOT NULL DEFAULT false,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `;
-      await sql`CREATE INDEX IF NOT EXISTS idx_coach_notes_fid ON coach_notes(futbolista_id, created_at)`;
-
-      await sql`
-        CREATE TABLE IF NOT EXISTS training_programs (
-          id VARCHAR(80) PRIMARY KEY,
-          coach_id VARCHAR(80) NOT NULL,
-          coach_name VARCHAR(120) NOT NULL,
-          title VARCHAR(140) NOT NULL,
-          description TEXT NOT NULL,
-          target_weeks INTEGER NOT NULL DEFAULT 4,
-          level VARCHAR(24) NOT NULL DEFAULT 'intermediate',
-          days JSONB NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `;
-    })().catch((err) => {
-      extendedSchemaPromise = null;
-      throw err;
-    });
-  }
-  await extendedSchemaPromise;
-}
 
 export async function resolveUserUuidForPostgres(session: SessionPayload): Promise<string | null> {
   const db = getDb();
@@ -663,8 +564,9 @@ export async function persistWorkoutSetsToPostgres(params: {
       bestByExercise.set(key, est);
     }
 
+    const rowUuid = s.id && UUID_RE.test(s.id) ? s.id : crypto.randomUUID();
     return {
-      ...(s.id && UUID_RE.test(s.id) ? { id: s.id } : {}),
+      id: rowUuid,
       futbolistaId: resolved.futbolistaId,
       exerciseId: s.exerciseId,
       exerciseName: s.exerciseName,
@@ -685,29 +587,114 @@ export async function persistWorkoutSetsToPostgres(params: {
     };
   });
 
+  // Omit explicit conflict target so both PRIMARY KEY (id) and uk_workout_sets_idempotency
+  // conflicts are ignored safely under concurrent retries/races.
   const inserted = await db
     .insert(workoutSets)
     .values(valuesToInsert)
-    .onConflictDoNothing({ target: workoutSets.id })
+    .onConflictDoNothing()
     .returning();
 
-  return inserted.map(mapWorkoutRow);
+  if (inserted.length === valuesToInsert.length) {
+    return inserted.map(mapWorkoutRow);
+  }
+
+  // Concurrent race or replay occurred: fetch canonical persisted rows from Postgres
+  const candidateIds = valuesToInsert.map((v) => v.id);
+  const canonical = await db
+    .select()
+    .from(workoutSets)
+    .where(
+      and(
+        eq(workoutSets.futbolistaId, resolved.futbolistaId),
+        safeBatchPrefix
+          ? or(
+              inArray(workoutSets.id, candidateIds),
+              like(workoutSets.idempotencyKey, `${safeBatchPrefix}:%`)
+            )
+          : inArray(workoutSets.id, candidateIds)
+      )
+    )
+    .orderBy(asc(workoutSets.completedAt));
+
+  return canonical.map(mapWorkoutRow);
+}
+
+export interface UndoWorkoutResult {
+  deletedCount: number;
+  deletedIds: string[];
+  idempotentReplay: boolean;
+  telemetry: {
+    totalWorkoutsCompleted: number;
+    currentStreakDays: number;
+    adherencePercentage: number;
+    recentPrCount: number;
+    lastWorkoutDate: string;
+  } | null;
+}
+
+function recomputeTelemetryFromWorkoutRows(rows: typeof workoutSets.$inferSelect[]) {
+  const mapped = rows.map(mapWorkoutRow);
+  const distinctDates = Array.from(
+    new Set(mapped.map((s) => (s.completedAt ? s.completedAt.slice(0, 10) : "")).filter(Boolean))
+  ).sort();
+  const totalWorkoutsCompleted = distinctDates.length;
+  const lastWorkoutDate =
+    totalWorkoutsCompleted > 0 ? distinctDates[totalWorkoutsCompleted - 1] : "";
+  const computedPrs = buildPersonalRecordsFromSets(mapped).length;
+  const flaggedPrs = mapped.filter((s) => Boolean(s.isPr)).length;
+  const recentPrCount = Math.max(flaggedPrs, computedPrs);
+
+  let currentStreakDays = totalWorkoutsCompleted > 0 ? 1 : 0;
+  for (let i = distinctDates.length - 1; i > 0; i--) {
+    const cur = new Date(`${distinctDates[i]}T00:00:00Z`).getTime();
+    const prev = new Date(`${distinctDates[i - 1]}T00:00:00Z`).getTime();
+    const gapDays = Math.round((cur - prev) / 86_400_000);
+    if (gapDays <= 2) {
+      currentStreakDays += 1;
+    } else {
+      break;
+    }
+  }
+  const adherencePercentage = Math.min(100, Math.round((totalWorkoutsCompleted / 3) * 100));
+
+  return {
+    totalWorkoutsCompleted,
+    currentStreakDays,
+    adherencePercentage,
+    recentPrCount,
+    lastWorkoutDate,
+  };
 }
 
 export async function deleteWorkoutSetsFromPostgres(params: {
   session: SessionPayload;
   requestedAthleteId?: string;
   setIds: string[];
-}): Promise<number> {
+}): Promise<UndoWorkoutResult> {
   await ensureExtendedBackendSchema();
-  const validUuids = params.setIds.filter((id) => UUID_RE.test(id));
-  if (validUuids.length === 0) return 0;
+  const validUuids = Array.from(new Set(params.setIds.filter((id) => UUID_RE.test(id))));
+  if (validUuids.length === 0) {
+    return {
+      deletedCount: 0,
+      deletedIds: [],
+      idempotentReplay: true,
+      telemetry: null,
+    };
+  }
 
   const resolved = await resolveAthleteUuidForPostgres(
     params.session,
     params.requestedAthleteId
   );
-  if (!resolved) return 0;
+  if (!resolved) {
+    return {
+      deletedCount: 0,
+      deletedIds: [],
+      idempotentReplay: true,
+      telemetry: null,
+    };
+  }
 
   const db = getDb();
   const deleted = await db
@@ -720,7 +707,19 @@ export async function deleteWorkoutSetsFromPostgres(params: {
     )
     .returning({ id: workoutSets.id });
 
-  return deleted.length;
+  const remainingRows = await db
+    .select()
+    .from(workoutSets)
+    .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
+    .orderBy(asc(workoutSets.completedAt))
+    .limit(400);
+
+  return {
+    deletedCount: deleted.length,
+    deletedIds: deleted.map((r) => r.id),
+    idempotentReplay: deleted.length === 0,
+    telemetry: recomputeTelemetryFromWorkoutRows(remainingRows),
+  };
 }
 
 export async function fetchRecentWorkoutSetsFromPostgres(
@@ -1227,4 +1226,158 @@ export async function upsertCompanionStateInPostgres(params: {
     });
 
   return true;
+}
+
+export interface GrantCompanionRewardResult {
+  granted: boolean;
+  duplicate: boolean;
+  rewardKey: string;
+  xp: number;
+  level: number;
+  bananaInventory: number;
+}
+
+/**
+ * Atomically grants companion XP and bananas at most once per `(futbolista_id, reward_key)`
+ * enforced by PostgreSQL unique index `uk_reward_tx_athlete_key`.
+ */
+export async function grantCompanionRewardOnceInPostgres(params: {
+  session: SessionPayload;
+  rewardKey: string;
+  xpDelta: number;
+  bananasDelta: number;
+  reason: string;
+}): Promise<GrantCompanionRewardResult | null> {
+  const lowerReason = params.reason.toLowerCase();
+  if (
+    lowerReason.includes("injury") ||
+    lowerReason.includes("pain") ||
+    lowerReason.includes("triage")
+  ) {
+    return {
+      granted: false,
+      duplicate: false,
+      rewardKey: params.rewardKey,
+      xp: 0,
+      level: 1,
+      bananaInventory: 0,
+    };
+  }
+
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(params.session);
+  if (!resolved) return null;
+
+  const db = getDb();
+  const safeKey = params.rewardKey.trim().slice(0, 140);
+  const safeXp = Math.max(0, Math.min(100, Math.round(params.xpDelta)));
+  const safeBananas = Math.max(0, Math.min(5, Math.round(params.bananasDelta)));
+
+  const inserted = await db
+    .insert(rewardTransactions)
+    .values({
+      futbolistaId: resolved.futbolistaId,
+      rewardKey: safeKey,
+      xpDelta: safeXp,
+      bananasDelta: safeBananas,
+      reason: params.reason.trim().slice(0, 80),
+    })
+    .onConflictDoNothing({
+      target: [rewardTransactions.futbolistaId, rewardTransactions.rewardKey],
+    })
+    .returning({ id: rewardTransactions.id });
+
+  await db
+    .insert(bonoboCompanion)
+    .values({
+      futbolistaId: resolved.futbolistaId,
+      nombre: "Barnaby",
+      nivel: 1,
+      xp: 0,
+      platanos: 0,
+      fase: "Rookie",
+      rachaEscudos: 0,
+    })
+    .onConflictDoNothing({ target: bonoboCompanion.futbolistaId });
+
+  const [companionRow] = await db
+    .select()
+    .from(bonoboCompanion)
+    .where(eq(bonoboCompanion.futbolistaId, resolved.futbolistaId))
+    .limit(1);
+
+  if (!companionRow) {
+    return null;
+  }
+
+  if (inserted.length === 0) {
+    return {
+      granted: false,
+      duplicate: true,
+      rewardKey: safeKey,
+      xp: companionRow.xp,
+      level: companionRow.nivel,
+      bananaInventory: companionRow.platanos,
+    };
+  }
+
+  const prevExtra =
+    companionRow.extraState && typeof companionRow.extraState === "object"
+      ? (companionRow.extraState as Record<string, unknown>)
+      : {};
+
+  let nextXp = companionRow.xp + safeXp;
+  let nextLevel = companionRow.nivel;
+  let xpToNext =
+    typeof prevExtra.xpToNextLevel === "number" && prevExtra.xpToNextLevel >= 1
+      ? prevExtra.xpToNextLevel
+      : 100;
+
+  while (nextXp >= xpToNext) {
+    nextXp -= xpToNext;
+    nextLevel += 1;
+    xpToNext = Math.round(xpToNext * 1.25);
+  }
+
+  const stageName =
+    nextLevel >= 7
+      ? "Apex Bonobo"
+      : nextLevel >= 5
+        ? "Super Bonobo"
+        : nextLevel >= 3
+          ? "Iron Ape"
+          : "Rookie";
+
+  const nextExtra = {
+    ...prevExtra,
+    xpToNextLevel: xpToNext,
+    totalXp:
+      (typeof prevExtra.totalXp === "number" ? prevExtra.totalXp : companionRow.xp) + safeXp,
+    totalBananasEarned:
+      (typeof prevExtra.totalBananasEarned === "number"
+        ? prevExtra.totalBananasEarned
+        : companionRow.platanos) + safeBananas,
+  };
+
+  const [updated] = await db
+    .update(bonoboCompanion)
+    .set({
+      nivel: nextLevel,
+      xp: nextXp,
+      platanos: sql`GREATEST(0, ${bonoboCompanion.platanos} + ${safeBananas})`,
+      fase: stageName,
+      extraState: nextExtra,
+      updatedAt: new Date(),
+    })
+    .where(eq(bonoboCompanion.futbolistaId, resolved.futbolistaId))
+    .returning();
+
+  return {
+    granted: true,
+    duplicate: false,
+    rewardKey: safeKey,
+    xp: updated?.xp ?? nextXp,
+    level: updated?.nivel ?? nextLevel,
+    bananaInventory: updated?.platanos ?? companionRow.platanos + safeBananas,
+  };
 }

@@ -13,9 +13,11 @@ import {
 } from "@/lib/store";
 import {
   addCompanionXp,
+  applyServerCompanionRewardSnapshot,
   awardEarnedBananas,
   clearCompanionState,
   hydrateCompanionFromSeed,
+  loadCompanionState,
   recordCompletedWorkoutDate,
   recordProtectedRecoveryDate,
   registerCompanionSyncHandler,
@@ -170,6 +172,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [serverCoachAuthority, setServerCoachAuthority] = useState<boolean>(false);
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
 
+  const handleUnauthorizedResponse = React.useCallback((res: Response): boolean => {
+    if (res.status !== 401) return false;
+    clearSavedState();
+    clearCompanionState();
+    setState(createDefaultState());
+    setActiveUserId(null);
+    setServerCoachAuthority(false);
+    setNeedsOnboarding(false);
+    setIsAuthenticated(false);
+    return true;
+  }, []);
+
   // Sync strictly scoped authenticated state to localStorage; never persist guest PII
   useEffect(() => {
     if (isAuthenticated && state.users.length > 0) {
@@ -192,16 +206,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
           body: JSON.stringify(compState),
-        }).catch(() => {
-          // Retain local companion state offline
-        });
+        })
+          .then((res) => {
+            handleUnauthorizedResponse(res);
+          })
+          .catch(() => {
+            // Retain local companion state offline
+          });
       }, 350);
     });
     return () => {
       if (timer) clearTimeout(timer);
       registerCompanionSyncHandler(null);
     };
-  }, [isAuthenticated, state.currentRole]);
+  }, [isAuthenticated, state.currentRole, handleUnauthorizedResponse]);
 
   const refreshMessages = React.useCallback(async () => {
     if (!isAuthenticated) return;
@@ -210,7 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         credentials: "same-origin",
         cache: "no-store",
       });
-      if (!res.ok) return;
+      if (handleUnauthorizedResponse(res) || !res.ok) return;
       const json = await res.json();
       const serverMessages = json?.data?.messages;
       if (Array.isArray(serverMessages) && !json?.data?.localFallback) {
@@ -222,7 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Retain cached messages when offline
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, handleUnauthorizedResponse]);
 
   const hydrateScopedBootstrap = async (serverUser: ServerSessionUser) => {
     try {
@@ -471,7 +489,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }),
     })
       .then(async (res) => {
-        if (!res.ok) return;
+        if (handleUnauthorizedResponse(res) || !res.ok) return;
         const json = await res.json();
         const serverSets = json?.data;
         if (!Array.isArray(serverSets) || serverSets.length === 0) return;
@@ -622,19 +640,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({ setIds }),
-      }).catch(() => {
-        // Offline undo handled locally
-      });
+      })
+        .then(async (res) => {
+          if (handleUnauthorizedResponse(res) || !res.ok) return;
+          const json = await res.json();
+          const telemetry = json?.data?.telemetry;
+          if (telemetry && typeof telemetry === "object") {
+            setState((prev) => ({
+              ...prev,
+              athletes: prev.athletes.map((ath) => {
+                const isTarget =
+                  ath.id === prev.activeSession.athleteId ||
+                  (currentUser.role === "athlete" && prev.athletes.length === 1);
+                if (!isTarget) return ath;
+                return {
+                  ...ath,
+                  totalWorkoutsCompleted: telemetry.totalWorkoutsCompleted ?? ath.totalWorkoutsCompleted,
+                  currentStreakDays: telemetry.currentStreakDays ?? ath.currentStreakDays,
+                  adherencePercentage: telemetry.adherencePercentage ?? ath.adherencePercentage,
+                  recentPrCount: telemetry.recentPrCount ?? ath.recentPrCount,
+                  lastWorkoutDate: telemetry.lastWorkoutDate || ath.lastWorkoutDate,
+                };
+              }),
+            }));
+          }
+        })
+        .catch(() => {
+          // Offline undo handled locally
+        });
     }
   };
 
   const completeWorkoutSession = () => {
     const todayIso = getTodayIsoDate();
-    // Award legitimate game rewards: +50 XP and +2 earned bananas
-    addCompanionXp(50, "Completed Prescribed Workout");
-    awardEarnedBananas(2, "Completed Prescribed Workout");
-    recordCompletedWorkoutDate(todayIso);
+    const alreadyCompletedToday = (loadCompanionState().completedWorkoutDates || []).includes(todayIso);
+    if (!alreadyCompletedToday) {
+      addCompanionXp(50, "Completed Prescribed Workout");
+      awardEarnedBananas(2, "Completed Prescribed Workout");
+      recordCompletedWorkoutDate(todayIso);
+    }
     offlineSyncManager.enqueue("complete_session", { timestamp: Date.now() });
+
+    if (isAuthenticated && currentUser.role === "athlete") {
+      void fetch("/api/companion/reward", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          rewardKey: `workout_complete:${todayIso}`,
+          xpDelta: 50,
+          bananasDelta: 2,
+          reason: "Completed Prescribed Workout",
+        }),
+      })
+        .then(async (res) => {
+          if (handleUnauthorizedResponse(res) || !res.ok) return;
+          const json = await res.json();
+          const data = json?.data;
+          if (data && !data.localFallback && typeof data.bananaInventory === "number") {
+            applyServerCompanionRewardSnapshot({
+              xp: data.xp,
+              bananaInventory: data.bananaInventory,
+              level: data.level,
+            });
+          }
+        })
+        .catch(() => {
+          // Retain optimistic offline reward cleanly
+        });
+    }
 
     setState((prev) => {
       const completedSession = {
@@ -829,10 +903,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const addCheckIn = (data: Omit<CheckIn, "id" | "date" | "athleteId" | "athleteName">) => {
     const todayIso = getTodayIsoDate();
-    // Award legitimate game rewards strictly for healthy check-ins (zero for injuries)
+    const alreadyCheckedInToday = state.checkIns.some(
+      (c) =>
+        c.date === todayIso &&
+        (c.athleteId === currentUser.id || currentUser.role === "athlete")
+    );
+    // Award legitimate game rewards strictly once per day for healthy check-ins (zero for injuries)
     if (!data.hasInjury) {
-      addCompanionXp(25, "Daily Recovery Check-In");
-      awardEarnedBananas(1, "Daily Recovery Check-In");
+      if (!alreadyCheckedInToday) {
+        addCompanionXp(25, "Daily Recovery Check-In");
+        awardEarnedBananas(1, "Daily Recovery Check-In");
+      }
+      if (isAuthenticated && currentUser.role === "athlete") {
+        void fetch("/api/companion/reward", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            rewardKey: `daily_checkin:${todayIso}`,
+            xpDelta: 25,
+            bananasDelta: 1,
+            reason: "Daily Recovery Check-In",
+          }),
+        })
+          .then(async (res) => {
+            if (handleUnauthorizedResponse(res) || !res.ok) return;
+            const json = await res.json();
+            const d = json?.data;
+            if (d && !d.localFallback && typeof d.bananaInventory === "number") {
+              applyServerCompanionRewardSnapshot({
+                xp: d.xp,
+                bananaInventory: d.bananaInventory,
+                level: d.level,
+              });
+            }
+          })
+          .catch(() => {
+            // Retain offline reward state
+          });
+      }
     } else {
       // Protect athlete's training streak ethically without granting XP when injured
       recordProtectedRecoveryDate(todayIso);
@@ -1087,7 +1196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         credentials: "same-origin",
         body: JSON.stringify(payload),
       });
-      if (!res.ok) return false;
+      if (handleUnauthorizedResponse(res) || !res.ok) return false;
       const json = await res.json();
       const serverActive = json?.data?.activeInjuries;
       if (Array.isArray(serverActive) && !json?.data?.localFallback) {
@@ -1244,7 +1353,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }),
     })
       .then(async (res) => {
-        if (!res.ok) return;
+        if (handleUnauthorizedResponse(res) || !res.ok) return;
         const json = await res.json();
         const saved = json?.data as Message | undefined;
         if (!saved?.id || saved.id === msg.id) return;
@@ -1543,7 +1652,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         credentials: "same-origin",
         body: JSON.stringify(payload),
       });
-      if (!res.ok) return false;
+      if (handleUnauthorizedResponse(res) || !res.ok) return false;
       const json = await res.json();
       const canonical = json?.data;
       if (canonical && typeof canonical === "object" && !canonical.localFallback) {

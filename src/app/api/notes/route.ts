@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { isDatabaseConfigured } from "@/db";
 import { coachNoteInputSchema } from "@/lib/schemas";
+import { sanitizeAiOutput } from "@/lib/aiGuardrails";
 import { isCoachEmilio } from "@/lib/server/authVault";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
 import { persistCoachNoteToPostgres } from "@/lib/server/repositories/postgresDataRepository";
@@ -26,12 +27,13 @@ export const POST = withApiHandler(
 
     const json = await req.json();
     const parsed = coachNoteInputSchema.parse(json);
+    const sanitizedContent = sanitizeAiOutput(parsed.content) || parsed.content.trim();
 
     if (isDatabaseConfigured()) {
       const saved = await persistCoachNoteToPostgres({
         session,
         athleteId: parsed.athleteId,
-        content: parsed.content,
+        content: sanitizedContent,
         isPrivate: parsed.isPrivate,
       });
       if (!saved) {

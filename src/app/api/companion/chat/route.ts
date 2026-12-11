@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { isDatabaseConfigured } from "@/db";
 import { checkDistributedRateLimit, peekDistributedRateLimit } from "@/lib/rateLimit";
-import { BONOBO_SYSTEM_INSTRUCTION, validateGymContext } from "@/lib/aiGuardrails";
+import { BONOBO_SYSTEM_INSTRUCTION, sanitizeAiOutput, validateGymContext } from "@/lib/aiGuardrails";
 import { parseBonoboNaturalLanguage } from "@/lib/bonoboNlp";
 import { DAILY_AI_REQUEST_LIMIT } from "@/lib/aiQuota";
 import { getExerciseIndex } from "@/lib/exercises";
@@ -90,6 +90,22 @@ export const POST = withApiHandler(
     const json = await req.json();
     const { message, locale, history } = companionChatSchema.parse(json);
     const activeLocale = locale || session.locale || "en";
+
+    // Enforce GDPR Art. 18 (Restriction of Processing) & Art. 21 (Object to AI Processing)
+    const { getUserGdprPreferences } = await import("@/lib/server/authVault");
+    const gdprPrefs = await getUserGdprPreferences(session);
+    if (gdprPrefs.processingRestricted || gdprPrefs.aiOptOut) {
+      return apiError(
+        gdprPrefs.processingRestricted
+          ? "Data processing is currently restricted under GDPR Article 18. Disable restriction in Privacy Settings to resume Bonobo AI."
+          : "Bonobo AI processing is opted out under GDPR Article 21. Re-enable AI assistance in Privacy Settings to continue.",
+        gdprPrefs.processingRestricted ? "GDPR_PROCESSING_RESTRICTED" : "GDPR_AI_OPT_OUT",
+        403,
+        requestId,
+        undefined,
+        startTime
+      );
+    }
 
     const todayUtc = new Date().toISOString().slice(0, 10);
     const dailyQuotaKey = `ai_daily_${session.userId}_${todayUtc}`;
@@ -212,6 +228,8 @@ export const POST = withApiHandler(
       aiReply = structuredNlp.chatResponse || structuredNlp.summary;
       source = "local_nlp";
     }
+
+    aiReply = sanitizeAiOutput(aiReply) || "Let's stay focused on your training and recovery!";
 
     const persisted = isDatabaseConfigured()
       ? await appendBonoboChatTurnToPostgres({

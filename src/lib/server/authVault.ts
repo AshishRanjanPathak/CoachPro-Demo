@@ -1459,6 +1459,32 @@ export async function exportGdprUserBundle(session: SessionPayload): Promise<{
       ),
       companion: scoped.companionSeed ? { ...scoped.companionSeed } : null,
       invitations: invites,
+      chatMessages: scoped.state.messages.map((m) => ({ ...m }) as Record<string, unknown>),
+      bonoboChatMessages: [],
+      coachNotes: scoped.state.notes
+        .filter((n) => !n.isPrivate || session.role === "coach")
+        .map((n) => ({ ...n }) as Record<string, unknown>),
+      rewardTransactions: [],
+      gdprRights: {
+        art15Access: "/api/gdpr/export",
+        art16Rectification: "/api/user/profile & /api/athlete/profile",
+        art17Erasure: "/api/gdpr/account",
+        art18RestrictionOfProcessing: "/api/gdpr/preferences",
+        art20DataPortability: "/api/gdpr/export",
+        art21ObjectToAiProcessing: "/api/gdpr/preferences",
+        processingRestricted: Boolean((user as { processingRestricted?: boolean }).processingRestricted),
+        aiOptOut: Boolean((user as { aiOptOut?: boolean }).aiOptOut),
+      },
+      retentionAndProcessors: {
+        storageRegion: "EU Central (Frankfurt, fra1)",
+        backupRetentionDays: 30,
+        processors: [
+          "Neon Serverless Postgres (eu-central-1, Frankfurt)",
+          "Vercel Functions & Edge Network (fra1, Frankfurt)",
+          "Upstash Redis (EU rate-limiting & daily AI quota)",
+          "Google Gemini API (sanitized zero-PII fitness context only)",
+        ],
+      },
     },
   };
 }
@@ -1575,6 +1601,80 @@ export async function eraseAccountWithVerification(params: {
       status: 200,
       code: "ACCOUNT_ERASED",
       message: "Your account and personal training telemetry have been permanently deleted.",
+    };
+  });
+}
+
+export interface UserGdprPreferences {
+  processingRestricted: boolean;
+  aiOptOut: boolean;
+}
+
+export async function getUserGdprPreferences(
+  session: SessionPayload
+): Promise<UserGdprPreferences> {
+  if (isDatabaseConfigured()) {
+    const { pgGetUserGdprPreferences } = await import(
+      "./repositories/postgresGdprRepository"
+    );
+    return pgGetUserGdprPreferences(session);
+  }
+  const vault = loadVaultSync();
+  const user = vault.users.find((u) => u.id === session.userId) as
+    | (VaultUserRecord & { processingRestricted?: boolean; aiOptOut?: boolean })
+    | undefined;
+  return {
+    processingRestricted: Boolean(user?.processingRestricted),
+    aiOptOut: Boolean(user?.aiOptOut),
+  };
+}
+
+export async function updateUserGdprPreferences(params: {
+  session: SessionPayload;
+  processingRestricted?: boolean;
+  aiOptOut?: boolean;
+  ipAddress: string;
+}): Promise<{ ok: boolean; status: number; preferences: UserGdprPreferences }> {
+  if (isDatabaseConfigured()) {
+    const { pgUpdateUserGdprPreferences } = await import(
+      "./repositories/postgresGdprRepository"
+    );
+    return pgUpdateUserGdprPreferences(params);
+  }
+
+  return withVaultTransaction((vault) => {
+    const user = vault.users.find((u) => u.id === params.session.userId) as
+      | (VaultUserRecord & { processingRestricted?: boolean; aiOptOut?: boolean })
+      | undefined;
+    if (!user) {
+      return {
+        ok: false,
+        status: 404,
+        preferences: { processingRestricted: false, aiOptOut: false },
+      };
+    }
+    if (params.processingRestricted !== undefined) {
+      user.processingRestricted = params.processingRestricted;
+    }
+    if (params.aiOptOut !== undefined) {
+      user.aiOptOut = params.aiOptOut;
+    }
+    appendAudit(
+      vault,
+      user.id,
+      user.email,
+      "GDPR_ART18_21_PREFERENCES_UPDATED",
+      user.id,
+      params.ipAddress,
+      "success"
+    );
+    return {
+      ok: true,
+      status: 200,
+      preferences: {
+        processingRestricted: Boolean(user.processingRestricted),
+        aiOptOut: Boolean(user.aiOptOut),
+      },
     };
   });
 }
