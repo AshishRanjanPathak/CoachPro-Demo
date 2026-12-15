@@ -6,6 +6,7 @@ import { resolveActiveSessionContext } from "@/lib/store";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import { Badge } from "@/components/ui/badge";
 import {
   Plus,
@@ -531,34 +532,33 @@ export function WorkoutLoggerModal({
               ? {
                   maxHeight: `${viewportBox.maxHeightPx}px`,
                   top: `${viewportBox.topOffsetPx}px`,
-                  transform: "translate(-50%, 0)",
                 }
               : { maxHeight: `${viewportBox.maxHeightPx}px` }
             : undefined
         }
-        className="w-[calc(100%-1.25rem)] sm:max-w-lg max-h-[90dvh] !flex flex-col gap-0 p-0 overflow-hidden rounded-2xl"
+        className={`w-[calc(100%-1.25rem)] sm:max-w-lg max-h-[90dvh] !flex flex-col gap-0 p-0 overflow-hidden rounded-2xl ${
+          viewportBox.keyboardOpen ? "translate-y-0 sm:-translate-y-1/2" : ""
+        }`}
       >
       <DialogHeader
-        className={`border-b border-border/80 pr-11 shrink-0 ${
+        className={`border-b border-border/80 pr-12 shrink-0 ${
           isCompactKeyboardHeader
             ? "px-4 pt-2.5 pb-2 sm:px-6 sm:pt-4 sm:pb-3"
             : "px-4 sm:px-6 pt-4 pb-2.5"
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Badge variant="secondary" className="text-[11px] font-semibold px-2 py-0.5 shrink-0">
-              {mode === "quick_set"
-                ? tx("Quick Set", "Serie Rápida")
-                : step < 6
-                  ? isEs
-                    ? `Paso ${step}/5`
-                    : `Step ${step}/5`
-                  : tx("Logged", "Guardado")}
-            </Badge>
-          </div>
+        <div className="flex items-center justify-start gap-2 flex-wrap">
+          <Badge variant="secondary" className="text-[11px] font-semibold px-2 py-0.5 shrink-0">
+            {mode === "quick_set"
+              ? tx("Quick Set", "Serie Rápida")
+              : step < 6
+                ? isEs
+                  ? `Paso ${step}/5`
+                  : `Step ${step}/5`
+                : tx("Logged", "Guardado")}
+          </Badge>
 
-          {/* Mode Switcher */}
+          {/* Mode Switcher — kept inline left of close button so it never overlaps ✕ */}
           {step < 6 && (
             <button
               type="button"
@@ -902,14 +902,11 @@ export function WorkoutLoggerModal({
                   </Button>
 
                   <div className="relative flex-1 max-w-[136px] sm:max-w-[168px] min-w-[88px]">
-                    <Input
+                    <NumericField
                       id={weightInputId}
-                      type="number"
-                      step="0.5"
-                      inputMode="decimal"
-                      enterKeyHint="next"
+                      allowDecimal
                       value={displayWeight}
-                      onChange={(e) => handleDisplayWeightInput(e.target.value)}
+                      onValueChange={(val) => handleDisplayWeightInput(String(val))}
                       className="w-full pr-9 text-center font-extrabold text-2xl sm:text-3xl tabular-nums h-14 sm:h-16 bg-card rounded-xl border-border"
                       aria-label={`Weight in ${weightUnit}`}
                     />
@@ -961,14 +958,11 @@ export function WorkoutLoggerModal({
                   </Button>
 
                   <div className="relative flex-1 max-w-[144px] sm:max-w-[160px] min-w-[96px]">
-                    <Input
+                    <NumericField
                       id={repsInputId}
-                      type="number"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
                       enterKeyHint="done"
                       value={reps}
-                      onChange={(e) => setReps(Math.max(0, parseInt(e.target.value) || 0))}
+                      onValueChange={(val) => setReps(Math.max(0, val))}
                       className="w-full pr-11 text-center font-extrabold text-2xl sm:text-3xl tabular-nums h-14 sm:h-16 bg-card rounded-xl border-border"
                       aria-label="Repetitions completed"
                     />
@@ -1006,12 +1000,11 @@ export function WorkoutLoggerModal({
                   >
                     -0.5
                   </Button>
-                  <Input
+                  <NumericField
                     id={durationInputId}
-                    type="number"
-                    step="0.5"
+                    allowDecimal
                     value={minutes}
-                    onChange={(e) => setMinutes(Math.max(0, parseFloat(e.target.value) || 0))}
+                    onValueChange={(val) => setMinutes(Math.max(0, val))}
                     className="text-center font-extrabold text-3xl tabular-nums h-16 w-32 bg-card rounded-xl border-border"
                     aria-label="Minutes"
                   />
@@ -1358,14 +1351,13 @@ export function WorkoutLoggerModal({
                     </Button>
 
                     <div className="relative flex-1 max-w-[136px] sm:max-w-[176px] min-w-[84px]">
-                      <Input
+                      <NumericField
                         id={weightInputId}
-                        type="number"
-                        step="0.5"
-                        inputMode="decimal"
+                        allowDecimal
                         enterKeyHint="next"
                         value={isWeightSkipped ? 0 : displayWeight}
-                        onChange={(e) => handleDisplayWeightInput(e.target.value)}
+                        onValueChange={(val) => handleDisplayWeightInput(String(val))}
+                        onEnter={() => setStep(3)}
                         className="w-full pr-9 text-center font-extrabold text-2xl sm:text-4xl tabular-nums h-14 sm:h-18 bg-card rounded-xl border-border"
                         aria-label={`Weight in ${weightUnit}`}
                       />
@@ -1442,7 +1434,7 @@ export function WorkoutLoggerModal({
                   </div>
 
                   {/* Skip option for bodyweight / unweighted */}
-                  <div className="pt-2">
+                  <div className="pt-1">
                       <Button
                         type="button"
                         variant="ghost"
@@ -1456,26 +1448,6 @@ export function WorkoutLoggerModal({
                         {tx("Skip — This exercise doesn't use additional weight", "Saltar — Este ejercicio no usa peso adicional")}
                       </Button>
                     </div>
-                  </div>
-
-                  {/* Navigation Footer */}
-                  <div className="flex items-center justify-between pt-4 border-t border-border">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setStep(1)}
-                      className="gap-1.5 text-xs min-h-[48px] rounded-xl"
-                    >
-                      <ArrowLeft className="w-4 h-4" /> {tx("Back", "Atrás")}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="default"
-                      onClick={() => setStep(3)}
-                      className="gap-2 font-bold text-sm min-h-[48px] px-6 rounded-xl cursor-pointer"
-                    >
-                      {tx("Next: Repetitions", "Siguiente: Repeticiones")} <ArrowRight className="w-4 h-4" />
-                    </Button>
                   </div>
               </div>
             )}
@@ -1563,14 +1535,12 @@ export function WorkoutLoggerModal({
                       </Button>
 
                       <div className="relative flex-1 max-w-[136px] sm:max-w-[160px] min-w-[84px]">
-                        <Input
+                        <NumericField
                           id={repsInputId}
-                          type="number"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
                           enterKeyHint="next"
                           value={reps}
-                          onChange={(e) => setReps(Math.max(0, parseInt(e.target.value) || 0))}
+                          onValueChange={(val) => setReps(Math.max(0, val))}
+                          onEnter={() => setStep(4)}
                           className="w-full pr-11 text-center font-extrabold text-2xl sm:text-4xl tabular-nums h-14 sm:h-18 bg-card rounded-xl border-border"
                           aria-label="Repetitions completed"
                         />
@@ -1655,14 +1625,13 @@ export function WorkoutLoggerModal({
                         -15s
                       </Button>
                       <div className="relative">
-                        <Input
-                          type="number"
+                        <NumericField
                           value={seconds || minutes * 60}
-                          onChange={(e) => {
-                            const totalSec = Math.max(0, parseInt(e.target.value) || 0);
+                          onValueChange={(totalSec) => {
                             setSeconds(totalSec % 60);
                             setMinutes(Math.floor(totalSec / 60));
                           }}
+                          onEnter={() => setStep(4)}
                           className="text-center font-extrabold text-3xl sm:text-4xl tabular-nums h-18 w-36 sm:w-40 bg-card rounded-xl border-border"
                           aria-label="Hold duration in seconds"
                         />
@@ -1713,10 +1682,12 @@ export function WorkoutLoggerModal({
                           >
                             -1
                           </Button>
-                          <Input
-                            type="number"
+                          <NumericField
+                            min={1}
+                            clearOnZero={false}
                             value={minutes}
-                            onChange={(e) => setMinutes(Math.max(1, parseInt(e.target.value) || 1))}
+                            onValueChange={(val) => setMinutes(Math.max(1, val))}
+                            onEnter={() => setStep(4)}
                             className="text-center font-bold text-xl h-11 w-24 bg-card"
                           />
                           <Button
@@ -1741,11 +1712,11 @@ export function WorkoutLoggerModal({
                           >
                             -0.5
                           </Button>
-                          <Input
-                            type="number"
-                            step="0.1"
+                          <NumericField
+                            allowDecimal
                             value={distanceKm}
-                            onChange={(e) => setDistanceKm(Math.max(0, parseFloat(e.target.value) || 0))}
+                            onValueChange={(val) => setDistanceKm(Math.max(0, val))}
+                            onEnter={() => setStep(4)}
                             className="text-center font-bold text-xl h-11 w-24 bg-card"
                           />
                           <Button
@@ -1761,26 +1732,6 @@ export function WorkoutLoggerModal({
                     </div>
                   </div>
                 )}
-
-                {/* Navigation Footer */}
-                <div className="flex items-center justify-between pt-4 border-t border-border">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setStep(isPureBodyweight ? 1 : 2)}
-                    className="gap-1.5 text-xs min-h-[48px] rounded-xl"
-                  >
-                    <ArrowLeft className="w-4 h-4" /> {tx("Back", "Atrás")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="default"
-                    onClick={() => setStep(4)}
-                    className="gap-2 font-bold text-sm min-h-[48px] px-6 rounded-xl cursor-pointer"
-                  >
-                    {tx("Next: Number of Sets", "Siguiente: Series")} <ArrowRight className="w-4 h-4" />
-                  </Button>
-                </div>
               </div>
             )}
 
@@ -1855,16 +1806,16 @@ export function WorkoutLoggerModal({
                     </Button>
 
                     <div className="relative">
-                      <Input
+                      <NumericField
                         id={setsInputId}
-                        type="number"
-                        min="1"
-                        max="20"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
+                        min={1}
+                        max={20}
+                        clearOnZero={false}
+                        emptyFallbackValue={1}
                         enterKeyHint="done"
                         value={setsCount}
-                        onChange={(e) => setSetsCount(Math.max(1, parseInt(e.target.value) || 1))}
+                        onValueChange={(val) => setSetsCount(Math.max(1, val))}
+                        onEnter={() => setStep(5)}
                         className="text-center font-extrabold text-3xl sm:text-4xl tabular-nums h-18 w-36 sm:w-40 bg-card rounded-xl border-border"
                         aria-label="Total sets completed"
                       />
@@ -1934,22 +1885,19 @@ export function WorkoutLoggerModal({
                           <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-xs py-1.5 border-b border-border/40 last:border-b-0">
                             <span className="font-bold text-foreground w-12 shrink-0">Set {cSet.setNumber}:</span>
                             <div className="flex items-center gap-1.5">
-                              <Input
-                                type="number"
+                              <NumericField
+                                allowDecimal
                                 value={cSet.weight}
-                                onChange={(e) => {
-                                  const val = parseFloat(e.target.value) || 0;
+                                onValueChange={(val) => {
                                   setCustomSets(cs => cs.map((item, i) => (i === idx ? { ...item, weight: val } : item)));
                                 }}
                                 className="h-9 w-18 text-center font-mono text-base sm:text-xs bg-secondary"
                                 aria-label={`Weight for set ${cSet.setNumber}`}
                               />
                               <span className="text-muted-foreground">kg ×</span>
-                              <Input
-                                type="number"
+                              <NumericField
                                 value={cSet.reps}
-                                onChange={(e) => {
-                                  const val = parseInt(e.target.value) || 0;
+                                onValueChange={(val) => {
                                   setCustomSets(cs => cs.map((item, i) => (i === idx ? { ...item, reps: val } : item)));
                                 }}
                                 className="h-9 w-16 text-center font-mono text-base sm:text-xs bg-secondary"
@@ -1962,26 +1910,6 @@ export function WorkoutLoggerModal({
                       </div>
                     )}
                   </div>
-                </div>
-
-                {/* Navigation Footer */}
-                <div className="flex items-center justify-between pt-4 border-t border-border">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setStep(3)}
-                    className="gap-1.5 text-xs min-h-[48px] rounded-xl"
-                  >
-                    <ArrowLeft className="w-4 h-4" /> {tx("Back", "Atrás")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="default"
-                    onClick={() => setStep(5)}
-                    className="gap-2 font-bold text-sm min-h-[48px] px-6 rounded-xl cursor-pointer"
-                  >
-                    {tx("Review & Confirm", "Revisar y Confirmar")} <ArrowRight className="w-4 h-4" />
-                  </Button>
                 </div>
               </div>
             )}
@@ -2093,33 +2021,80 @@ export function WorkoutLoggerModal({
 
       <DialogFooter
         className={`mx-0 mb-0 rounded-none bg-transparent border-t border-border/80 px-4 sm:px-6 py-2.5 sm:py-3 shrink-0 flex-row items-center justify-between sm:justify-between ${
-          isCompactKeyboardHeader ? "hidden sm:flex" : "flex"
+          mode === "batch" && step === 1 && isCompactKeyboardHeader ? "hidden sm:flex" : "flex"
         }`}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => onOpenChange(false)}
-          className="text-xs text-muted-foreground hover:text-foreground min-h-[44px]"
-        >
-          {tx("Cancel", "Cancelar")}
-        </Button>
+        {mode === "batch" && step >= 2 && step <= 4 ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (step === 2) setStep(1);
+                else if (step === 3) setStep(isPureBodyweight ? 1 : 2);
+                else setStep(3);
+              }}
+              className="gap-1.5 text-xs text-muted-foreground hover:text-foreground min-h-[44px] rounded-xl"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{tx("Back", "Atrás")}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (step === 2) setStep(3);
+                else if (step === 3) setStep(4);
+                else setStep(5);
+              }}
+              className="gap-1.5 font-bold text-xs sm:text-sm min-h-[44px] px-4 sm:px-5 rounded-xl cursor-pointer"
+            >
+              <span>
+                {step === 2
+                  ? isTimedExercise
+                    ? tx("Next: Duration", "Siguiente: Duración")
+                    : isCardio
+                      ? tx("Next: Distance & Time", "Siguiente: Distancia")
+                      : tx("Next: Repetitions", "Siguiente: Repeticiones")
+                  : step === 3
+                    ? tx("Next: Sets", "Siguiente: Series")
+                    : tx("Review & Confirm", "Revisar y Confirmar")}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+              className="text-xs text-muted-foreground hover:text-foreground min-h-[44px]"
+            >
+              {tx("Cancel", "Cancelar")}
+            </Button>
 
-        {session.sets.length > 0 && step !== 6 && (
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            onClick={() => {
-              completeWorkoutSession();
-              triggerOptimizedConfetti({ particleCount: 40, spread: 60 });
-              onOpenChange(false);
-            }}
-            className="text-xs font-semibold min-h-[44px] px-4 rounded-xl"
-          >
-            {tx("Complete Workout Session", "Completar Sesión de Entreno")}
-          </Button>
+            {session.sets.length > 0 && step !== 6 && (
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  completeWorkoutSession();
+                  triggerOptimizedConfetti({ particleCount: 40, spread: 60 });
+                  onOpenChange(false);
+                }}
+                className="text-xs font-semibold min-h-[44px] px-4 rounded-xl"
+              >
+                {tx("Complete Workout Session", "Completar Sesión de Entreno")}
+              </Button>
+            )}
+          </>
         )}
       </DialogFooter>
       </DialogContent>

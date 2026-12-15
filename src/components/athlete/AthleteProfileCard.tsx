@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import {
   Ruler,
   Weight,
@@ -252,12 +252,14 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
                 >
                   -0.5
                 </Button>
-                <Input
+                <NumericField
                   id="weight-input"
-                  type="number"
-                  step="0.1"
+                  allowDecimal
+                  min={20}
+                  max={300}
+                  clearOnZero={false}
                   value={tempWeight}
-                  onChange={(e) => setTempWeight(parseFloat(e.target.value) || 0)}
+                  onValueChange={(val) => setTempWeight(val)}
                   className="text-center font-bold text-xl h-11 bg-card"
                   aria-label="Weight in kilograms"
                 />
@@ -293,12 +295,13 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
                 >
                   -1
                 </Button>
-                <Input
+                <NumericField
                   id="height-input"
-                  type="number"
-                  step="1"
+                  min={100}
+                  max={250}
+                  clearOnZero={false}
                   value={tempHeight}
-                  onChange={(e) => setTempHeight(parseInt(e.target.value) || 0)}
+                  onValueChange={(val) => setTempHeight(val)}
                   className="text-center font-bold text-xl h-11 bg-card"
                   aria-label="Height in centimeters"
                 />
@@ -320,13 +323,13 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
               <label htmlFor="age-input" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 {tx("Age (years)", "Edad (años)")}
               </label>
-              <Input
+              <NumericField
                 id="age-input"
-                type="number"
-                min="10"
-                max="110"
+                min={10}
+                max={110}
+                clearOnZero={false}
                 value={tempAge}
-                onChange={(e) => setTempAge(parseInt(e.target.value) || 0)}
+                onValueChange={(val) => setTempAge(val)}
                 className="text-center font-bold text-xl h-11 bg-card"
                 aria-label="Age in years"
               />

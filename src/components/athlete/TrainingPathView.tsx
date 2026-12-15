@@ -33,7 +33,7 @@ import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import { BonoboAvatar } from "@/components/companion/BonoboAvatar";
 import { FlyingSnackOverlay } from "@/components/companion/FlyingSnackOverlay";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import {
   Dialog,
   DialogContent,
@@ -864,13 +864,14 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                 >
                   -0.5
                 </Button>
-                <Input
+                <NumericField
                   id="path-weight-input"
-                  type="number"
-                  step="0.1"
-                  inputMode="decimal"
+                  allowDecimal
+                  min={20}
+                  max={300}
+                  clearOnZero={false}
                   value={tempWeight}
-                  onChange={(e) => setTempWeight(parseFloat(e.target.value) || 0)}
+                  onValueChange={(val) => setTempWeight(val)}
                   className="text-center font-bold text-lg h-11 tabular-nums"
                 />
                 <Button
@@ -887,12 +888,13 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
               <label htmlFor="path-height-input" className="text-xs font-bold uppercase text-muted-foreground block">
                 {tx("Height (cm)", "Altura (cm)")}
               </label>
-              <Input
+              <NumericField
                 id="path-height-input"
-                type="number"
-                inputMode="numeric"
+                min={100}
+                max={250}
+                clearOnZero={false}
                 value={tempHeight}
-                onChange={(e) => setTempHeight(parseInt(e.target.value, 10) || 0)}
+                onValueChange={(val) => setTempHeight(val)}
                 className="text-center font-bold text-lg h-11 tabular-nums"
               />
             </div>

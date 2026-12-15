@@ -73,6 +73,8 @@ export function AthleteProgressView() {
 
   const {
     overloadDelta,
+    yTicks,
+    plotBounds,
     coordinates,
     pathD,
     areaPathD,
@@ -81,6 +83,8 @@ export function AthleteProgressView() {
     if (historyData.length === 0) {
       return {
         overloadDelta: 0,
+        yTicks: [100, 50, 0],
+        plotBounds: { plotLeft: 40, plotRight: 328, topPad: 14, bottomY: 86 },
         coordinates: [],
         pathD: "",
         areaPathD: "",
@@ -91,25 +95,42 @@ export function AthleteProgressView() {
     const estValues = historyData.map((d) => d.est1rm);
     const rawMin = Math.min(...estValues);
     const rawMax = Math.max(...estValues);
-    const range = rawMax - rawMin || 10;
-    const pad = Math.max(range * 0.25, 2.5);
+    const range = rawMax - rawMin || Math.max(10, Math.round(rawMax * 0.16));
+    const pad = Math.max(range * 0.28, 2.5);
 
     const min = Math.max(0, Math.floor((rawMin - pad) / 2.5) * 2.5);
     const max = Math.ceil((rawMax + pad) / 2.5) * 2.5;
 
-    const width = 340;
+    const plotLeft = 40;
+    const plotRight = 328;
+    const plotWidth = plotRight - plotLeft;
     const topPad = 14;
-    const plotHeight = 76;
+    const plotHeight = 72;
+    const bottomY = topPad + plotHeight;
 
     const coords = historyData.map((d, i) => {
-      const x = historyData.length === 1 ? width / 2 : (i / (historyData.length - 1)) * width;
+      const x =
+        historyData.length === 1
+          ? plotLeft + plotWidth / 2
+          : plotLeft + (i / (historyData.length - 1)) * plotWidth;
       const normalizedY = (d.est1rm - min) / (max - min || 1);
       const y = topPad + plotHeight - normalizedY * plotHeight;
       return { x, y, data: d };
     });
 
-    const bezier = generateBezierPath(coords);
-    const areaD = `${bezier} L340,104 L0,104 Z`;
+    let bezier = "";
+    let areaD = "";
+    if (coords.length === 1) {
+      // Single baseline session: draw sleek horizontal reference band instead of a triangle peak
+      const cy = coords[0].y;
+      bezier = `M ${plotLeft} ${cy.toFixed(1)} L ${plotRight} ${cy.toFixed(1)}`;
+      areaD = `M ${plotLeft} ${cy.toFixed(1)} L ${plotRight} ${cy.toFixed(1)} L ${plotRight} ${bottomY} L ${plotLeft} ${bottomY} Z`;
+    } else {
+      bezier = generateBezierPath(coords);
+      const firstX = coords[0].x.toFixed(1);
+      const lastX = coords[coords.length - 1].x.toFixed(1);
+      areaD = `${bezier} L ${lastX} ${bottomY} L ${firstX} ${bottomY} Z`;
+    }
 
     const first = historyData[0]?.est1rm || 0;
     const last = historyData[historyData.length - 1]?.est1rm || 0;
@@ -117,6 +138,8 @@ export function AthleteProgressView() {
 
     return {
       overloadDelta: delta,
+      yTicks: [max, Math.round(((max + min) / 2) * 10) / 10, min],
+      plotBounds: { plotLeft, plotRight, topPad, bottomY },
       coordinates: coords,
       pathD: bezier,
       areaPathD: areaD,
@@ -126,6 +149,8 @@ export function AthleteProgressView() {
 
   const activePoint = activePointIndex !== null ? coordinates[activePointIndex] : null;
   const lastCoord = coordinates[coordinates.length - 1];
+  const isWeightedAddition = /weighted/i.test(activeExerciseName);
+  const isSingleSession = historyData.length === 1;
 
   return (
     <section className="space-y-3">
@@ -218,82 +243,166 @@ export function AthleteProgressView() {
             <span className="text-[11px] font-semibold text-muted-foreground block">
               {activePoint
                 ? `${activePoint.data.date} • ${activePoint.data.weight}kg × ${activePoint.data.reps}`
-                : tx("Est. 1RM Progression", "Progreso 1RM Est.")}
+                : isWeightedAddition
+                  ? tx("Est. Added-Load 1RM", "1RM Carga Extra Est.")
+                  : tx("Est. 1RM Progression", "Progreso 1RM Est.")}
             </span>
             <div className="text-2xl sm:text-3xl font-extrabold text-foreground tabular-nums">
               {activePoint ? activePoint.data.est1rm : latestEst1Rm} kg
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00b954]/20 border border-[#4ae176]/40 text-[#4ae176] text-xs font-bold tabular-nums">
-            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
-            {overloadDelta >= 0 ? `+${overloadDelta}` : overloadDelta} kg {tx("Overload", "Mejora")}
-          </span>
+
+          {historyData.length > 0 && (
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold tabular-nums border ${
+                isSingleSession
+                  ? "bg-secondary/80 border-border text-foreground"
+                  : overloadDelta >= 0
+                    ? "bg-[#00b954]/20 border-[#4ae176]/40 text-[#4ae176]"
+                    : "bg-amber-500/15 border-amber-500/35 text-amber-400"
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+              {isSingleSession
+                ? tx("Session 1 Baseline", "Base • Sesión 1")
+                : overloadDelta === 0
+                  ? tx("0 kg vs Start", "0 kg vs Inicio")
+                  : `${overloadDelta > 0 ? `+${overloadDelta}` : overloadDelta} kg ${tx("Overload", "Mejora")}`}
+            </span>
+          )}
         </div>
 
         {/* Smooth Emerald Area SVG Chart or Empty State */}
         {historyData.length > 0 ? (
-          <div className="w-full h-36 pt-1">
-            <svg className="w-full h-full overflow-visible" viewBox="0 0 340 110">
-              <defs>
-                <linearGradient id="emeraldAreaGrad" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#4ae176" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#4ae176" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
+          <div className="space-y-2">
+            <div className="w-full h-36 pt-1">
+              <svg className="w-full h-full overflow-visible" viewBox="0 0 340 112">
+                <defs>
+                  <linearGradient id="emeraldAreaGrad" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stopColor="#4ae176" stopOpacity={isSingleSession ? "0.22" : "0.35"} />
+                    <stop offset="100%" stopColor="#4ae176" stopOpacity="0.0" />
+                  </linearGradient>
+                </defs>
 
-              <line stroke="var(--border)" strokeDasharray="3 3" strokeOpacity="0.5" x1="0" x2="340" y1="20" y2="20" />
-              <line stroke="var(--border)" strokeDasharray="3 3" strokeOpacity="0.5" x1="0" x2="340" y1="55" y2="55" />
-              <line stroke="var(--border)" strokeDasharray="3 3" strokeOpacity="0.5" x1="0" x2="340" y1="90" y2="90" />
+                {[plotBounds.topPad, (plotBounds.topPad + plotBounds.bottomY) / 2, plotBounds.bottomY].map(
+                  (gridY, idx) => (
+                    <g key={gridY}>
+                      <text
+                        x={plotBounds.plotLeft - 6}
+                        y={gridY + 3}
+                        textAnchor="end"
+                        fontSize="9"
+                        fontFamily="monospace"
+                        fill="var(--muted-foreground)"
+                        opacity="0.75"
+                      >
+                        {yTicks[idx]}kg
+                      </text>
+                      <line
+                        stroke="var(--border)"
+                        strokeDasharray="3 3"
+                        strokeOpacity="0.55"
+                        x1={plotBounds.plotLeft}
+                        x2={plotBounds.plotRight}
+                        y1={gridY}
+                        y2={gridY}
+                      />
+                    </g>
+                  )
+                )}
 
-              <path d={areaPathD} fill="url(#emeraldAreaGrad)" />
-              <path
-                d={pathD}
-                fill="none"
-                stroke="#4ae176"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="3"
-              />
+                <path d={areaPathD} fill="url(#emeraldAreaGrad)" />
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke="#4ae176"
+                  strokeDasharray={isSingleSession ? "5 4" : undefined}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={isSingleSession ? "2.25" : "3"}
+                  opacity={isSingleSession ? 0.85 : 1}
+                />
 
-              {coordinates.map((pt, i) => {
-                const isSelected = activePointIndex === i;
-                const isLast = i === coordinates.length - 1;
-                return (
-                  <g
-                    key={`${pt.data.date}-${i}`}
-                    className="cursor-pointer"
-                    onMouseEnter={() => setActivePointIndex(i)}
-                    onClick={() => setActivePointIndex(i)}
-                  >
-                    <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
-                    {(isSelected || (activePointIndex === null && isLast)) && (
+                {coordinates.map((pt, i) => {
+                  const isSelected = activePointIndex === i;
+                  const isLast = i === coordinates.length - 1;
+                  return (
+                    <g
+                      key={`${pt.data.date}-${i}`}
+                      className="cursor-pointer"
+                      onMouseEnter={() => setActivePointIndex(i)}
+                      onClick={() => setActivePointIndex(i)}
+                    >
+                      <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
+                      {isSingleSession && (
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="10"
+                          fill="#4ae176"
+                          opacity="0.18"
+                        />
+                      )}
                       <circle
                         cx={pt.x}
                         cy={pt.y}
-                        r="5"
+                        r={isSelected || isLast ? "5" : "3.5"}
                         fill="#4ae176"
                         stroke="var(--background)"
                         strokeWidth="2"
                       />
-                    )}
-                  </g>
-                );
-              })}
+                    </g>
+                  );
+                })}
 
-              {lastCoord && activePointIndex === null && (
+                {lastCoord && (
+                  <text
+                    x={isSingleSession ? lastCoord.x : Math.max(plotBounds.plotLeft + 24, lastCoord.x - 4)}
+                    y={Math.max(10, lastCoord.y - 10)}
+                    textAnchor={isSingleSession ? "middle" : "end"}
+                    fontSize="10"
+                    fontFamily="monospace"
+                    fill="#4ae176"
+                    fontWeight="bold"
+                  >
+                    {(activePoint || lastCoord).data.est1rm} kg • {(activePoint || lastCoord).data.weight}×{(activePoint || lastCoord).data.reps}
+                  </text>
+                )}
+
+                {/* X-axis session dates */}
                 <text
-                  x={Math.max(24, lastCoord.x - 4)}
-                  y={Math.max(11, lastCoord.y - 8)}
-                  textAnchor="end"
-                  fontSize="10"
+                  x={plotBounds.plotLeft}
+                  y={106}
+                  textAnchor="start"
+                  fontSize="9"
                   fontFamily="monospace"
-                  fill="#4ae176"
-                  fontWeight="bold"
+                  fill="var(--muted-foreground)"
                 >
-                  {lastCoord.data.est1rm}kg
+                  {historyData[0].date}
                 </text>
-              )}
-            </svg>
+                {historyData.length >= 2 && (
+                  <text
+                    x={plotBounds.plotRight}
+                    y={106}
+                    textAnchor="end"
+                    fontSize="9"
+                    fontFamily="monospace"
+                    fill="var(--muted-foreground)"
+                  >
+                    {historyData[historyData.length - 1].date}
+                  </text>
+                )}
+              </svg>
+            </div>
+
+            {isSingleSession && (
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                {tx(
+                  `Day 1 baseline recorded (${historyData[0].weight}kg × ${historyData[0].reps}). Log this lift again on another day to chart progressive overload.`,
+                  `Base inicial registrada (${historyData[0].weight}kg × ${historyData[0].reps}). Registra este ejercicio otro día para medir tu sobrecarga progresiva.`
+                )}
+              </p>
+            )}
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-border bg-secondary/20 px-4 py-7 text-center space-y-1.5">

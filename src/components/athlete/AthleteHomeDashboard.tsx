@@ -14,7 +14,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import {
   Edit3,
   ArrowRight,
@@ -534,15 +534,14 @@ export function AthleteHomeDashboard({
                 >
                   -0.5
                 </Button>
-                <Input
+                <NumericField
                   id="weight-input"
-                  type="number"
-                  step="0.1"
-                  inputMode="decimal"
+                  allowDecimal
+                  min={20}
+                  max={300}
+                  clearOnZero={false}
                   value={tempWeight}
-                  onChange={(e) =>
-                    setTempWeight(parseFloat(e.target.value) || 0)
-                  }
+                  onValueChange={(val) => setTempWeight(val)}
                   className="text-center font-bold text-lg h-11 bg-card tabular-nums"
                 />
                 <Button
@@ -566,12 +565,13 @@ export function AthleteHomeDashboard({
                 >
                   {tx("Height (cm)", "Altura (cm)")}
                 </label>
-                <Input
+                <NumericField
                   id="height-input"
-                  type="number"
-                  inputMode="numeric"
+                  min={100}
+                  max={250}
+                  clearOnZero={false}
                   value={tempHeight}
-                  onChange={(e) => setTempHeight(parseInt(e.target.value) || 0)}
+                  onValueChange={(val) => setTempHeight(val)}
                   className="text-center font-bold text-lg h-11 bg-card tabular-nums"
                 />
               </div>
