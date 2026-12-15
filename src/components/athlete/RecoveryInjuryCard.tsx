@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { resolveActiveAthlete } from "@/lib/store";
+import { hasAthleteCheckedInToday, resolveActiveAthlete } from "@/lib/store";
 import {
   AnatomyHotspot,
   findAnatomyHotspot,
@@ -71,12 +71,11 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
-  const hasCheckedInToday = (state.checkIns || []).some(
-    (c) =>
-      (c.athleteId === currentUser.id ||
-        c.athleteId === currentAthlete?.id ||
-        c.athleteId === "usr-athlete-1") &&
-      c.date?.slice(0, 10) === todayIso
+  const hasCheckedInToday = hasAthleteCheckedInToday(
+    state.checkIns,
+    currentUser.id,
+    currentAthlete?.id,
+    todayIso
   );
 
   const handleToggleHotspot = (spot: AnatomyHotspot) => {

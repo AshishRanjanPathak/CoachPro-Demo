@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 
 function AppContent() {
-  const { currentRole, isAuthenticated, authLoading, needsOnboarding, logout } = useAuth();
+  const { currentRole, isAuthenticated, authLoading, needsOnboarding, logout, state, currentUser } = useAuth();
   const { tx } = useLanguage();
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (currentRole === "coach") return "dashboard";
@@ -44,6 +44,11 @@ function AppContent() {
   const [targetedAthlete, setTargetedAthlete] = useState<AthleteProfile | null>(null);
   const [targetedRecipientId, setTargetedRecipientId] = useState<string | undefined>(undefined);
 
+  const unreadMessages =
+    state.messages?.filter((m) => !m.isRead && m.recipientId === currentUser.id).length || 0;
+  const triageCount =
+    state.athletes?.filter((a) => a.status === "needs_attention" || a.injuryStatus?.hasInjury).length || 0;
+
   // Tabs configured strictly per role (Admin UI archived to src/archive/admin for zero bundle impact)
   const getTabsForRole = () => {
     switch (currentRole) {
@@ -51,18 +56,18 @@ function AppContent() {
         return [
           { id: "path", label: tx("Path", "Ruta"), icon: <Route className="w-4 h-4" /> },
           { id: "quests", label: tx("Quests & Bonobo", "Misiones y Bonobo"), icon: <Trophy className="w-4 h-4" /> },
-          { id: "coach", label: tx("Coach & Recovery", "Coach y Salud"), icon: <MessageSquare className="w-4 h-4" /> },
+          { id: "coach", label: tx("Coach & Recovery", "Coach y Salud"), icon: <MessageSquare className="w-4 h-4" />, badge: unreadMessages },
           { id: "profile", label: tx("Profile & PRs", "Perfil y Récords"), icon: <UserIcon className="w-4 h-4" /> }
         ];
       case "coach":
         return [
           { id: "dashboard", label: tx("Coach Hub", "Panel Coach"), icon: <Activity className="w-4 h-4 text-brand" /> },
-          { id: "queue", label: tx("Attention Queue", "Avisos Prioritarios"), icon: <AlertTriangle className="w-4 h-4 text-destructive" /> },
+          { id: "queue", label: tx("Attention Queue", "Avisos Prioritarios"), icon: <AlertTriangle className="w-4 h-4 text-destructive" />, badge: triageCount },
           { id: "roster", label: tx("Athlete Roster", "Plantilla"), icon: <Users className="w-4 h-4" /> },
           { id: "telemetry", label: tx("Strength", "Fuerza"), icon: <TrendingUp className="w-4 h-4" /> },
           { id: "builder", label: tx("Program Builder", "Programas"), icon: <Layers className="w-4 h-4" /> },
           { id: "exercises", label: tx("Exercise Library", "Ejercicios"), icon: <BookOpen className="w-4 h-4" /> },
-          { id: "messages", label: tx("Athlete Messages", "Mensajes"), icon: <MessageSquare className="w-4 h-4" /> }
+          { id: "messages", label: tx("Athlete Messages", "Mensajes"), icon: <MessageSquare className="w-4 h-4" />, badge: unreadMessages }
         ];
       default:
         return [];
@@ -145,6 +150,11 @@ function AppContent() {
                 >
                   {tab.icon}
                   <span>{tab.label}</span>
+                  {"badge" in tab && typeof tab.badge === "number" && tab.badge > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {tab.badge > 9 ? "9+" : tab.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}

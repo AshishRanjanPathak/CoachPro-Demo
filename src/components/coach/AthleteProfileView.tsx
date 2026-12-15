@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { ClientReportModal } from "@/components/coach/ClientReportModal";
 import { IndividualProgressAnalytics } from "@/components/coach/IndividualProgressAnalytics";
@@ -844,13 +845,14 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
 
                           <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                             <span className="text-[10px] text-muted-foreground uppercase font-bold">Sets</span>
-                            <input
-                              type="number"
-                              min="1"
-                              max="10"
+                            <NumericField
                               value={rx.sets}
-                              onChange={(e) => {
-                                const s = parseInt(e.target.value) || 1;
+                              min={1}
+                              max={10}
+                              clearOnZero={false}
+                              emptyFallbackValue={1}
+                              aria-label={`${rx.exerciseName || "Exercise"} sets`}
+                              onValueChange={(s) => {
                                 setCustomDays(days =>
                                   days.map(d =>
                                     d.id === currentCustomDay.id
@@ -864,7 +866,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                                   )
                                 );
                               }}
-                              className="w-10 h-7 text-center bg-secondary rounded font-bold text-xs tabular-nums border border-border"
+                              className="w-10 h-7 px-1 py-0 text-center bg-secondary rounded font-bold text-xs md:text-xs tabular-nums border border-border"
                             />
 
                             <span className="text-[10px] text-muted-foreground uppercase font-bold ml-1">Reps</span>
@@ -890,12 +892,13 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                             />
 
                             <span className="text-[10px] text-muted-foreground uppercase font-bold ml-1">Load</span>
-                            <input
-                              type="number"
-                              min="0"
+                            <NumericField
                               value={rx.targetLoadKg || 0}
-                              onChange={(e) => {
-                                const l = parseFloat(e.target.value) || 0;
+                              min={0}
+                              max={1000}
+                              allowDecimal
+                              aria-label={`${rx.exerciseName || "Exercise"} load kg`}
+                              onValueChange={(l) => {
                                 setCustomDays(days =>
                                   days.map(d =>
                                     d.id === currentCustomDay.id
@@ -909,7 +912,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                                   )
                                 );
                               }}
-                              className="w-14 h-7 text-center bg-secondary rounded font-bold text-xs tabular-nums border border-border"
+                              className="w-14 h-7 px-1 py-0 text-center bg-secondary rounded font-bold text-xs md:text-xs tabular-nums border border-border"
                             />
 
                             <button

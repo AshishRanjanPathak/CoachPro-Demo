@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { resolveActiveSessionContext } from "@/lib/store";
+import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { loadCompanionState } from "@/lib/companion";
 import {
   getAthleteReminders,
@@ -185,10 +185,22 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
   };
 
   // Compute live athlete post-workout & check-in notifications
+  const activeAthlete = resolveActiveAthlete(state, currentUser?.id);
   const { session, plannedSets } = resolveActiveSessionContext(state);
   const todayStr = getTodayIsoDate();
-  const hasCheckedInToday = (state.checkIns || []).some(
-    (c) => (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") && c.date?.slice(0, 10) === todayStr
+  const hasCheckedInToday = hasAthleteCheckedInToday(
+    state.checkIns,
+    currentUser?.id,
+    activeAthlete?.id,
+    todayStr
+  );
+
+  const hasUnreadCoachChatNudge = (state.messages || []).some(
+    (m) =>
+      !m.isRead &&
+      m.recipientId === currentUser.id &&
+      m.senderRole === "coach" &&
+      /nudge|aviso|done as planned|hecho según plan/i.test(m.content)
   );
 
   const allReminders =
@@ -199,7 +211,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
           sessionStatus: session.status,
           hasCheckedInToday,
           bananaInventory: bananaCount,
-          hasCoachNudgeToday: Boolean(activeCoachNudgeName),
+          hasCoachNudgeToday: Boolean(activeCoachNudgeName) || hasUnreadCoachChatNudge,
           nudgeCoachName: activeCoachNudgeName || "Emilio Pazos",
           locale,
         })

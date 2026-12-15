@@ -450,6 +450,28 @@ export function resolveActiveAthlete(
   return athletes.find((a) => a.id === "usr-athlete-1") || athletes[0];
 }
 
+/**
+ * Matches today's check-in consistently whether `c.athleteId` stores `usuarios.id`,
+ * `futbolistas.id`, or legacy fallback `"usr-athlete-1"`.
+ */
+export function hasAthleteCheckedInToday(
+  checkIns: CheckIn[] | undefined,
+  userId: string | undefined,
+  athleteId: string | undefined,
+  todayIso: string
+): boolean {
+  if (!Array.isArray(checkIns) || checkIns.length === 0) return false;
+  return checkIns.some((c) => {
+    const sameDay = c.date?.slice(0, 10) === todayIso;
+    if (!sameDay) return false;
+    return (
+      (Boolean(userId) && c.athleteId === userId) ||
+      (Boolean(athleteId) && c.athleteId === athleteId) ||
+      c.athleteId === "usr-athlete-1"
+    );
+  });
+}
+
 export function resolveActiveSessionContext(
   state: Pick<CoachProState, "programs" | "activeSession">
 ): {

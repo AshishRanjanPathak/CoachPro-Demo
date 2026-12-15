@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import {
   addCompanionXp,
   claimBonusPathChest,
@@ -126,8 +126,11 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   const completedSets = session.sets.length;
   const isCompleted =
     session.status === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
-  const hasCheckedInToday = (state.checkIns || []).some(
-    (c) => (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") && c.date?.slice(0, 10) === todayIso
+  const hasCheckedInToday = hasAthleteCheckedInToday(
+    state.checkIns,
+    currentUser?.id,
+    athlete?.id,
+    todayIso
   );
 
   const pathNodes = useMemo(

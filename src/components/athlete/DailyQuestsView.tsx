@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { buildAthleteDailyQuests } from "@/lib/athleteQuests";
 import { getTodayIsoDate } from "@/lib/coachSchedule";
 import {
@@ -227,8 +227,11 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
     return () => window.removeEventListener("coachpro_bonobo_updated", sync);
   }, []);
 
-  const hasCheckedInToday = (state.checkIns || []).some(
-    (c) => (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") && c.date?.slice(0, 10) === todayIso
+  const hasCheckedInToday = hasAthleteCheckedInToday(
+    state.checkIns,
+    currentUser?.id,
+    athlete?.id,
+    todayIso
   );
 
   const quests = useMemo(

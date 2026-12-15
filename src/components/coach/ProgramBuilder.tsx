@@ -9,6 +9,7 @@ import { soundController } from "@/lib/audio";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
@@ -1196,13 +1197,14 @@ export function ProgramBuilder() {
                             <div className="flex flex-wrap items-center gap-2 shrink-0 self-stretch md:self-center">
                               <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
                                 <span className="text-[10px] font-bold text-muted-foreground uppercase">Sets</span>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  max="12"
+                                <NumericField
                                   value={rx.sets}
-                                  onChange={e => {
-                                    const s = parseInt(e.target.value) || 1;
+                                  min={1}
+                                  max={12}
+                                  clearOnZero={false}
+                                  emptyFallbackValue={1}
+                                  aria-label={`${rx.exerciseName || "Exercise"} sets`}
+                                  onValueChange={s => {
                                     setDays(d =>
                                       d.map(item =>
                                         item.id === currentDay.id
@@ -1216,7 +1218,7 @@ export function ProgramBuilder() {
                                       )
                                     );
                                   }}
-                                  className="w-10 h-8 text-center bg-card rounded font-bold text-xs tabular-nums border border-border focus:outline-brand"
+                                  className="w-10 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
                                 />
                               </div>
 
@@ -1246,13 +1248,13 @@ export function ProgramBuilder() {
 
                               <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
                                 <span className="text-[10px] font-bold text-muted-foreground uppercase">Load (kg)</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="2.5"
+                                <NumericField
                                   value={rx.targetLoadKg || 0}
-                                  onChange={e => {
-                                    const l = parseFloat(e.target.value) || 0;
+                                  min={0}
+                                  max={1000}
+                                  allowDecimal
+                                  aria-label={`${rx.exerciseName || "Exercise"} load kg`}
+                                  onValueChange={l => {
                                     setDays(d =>
                                       d.map(item =>
                                         item.id === currentDay.id
@@ -1266,7 +1268,7 @@ export function ProgramBuilder() {
                                       )
                                     );
                                   }}
-                                  className="w-14 h-8 text-center bg-card rounded font-bold text-xs tabular-nums border border-border focus:outline-brand"
+                                  className="w-14 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
                                 />
                               </div>
 

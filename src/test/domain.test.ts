@@ -22,11 +22,12 @@ import {
   buildExerciseHistoryFromSets,
   buildPersonalRecordsFromSets,
 } from "../lib/workoutAnalytics";
-import type { AthleteProfile, WorkoutSession } from "../types";
+import type { AthleteProfile, CheckIn, WorkoutSession } from "../types";
 import { calculateEstimated1RM, formatWeight } from "../lib/utils";
 import {
   INITIAL_EXERCISES,
   createDefaultState,
+  hasAthleteCheckedInToday,
   normalizeCoachProState,
   resolveActiveSessionContext,
   resolveActiveAthlete
@@ -58,6 +59,7 @@ import {
   injuryRecoveryInputSchema,
   athleteProfileUpdateSchema,
   chatMessageInputSchema,
+  markMessagesReadInputSchema,
   coachNoteInputSchema,
   userProfileUpdateSchema,
   bonoboChatPatchSchema,
@@ -1890,6 +1892,44 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       Boolean(extendedExport.bundle?.retentionAndProcessors?.backupRetentionDays === 30) &&
       qaErased.ok,
     "Hardened QA suite passes: public /api/health redacted, AI deep injection & XSS sanitizer verified, reward ledger bounds & GDPR Art. 15-21 lifecycle verified"
+  );
+
+  // Test: Unread read-receipt schema & Postgres athleteId check-in matching
+  const readReceiptWithAthlete = markMessagesReadInputSchema.safeParse({ athleteId: "ath-2" });
+  const readReceiptForSelfAthlete = markMessagesReadInputSchema.safeParse({});
+  const readReceiptEmptyReject = markMessagesReadInputSchema.safeParse({ athleteId: "" });
+  const uuidCheckIns: CheckIn[] = [
+    {
+      id: "chk-uuid-1",
+      athleteId: "futbolista-uuid-123",
+      date: "2026-12-15T09:15:00.000Z",
+      readinessScore: 8,
+      sorenessScore: 2,
+      fatigueLevel: "low",
+      sleepHours: 8,
+      hasInjury: false,
+    },
+  ];
+  assert(
+    readReceiptWithAthlete.success &&
+      readReceiptForSelfAthlete.success &&
+      !readReceiptEmptyReject.success &&
+      hasAthleteCheckedInToday(uuidCheckIns, "user-uuid-999", "futbolista-uuid-123", "2026-12-15") &&
+      hasAthleteCheckedInToday(
+        [{ ...uuidCheckIns[0], athleteId: "user-uuid-999" }],
+        "user-uuid-999",
+        "futbolista-uuid-123",
+        "2026-12-15"
+      ) &&
+      hasAthleteCheckedInToday(
+        [{ ...uuidCheckIns[0], athleteId: "usr-athlete-1" }],
+        "user-uuid-999",
+        "futbolista-uuid-123",
+        "2026-12-15"
+      ) &&
+      !hasAthleteCheckedInToday(uuidCheckIns, "user-uuid-999", "futbolista-uuid-123", "2026-12-16") &&
+      !hasAthleteCheckedInToday(uuidCheckIns, "other-user", "other-athlete", "2026-12-15"),
+    "Read-receipt schema accepts optional athleteId and check-in helper matches userId, Postgres athlete UUID, and date"
   );
 
   return { passed, failed, results };

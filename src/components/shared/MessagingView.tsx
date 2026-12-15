@@ -29,7 +29,7 @@ const ATHLETE_QUICK_REPLIES_ES = [
 ];
 
 export function MessagingView({ initialRecipientId }: MessagingViewProps) {
-  const { state, currentUser, sendMessage, refreshMessages } = useAuth();
+  const { state, currentUser, sendMessage, refreshMessages, markConversationAsRead } = useAuth();
   const { isEs, tx } = useLanguage();
   const [inputText, setInputText] = useState("");
   const quickReplies = isEs ? ATHLETE_QUICK_REPLIES_ES : ATHLETE_QUICK_REPLIES_EN;
@@ -69,6 +69,23 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
     [state.messages, currentUser?.id, activeRecipientId]
   );
 
+  // Automatically clear unread badges in local state & Postgres once this thread is visible
+  const hasUnreadInActiveThread = useMemo(
+    () =>
+      conversationMessages.some(
+        (m) => !m.isRead && m.recipientId === currentUser?.id && m.senderId === activeRecipientId
+      ),
+    [conversationMessages, currentUser?.id, activeRecipientId]
+  );
+
+  useEffect(() => {
+    if (!hasUnreadInActiveThread) return;
+    if (isCoach && mobileView === "list" && typeof window !== "undefined" && window.innerWidth < 768) {
+      return;
+    }
+    markConversationAsRead(activeRecipientId);
+  }, [hasUnreadInActiveThread, activeRecipientId, isCoach, mobileView, markConversationAsRead]);
+
   // Scroll only the inner chat container when opening a thread or receiving/sending a new message.
   // Never use document-level scrollIntoView or run on scroll/viewport jitter, so scrolling up stays put.
   useEffect(() => {
@@ -102,7 +119,7 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 max-w-5xl mx-auto h-[calc(100dvh-180px)] min-h-[520px]">
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 max-w-5xl mx-auto h-[calc(100dvh-285px)] min-h-[340px] sm:h-[calc(100dvh-180px)] sm:min-h-[480px]">
       {/* Sidebar: In Coach View, list of athletes to chat with */}
       {isCoach && (
         <Card 
@@ -121,6 +138,9 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
             {state.athletes.map((ath) => {
               const isSelected = ath.id === activeRecipientId;
               const hasInjury = ath.injuryStatus?.hasInjury;
+              const threadUnreadCount = (state.messages || []).filter(
+                (m) => !m.isRead && m.senderId === ath.id && m.recipientId === currentUser?.id
+              ).length;
 
               return (
                 <button
@@ -131,6 +151,7 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
                   onClick={() => {
                     setActiveRecipientId(ath.id);
                     setMobileView("chat");
+                    markConversationAsRead(ath.id);
                   }}
                   className={`w-full text-left p-3.5 flex items-center gap-3 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none min-h-[56px] touch-manipulation active:scale-[0.99] ${
                     isSelected ? "bg-brand/10 border-l-4 border-l-brand" : "hover:bg-secondary/60"
@@ -145,13 +166,20 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
                     className="w-10 h-10 rounded-full object-cover border border-border shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1.5">
                       <h4 className="font-semibold text-xs text-foreground truncate">{ath.name}</h4>
-                      {hasInjury && (
-                        <Badge variant="destructive" className="text-[9px] py-0 px-1">
-                          Review
-                        </Badge>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {threadUnreadCount > 0 && (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold flex items-center justify-center tabular-nums">
+                            {threadUnreadCount}
+                          </span>
+                        )}
+                        {hasInjury && (
+                          <Badge variant="destructive" className="text-[9px] py-0 px-1">
+                            Review
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate mt-0.5">
                       {ath.squad || ath.trainingGoal}
@@ -185,9 +213,19 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
               </button>
             )}
 
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-secondary flex items-center justify-center font-bold text-xs text-foreground">
-              {activeRecipient.name.substring(0, 2).toUpperCase()}
-            </div>
+            {activeRecipient?.avatarUrl ? (
+              <img
+                src={activeRecipient.avatarUrl}
+                alt={activeRecipient.name}
+                width={40}
+                height={40}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-border shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-secondary flex items-center justify-center font-bold text-xs text-foreground shrink-0">
+                {activeRecipient.name.substring(0, 2).toUpperCase()}
+              </div>
+            )}
             <div>
               <h3 className="font-bold text-sm text-foreground">{activeRecipient.name}</h3>
               <p className="text-[11px] text-muted-foreground">

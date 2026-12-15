@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import {
   createInitialsAvatarDataUrl,
   loadAccountPreferences,
@@ -69,8 +69,11 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
 
   const todayWorkoutDone =
     session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
-  const hasCheckedInToday = (state.checkIns || []).some(
-    (c) => (c.athleteId === currentUser.id || c.athleteId === "usr-athlete-1") && c.date?.slice(0, 10) === todayIso
+  const hasCheckedInToday = hasAthleteCheckedInToday(
+    state.checkIns,
+    currentUser?.id,
+    athlete?.id,
+    todayIso
   );
 
   const streakWeek = useMemo(

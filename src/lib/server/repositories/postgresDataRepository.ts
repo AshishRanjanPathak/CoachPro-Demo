@@ -850,6 +850,38 @@ export async function fetchChatMessagesFromPostgres(
   return [];
 }
 
+/**
+ * Marks unread incoming messages as read in Postgres scoped by reader role:
+ * - Athletes mark messages sent by Coach (`senderRole === "coach"`) as read.
+ * - Coach Emilio marks messages sent by the targeted athlete (`senderRole === "athlete"`) as read.
+ */
+export async function markChatMessagesReadInPostgres(params: {
+  session: SessionPayload;
+  athleteId?: string;
+}): Promise<number> {
+  await ensureExtendedBackendSchema();
+  const targetAthleteId =
+    params.session.role === "athlete" ? undefined : params.athleteId;
+  const resolved = await resolveAthleteUuidForPostgres(params.session, targetAthleteId);
+  if (!resolved) return 0;
+
+  const expectedSenderRole = params.session.role === "coach" ? "athlete" : "coach";
+  const db = getDb();
+  const updated = await db
+    .update(chatMessages)
+    .set({ isRead: true })
+    .where(
+      and(
+        eq(chatMessages.futbolistaId, resolved.futbolistaId),
+        eq(chatMessages.senderRole, expectedSenderRole),
+        eq(chatMessages.isRead, false)
+      )
+    )
+    .returning({ id: chatMessages.id });
+
+  return updated.length;
+}
+
 export async function persistCoachNoteToPostgres(params: {
   session: SessionPayload;
   athleteId: string;

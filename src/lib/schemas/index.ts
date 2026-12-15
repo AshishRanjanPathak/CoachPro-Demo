@@ -144,6 +144,10 @@ export const chatMessageInputSchema = z.object({
   isNudge: z.boolean().optional().default(false),
 });
 
+export const markMessagesReadInputSchema = z.object({
+  athleteId: z.string().min(1).max(120).optional(),
+});
+
 export const coachNoteInputSchema = z.object({
   athleteId: z.string().min(1).max(120),
   content: z.string().trim().min(1, "Note cannot be empty").max(2000),

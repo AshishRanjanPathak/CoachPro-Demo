@@ -5,6 +5,7 @@ import { useAuth } from "@/domains/auth/AuthContext";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import { Badge } from "@/components/ui/badge";
 import { HeartPulse, Moon, CheckCircle2 } from "lucide-react";
 
@@ -76,15 +77,14 @@ export function CheckInCard() {
             <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
               <Moon className="w-4 h-4 text-brand" /> Sleep Duration (Hours)
             </label>
-            <Input
-              type="number"
-              step="0.5"
-              min="0"
-              max="24"
-              inputMode="decimal"
+            <NumericField
+              allowDecimal
+              min={0}
+              max={24}
+              clearOnZero={false}
               enterKeyHint="next"
               value={sleep}
-              onChange={(e) => setSleep(parseFloat(e.target.value) || 0)}
+              onValueChange={(val) => setSleep(val)}
               className="tabular-nums font-semibold text-base sm:text-sm"
             />
           </div>

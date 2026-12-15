@@ -41,6 +41,9 @@ export function AthleteCoachHubView({
   const todayCompleted =
     session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
   const streakDays = athlete?.currentStreakDays ?? 0;
+  const unreadCoachMessages = (state.messages || []).filter(
+    (m) => !m.isRead && m.recipientId === currentUser?.id
+  ).length;
 
   const handleToggleViewMode = () => {
     const current = loadCompanionState();
@@ -79,6 +82,7 @@ export function AthleteCoachHubView({
           ] as const
         ).map((tab) => {
           const isSelected = section === tab.id;
+          const badgeCount = tab.id === "messages" ? unreadCoachMessages : 0;
           return (
             <button
               key={tab.id}
@@ -86,13 +90,18 @@ export function AthleteCoachHubView({
               role="tab"
               aria-selected={isSelected}
               onClick={() => setSection(tab.id)}
-              className={`min-h-[42px] py-2 px-2 rounded-lg text-xs font-semibold transition-all text-center truncate cursor-pointer ${
+              className={`min-h-[42px] py-2 px-2 rounded-lg text-xs font-semibold transition-all text-center truncate cursor-pointer flex items-center justify-center gap-1.5 ${
                 isSelected
                   ? "bg-secondary text-foreground shadow-sm border border-border font-bold"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {tx(tab.en, tab.es)}
+              <span>{tx(tab.en, tab.es)}</span>
+              {badgeCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {badgeCount > 9 ? "9+" : badgeCount}
+                </span>
+              )}
             </button>
           );
         })}

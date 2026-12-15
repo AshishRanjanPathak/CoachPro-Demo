@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/shared/NumericField";
 import { AlertTriangle, ShieldAlert, HeartPulse, MessageSquare, Wrench, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 
@@ -256,11 +257,11 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground">{tx("Adjusted Load (kg)", "Carga Ajustada (kg)")}</label>
-                <Input
-                  type="number"
-                  step="2.5"
+                <NumericField
+                  allowDecimal
+                  min={0}
                   value={newLoad}
-                  onChange={(e) => setNewLoad(parseFloat(e.target.value) || 0)}
+                  onValueChange={(val) => setNewLoad(val)}
                   className="font-bold tabular-nums text-sm h-10"
                 />
               </div>

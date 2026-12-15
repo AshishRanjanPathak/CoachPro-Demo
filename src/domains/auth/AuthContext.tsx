@@ -88,6 +88,7 @@ interface AuthContextType {
   updateAthleteProfile: (athleteId: string, updates: Partial<AthleteProfile>) => Promise<boolean>;
   updateUserProfile: (userId: string, updates: Partial<Pick<User, "name" | "avatarUrl" | "email">>) => void;
   refreshMessages: () => Promise<void>;
+  markConversationAsRead: (partnerId: string) => void;
   recordSecurityAudit: (action: string, target?: string) => void;
 }
 
@@ -241,6 +242,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Retain cached messages when offline
     }
   }, [isAuthenticated, handleUnauthorizedResponse]);
+
+  const markConversationAsRead = React.useCallback(
+    (partnerId: string) => {
+      if (!partnerId || !activeUserId) return;
+      let hadUnread = false;
+      setState((prev) => {
+        const nextMessages = prev.messages.map((m) => {
+          if (!m.isRead && m.recipientId === activeUserId && m.senderId === partnerId) {
+            hadUnread = true;
+            return { ...m, isRead: true };
+          }
+          return m;
+        });
+        return hadUnread ? { ...prev, messages: nextMessages } : prev;
+      });
+
+      if (!isAuthenticated) return;
+
+      void fetch("/api/messages", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(
+          state.currentRole === "coach" ? { athleteId: partnerId } : {}
+        ),
+      })
+        .then((res) => {
+          handleUnauthorizedResponse(res);
+        })
+        .catch(() => {
+          // Local read state remains updated when offline
+        });
+    },
+    [activeUserId, isAuthenticated, state.currentRole, handleUnauthorizedResponse]
+  );
 
   const hydrateScopedBootstrap = async (serverUser: ServerSessionUser) => {
     try {
@@ -1794,6 +1830,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updateAthleteProfile,
         updateUserProfile,
         refreshMessages,
+        markConversationAsRead,
         recordSecurityAudit
       }}
     >
