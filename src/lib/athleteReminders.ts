@@ -8,6 +8,7 @@ import { getTodayIsoDate } from "@/lib/coachSchedule";
 
 export type AthleteReminderId =
   | "coach_nudge"
+  | "coach_chat"
   | "workout_unlogged"
   | "workout_unfinished"
   | "checkin_unlogged"
@@ -18,7 +19,7 @@ export interface AthleteReminder {
   title: string;
   message: string;
   actionLabel: string;
-  targetTab: "training" | "recovery" | "home";
+  targetTab: "training" | "recovery" | "home" | "messages";
   tone: "warning" | "info" | "success";
 }
 
@@ -29,6 +30,7 @@ export interface ComputeReminderParams {
   hasCheckedInToday: boolean;
   bananaInventory: number;
   hasCoachNudgeToday?: boolean;
+  unreadCoachMessages?: number;
   nudgeCoachName?: string;
   locale?: "en" | "es";
 }
@@ -40,12 +42,32 @@ export function getAthleteReminders({
   hasCheckedInToday,
   bananaInventory,
   hasCoachNudgeToday = false,
+  unreadCoachMessages = 0,
   nudgeCoachName = "Emilio Pazos",
   locale = "en",
 }: ComputeReminderParams): AthleteReminder[] {
   const isEs = locale === "es";
   const reminders: AthleteReminder[] = [];
   const remainingSets = Math.max(0, plannedSets - completedSets);
+
+  if (unreadCoachMessages > 0) {
+    reminders.push({
+      id: "coach_chat",
+      title: isEs
+        ? unreadCoachMessages === 1
+          ? `1 mensaje sin leer de ${nudgeCoachName}`
+          : `${unreadCoachMessages} mensajes sin leer de ${nudgeCoachName}`
+        : unreadCoachMessages === 1
+          ? `1 unread message from ${nudgeCoachName}`
+          : `${unreadCoachMessages} unread messages from ${nudgeCoachName}`,
+      message: isEs
+        ? "Toca abajo para abrir el chat con tu entrenador y responder."
+        : "Tap below to jump straight into Coach Chat and reply.",
+      actionLabel: isEs ? "Abrir Chat" : "Open Chat",
+      targetTab: "messages",
+      tone: "info",
+    });
+  }
 
   if (hasCoachNudgeToday && sessionStatus !== "completed") {
     reminders.push({

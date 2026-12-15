@@ -22,7 +22,7 @@ import {
   buildExerciseHistoryFromSets,
   buildPersonalRecordsFromSets,
 } from "../lib/workoutAnalytics";
-import type { AthleteProfile, CheckIn, WorkoutSession } from "../types";
+import type { AthleteProfile, CheckIn, Message, WorkoutSession } from "../types";
 import { calculateEstimated1RM, formatWeight } from "../lib/utils";
 import {
   INITIAL_EXERCISES,
@@ -110,6 +110,11 @@ import {
   isSurroundingHotspot,
 } from "../lib/anatomyHotspots";
 import { getAthleteReminders } from "../lib/athleteReminders";
+import {
+  buildCoachThreadSummaries,
+  formatThreadPreview,
+  shouldDeepLinkAthleteToChat,
+} from "../lib/messagingUtils";
 import {
   getWeeklyScheduleCounts,
   getScheduledSessionsForWeekday,
@@ -1930,6 +1935,60 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       !hasAthleteCheckedInToday(uuidCheckIns, "user-uuid-999", "futbolista-uuid-123", "2026-12-16") &&
       !hasAthleteCheckedInToday(uuidCheckIns, "other-user", "other-athlete", "2026-12-15"),
     "Read-receipt schema accepts optional athleteId and check-in helper matches userId, Postgres athlete UUID, and date"
+  );
+
+  // Test: Phase 3 Coach thread sorting, previews, Bell chat reminder, and Athlete smart deep-link
+  const rosterSample = INITIAL_ATHLETES.slice(0, 3);
+  const threadMessages: Message[] = [
+    {
+      id: "m-1",
+      conversationId: `conv-${rosterSample[0].id}`,
+      senderId: "usr-coach-1",
+      senderName: "Emilio Pazos",
+      senderRole: "coach",
+      recipientId: rosterSample[0].id,
+      content: "Good lift yesterday",
+      timestamp: "2026-12-15 08:00",
+      isRead: true,
+    },
+    {
+      id: "m-2",
+      conversationId: `conv-${rosterSample[2].id}`,
+      senderId: rosterSample[2].id,
+      senderName: rosterSample[2].name,
+      senderRole: "athlete",
+      recipientId: "usr-coach-1",
+      content: "Shoulder feels tight today",
+      timestamp: "2026-12-15 10:15",
+      isRead: false,
+    },
+  ];
+  const sortedThreads = buildCoachThreadSummaries(rosterSample, threadMessages, "usr-coach-1");
+  const coachSentPreview = formatThreadPreview(threadMessages[0], "Fallback", "usr-coach-1", false);
+  const athleteUnreadPreviewEs = formatThreadPreview(threadMessages[1], "Fallback", "usr-coach-1", true);
+  const bellChatReminders = getAthleteReminders({
+    completedSets: 0,
+    plannedSets: 3,
+    sessionStatus: "not_started",
+    hasCheckedInToday: true,
+    bananaInventory: 0,
+    unreadCoachMessages: 2,
+    locale: "en",
+  });
+  const chatRem = bellChatReminders.find((r) => r.id === "coach_chat");
+  assert(
+    sortedThreads[0]?.athlete.id === rosterSample[2].id &&
+      sortedThreads[0]?.unreadCount === 1 &&
+      sortedThreads[1]?.athlete.id === rosterSample[0].id &&
+      sortedThreads[2]?.athlete.id === rosterSample[1].id &&
+      coachSentPreview === "You: Good lift yesterday" &&
+      athleteUnreadPreviewEs === "Shoulder feels tight today" &&
+      shouldDeepLinkAthleteToChat("coach", "athlete", 1) &&
+      !shouldDeepLinkAthleteToChat("coach", "athlete", 0) &&
+      !shouldDeepLinkAthleteToChat("path", "athlete", 2) &&
+      chatRem?.targetTab === "messages" &&
+      chatRem?.title.includes("2 unread"),
+    "Coach sidebar prioritizes unread threads with latest previews and Athlete Coach/Bell CTAs deep-link to Coach Chat"
   );
 
   return { passed, failed, results };

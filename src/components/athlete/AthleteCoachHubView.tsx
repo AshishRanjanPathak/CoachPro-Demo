@@ -15,11 +15,13 @@ type CoachHubSection = "messages" | "recovery" | "ai";
 
 interface AthleteCoachHubViewProps {
   initialSection?: CoachHubSection;
+  onSectionChange?: (section: CoachHubSection) => void;
   onNavigateTab?: (tab: "path" | "quests" | "coach" | "profile") => void;
 }
 
 export function AthleteCoachHubView({
   initialSection = "recovery",
+  onSectionChange,
   onNavigateTab,
 }: AthleteCoachHubViewProps) {
   const { state, currentUser } = useAuth();
@@ -89,7 +91,10 @@ export function AthleteCoachHubView({
               type="button"
               role="tab"
               aria-selected={isSelected}
-              onClick={() => setSection(tab.id)}
+              onClick={() => {
+                setSection(tab.id);
+                onSectionChange?.(tab.id);
+              }}
               className={`min-h-[42px] py-2 px-2 rounded-lg text-xs font-semibold transition-all text-center truncate cursor-pointer flex items-center justify-center gap-1.5 ${
                 isSelected
                   ? "bg-secondary text-foreground shadow-sm border border-border font-bold"

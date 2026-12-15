@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  env: {
+    NEXT_PUBLIC_IS_VERCEL: process.env.VERCEL === "1" ? "true" : "false",
+  },
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

@@ -195,6 +195,10 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
     todayStr
   );
 
+  const unreadCoachMessages = (state.messages || []).filter(
+    (m) => !m.isRead && m.recipientId === currentUser.id
+  ).length;
+
   const hasUnreadCoachChatNudge = (state.messages || []).some(
     (m) =>
       !m.isRead &&
@@ -212,6 +216,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
           hasCheckedInToday,
           bananaInventory: bananaCount,
           hasCoachNudgeToday: Boolean(activeCoachNudgeName) || hasUnreadCoachChatNudge,
+          unreadCoachMessages,
           nudgeCoachName: activeCoachNudgeName || "Emilio Pazos",
           locale,
         })

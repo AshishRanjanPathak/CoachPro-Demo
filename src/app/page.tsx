@@ -21,6 +21,7 @@ import { MessagingView } from "@/components/shared/MessagingView";
 import { AthleteProfile } from "@/types";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
+import { shouldDeepLinkAthleteToChat } from "@/lib/messagingUtils";
 import {
   TrendingUp,
   Users,
@@ -48,6 +49,14 @@ function AppContent() {
     state.messages?.filter((m) => !m.isRead && m.recipientId === currentUser.id).length || 0;
   const triageCount =
     state.athletes?.filter((a) => a.status === "needs_attention" || a.injuryStatus?.hasInjury).length || 0;
+
+  const handleSelectTab = (nextTab: string) => {
+    const resolvedTab = shouldDeepLinkAthleteToChat(nextTab, currentRole, unreadMessages)
+      ? "messages"
+      : nextTab;
+    setActiveTab(resolvedTab);
+    setTargetedAthlete(null);
+  };
 
   // Tabs configured strictly per role (Admin UI archived to src/archive/admin for zero bundle impact)
   const getTabsForRole = () => {
@@ -138,10 +147,7 @@ function AppContent() {
                   role="tab"
                   aria-selected={isActive}
                   aria-label={tab.label}
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setTargetedAthlete(null);
-                  }}
+                  onClick={() => handleSelectTab(tab.id)}
                   className={`inline-flex items-center gap-2 h-full text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
                     isActive
                       ? "border-brand text-brand"
@@ -178,6 +184,10 @@ function AppContent() {
                 <AthleteCoachHubView
                   key={activeTab === "messages" ? "messages" : "recovery"}
                   initialSection={activeTab === "messages" ? "messages" : "recovery"}
+                  onSectionChange={(sec) => {
+                    if (sec === "messages") setActiveTab("messages");
+                    else if (sec === "recovery") setActiveTab("coach");
+                  }}
                   onNavigateTab={(t) => setActiveTab(t)}
                 />
               )}
@@ -254,10 +264,7 @@ function AppContent() {
       {/* Accessible Mobile Bottom Navigation */}
       <MobileNav
         activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          setTargetedAthlete(null);
-        }}
+        onTabChange={handleSelectTab}
       />
     </div>
   );
