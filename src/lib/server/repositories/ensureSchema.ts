@@ -24,6 +24,7 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
       await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS processing_restricted BOOLEAN NOT NULL DEFAULT false`;
       await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ai_opt_out BOOLEAN NOT NULL DEFAULT false`;
       await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS estatus VARCHAR(24) NOT NULL DEFAULT 'active'`;
+      await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true`;
       await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS assigned_program_id VARCHAR(80) NOT NULL DEFAULT 'prog-1'`;
       await sql`ALTER TABLE bonobo_companion ADD COLUMN IF NOT EXISTS extra_state JSONB`;
 
@@ -128,6 +129,70 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
       await sql`
         CREATE UNIQUE INDEX IF NOT EXISTS uk_reward_tx_athlete_key
         ON reward_transactions(futbolista_id, reward_key)
+      `;
+
+      // Verin FC Sunday RPE compliance submissions, audits & fine ("tax") ledger
+      await sql`
+        CREATE TABLE IF NOT EXISTS sunday_rpe_logs (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
+          squad VARCHAR(60) NOT NULL DEFAULT 'Verin FC',
+          sunday_date DATE NOT NULL,
+          rpe_score INTEGER NOT NULL,
+          session_type VARCHAR(24) NOT NULL DEFAULT 'match',
+          notes TEXT,
+          submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS uk_sunday_rpe_athlete_date
+        ON sunday_rpe_logs(futbolista_id, sunday_date)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sunday_rpe_squad_date
+        ON sunday_rpe_logs(squad, sunday_date)
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS sunday_compliance_reports (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          sunday_date DATE NOT NULL,
+          squad VARCHAR(60) NOT NULL DEFAULT 'Verin FC',
+          total_eligible_count INTEGER NOT NULL DEFAULT 0,
+          completed_count INTEGER NOT NULL DEFAULT 0,
+          missing_count INTEGER NOT NULL DEFAULT 0,
+          missing_player_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+          missing_player_names JSONB NOT NULL DEFAULT '[]'::jsonb,
+          execution_id VARCHAR(120),
+          audited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS uk_sunday_report_squad_date
+        ON sunday_compliance_reports(squad, sunday_date)
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS sunday_rpe_fines (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          report_id UUID NOT NULL REFERENCES sunday_compliance_reports(id) ON DELETE CASCADE,
+          futbolista_id UUID NOT NULL REFERENCES futbolistas(id) ON DELETE CASCADE,
+          sunday_date DATE NOT NULL,
+          squad VARCHAR(60) NOT NULL DEFAULT 'Verin FC',
+          reason VARCHAR(64) NOT NULL DEFAULT 'MISSED_SUNDAY_RPE',
+          fine_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+          marked_by_user_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+          resolved_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS uk_sunday_fine_athlete_date
+        ON sunday_rpe_fines(futbolista_id, sunday_date)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sunday_fine_status_date
+        ON sunday_rpe_fines(squad, sunday_date, fine_status)
       `;
     } catch (error) {
       schemaEnsurePromise = null;

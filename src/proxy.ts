@@ -10,6 +10,7 @@ const PROTECTED_API_PREFIXES = [
   "/api/programs",
   "/api/companion",
   "/api/gdpr",
+  "/api/sunday-rpe",
 ];
 
 // Explicit public invite redemption endpoints (token + email + OTP verified inside handler)
@@ -59,5 +60,6 @@ export const config = {
     "/api/programs/:path*",
     "/api/companion/:path*",
     "/api/gdpr/:path*",
+    "/api/sunday-rpe/:path*",
   ],
 };

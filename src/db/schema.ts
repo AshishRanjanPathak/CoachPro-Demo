@@ -56,6 +56,7 @@ export const futbolistas = pgTable(
     piernaHabil: varchar("pierna_habil", { length: 20 }).notNull().default("derecha"),
     nivelCondicion: integer("nivel_condicion").notNull().default(7),
     squad: varchar("squad", { length: 60 }).notNull().default("Verin FC"),
+    isActive: boolean("is_active").notNull().default(true),
     diasSesion: varchar("dias_sesion", { length: 24 }).default("2,3,4,5"),
     trainingGoal: text("training_goal"),
     estatus: varchar("estatus", { length: 24 }).notNull().default("active"),
@@ -348,5 +349,66 @@ export const rewardTransactions = pgTable(
   },
   (table) => [
     uniqueIndex("uk_reward_tx_athlete_key").on(table.futbolistaId, table.rewardKey),
+  ]
+);
+
+export const sundayRpeLogs = pgTable(
+  "sunday_rpe_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    squad: varchar("squad", { length: 60 }).notNull().default("Verin FC"),
+    sundayDate: date("sunday_date").notNull(),
+    rpeScore: integer("rpe_score").notNull(),
+    sessionType: varchar("session_type", { length: 24 }).notNull().default("match"),
+    notes: text("notes"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("uk_sunday_rpe_athlete_date").on(t.futbolistaId, t.sundayDate),
+    index("idx_sunday_rpe_squad_date").on(t.squad, t.sundayDate),
+  ]
+);
+
+export const sundayComplianceReports = pgTable(
+  "sunday_compliance_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sundayDate: date("sunday_date").notNull(),
+    squad: varchar("squad", { length: 60 }).notNull().default("Verin FC"),
+    totalEligibleCount: integer("total_eligible_count").notNull().default(0),
+    completedCount: integer("completed_count").notNull().default(0),
+    missingCount: integer("missing_count").notNull().default(0),
+    missingPlayerIds: jsonb("missing_player_ids").$type<string[]>().notNull().default([]),
+    missingPlayerNames: jsonb("missing_player_names").$type<string[]>().notNull().default([]),
+    executionId: varchar("execution_id", { length: 120 }),
+    auditedAt: timestamp("audited_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("uk_sunday_report_squad_date").on(t.squad, t.sundayDate)]
+);
+
+export const sundayRpeFines = pgTable(
+  "sunday_rpe_fines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    reportId: uuid("report_id")
+      .notNull()
+      .references(() => sundayComplianceReports.id, { onDelete: "cascade" }),
+    futbolistaId: uuid("futbolista_id")
+      .notNull()
+      .references(() => futbolistas.id, { onDelete: "cascade" }),
+    sundayDate: date("sunday_date").notNull(),
+    squad: varchar("squad", { length: 60 }).notNull().default("Verin FC"),
+    reason: varchar("reason", { length: 64 }).notNull().default("MISSED_SUNDAY_RPE"),
+    fineStatus: varchar("fine_status", { length: 20 }).notNull().default("pending"),
+    markedByUserId: uuid("marked_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("uk_sunday_fine_athlete_date").on(t.futbolistaId, t.sundayDate),
+    index("idx_sunday_fine_status_date").on(t.squad, t.sundayDate, t.fineStatus),
   ]
 );

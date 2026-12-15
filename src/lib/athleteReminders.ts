@@ -7,6 +7,7 @@
 import { getTodayIsoDate } from "@/lib/coachSchedule";
 
 export type AthleteReminderId =
+  | "sunday_rpe_due"
   | "coach_nudge"
   | "coach_chat"
   | "workout_unlogged"
@@ -31,6 +32,7 @@ export interface ComputeReminderParams {
   bananaInventory: number;
   hasCoachNudgeToday?: boolean;
   unreadCoachMessages?: number;
+  sundayRpeDue?: boolean;
   nudgeCoachName?: string;
   locale?: "en" | "es";
 }
@@ -43,12 +45,28 @@ export function getAthleteReminders({
   bananaInventory,
   hasCoachNudgeToday = false,
   unreadCoachMessages = 0,
+  sundayRpeDue = false,
   nudgeCoachName = "Emilio Pazos",
   locale = "en",
 }: ComputeReminderParams): AthleteReminder[] {
   const isEs = locale === "es";
   const reminders: AthleteReminder[] = [];
   const remainingSets = Math.max(0, plannedSets - completedSets);
+
+  if (sundayRpeDue) {
+    reminders.push({
+      id: "sunday_rpe_due",
+      title: isEs
+        ? "Verin FC: RPE del Domingo obligatorio"
+        : "Verin FC: Sunday RPE due today",
+      message: isEs
+        ? "Envía tu RPE (1–10) antes de las 23:59 para evitar la multa del equipo."
+        : "Submit your Sunday RPE (1–10) before 23:59 CET to avoid the club tax.",
+      actionLabel: isEs ? "Enviar RPE" : "Log Sunday RPE",
+      targetTab: "training",
+      tone: "warning",
+    });
+  }
 
   if (unreadCoachMessages > 0) {
     reminders.push({

@@ -190,6 +190,7 @@ export interface AthleteProfile {
   recentPrCount: number;
   trainingGoal: string;
   squad?: string;
+  isActive?: boolean;
   scheduledWeekdays?: WeekdayKey[];
   sleepHours?: number;
   age?: number;
@@ -280,4 +281,55 @@ export interface AuditEvent {
   action: string;
   target: string;
   status: 'success' | 'warning' | 'denied';
+}
+
+export type SundayRpeSessionType = 'match' | 'training' | 'rest';
+
+export type SundayRpeFineStatus = 'pending' | 'paid' | 'excused';
+
+export interface SundayRpeSubmission {
+  id: string;
+  athleteId: string;
+  athleteName: string;
+  squad: string;
+  sundayDate: string;
+  rpeScore: number;
+  sessionType: SundayRpeSessionType;
+  notes?: string;
+  submittedAt: string;
+}
+
+export interface SundayRpeFineEntry {
+  id: string;
+  reportId: string;
+  athleteId: string;
+  athleteName: string;
+  squad: string;
+  sundayDate: string;
+  reason: string;
+  fineStatus: SundayRpeFineStatus;
+  resolvedAt?: string;
+  createdAt: string;
+}
+
+export interface SundayComplianceSummary {
+  sundayDate: string;
+  clubName: string;
+  totalEligibleCount: number;
+  completedCount: number;
+  missingCount: number;
+  completedPlayers: Array<{
+    athleteId: string;
+    name: string;
+    rpeScore: number;
+    sessionType: SundayRpeSessionType;
+    submittedAt: string;
+  }>;
+  missingPlayers: Array<{
+    athleteId: string;
+    name: string;
+    status: 'active' | 'needs_attention' | 'inactive';
+    fineStatus: SundayRpeFineStatus | 'not_audited';
+  }>;
+  auditedAt?: string;
 }

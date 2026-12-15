@@ -64,6 +64,8 @@ import {
   userProfileUpdateSchema,
   bonoboChatPatchSchema,
   companionStateSyncSchema,
+  sundayRpeSubmissionSchema,
+  sundayRpeCoachPatchSchema,
 } from "../lib/schemas";
 import {
   normalizeCheckInInjuries,
@@ -115,6 +117,21 @@ import {
   formatThreadPreview,
   shouldDeepLinkAthleteToChat,
 } from "../lib/messagingUtils";
+import {
+  isVerinFcSquad,
+  isAthleteEligibleForSundayRpe,
+  getMadridSundayContext,
+  formatSundayWhatsAppReport,
+} from "../lib/sundayRpe";
+import {
+  resetSundayRpeStoreForTest,
+  getSundayRpeForAthlete,
+  submitAthleteSundayRpe,
+  runSundayRpeAuditForVerinFc,
+  getSundayRpeCoachDashboard,
+  updateSundayFineStatusForCoach,
+  setVerinPlayerActiveStatus,
+} from "../lib/server/sundayRpeService";
 import {
   getWeeklyScheduleCounts,
   getScheduledSessionsForWeekday,
@@ -1989,6 +2006,189 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       chatRem?.targetTab === "messages" &&
       chatRem?.title.includes("2 unread"),
     "Coach sidebar prioritizes unread threads with latest previews and Athlete Coach/Bell CTAs deep-link to Coach Chat"
+  );
+
+  // Test: Verin FC Only Sunday RPE Compliance, Injured Inclusion, Automated Cutoff Fines & WhatsApp Export
+  const prevSunDbUrl = process.env.DATABASE_URL;
+  const prevSunPoolUrl = process.env.DATABASE_URL_POOLED;
+  delete process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL_POOLED;
+  resetSundayRpeStoreForTest();
+
+  const verinCount = INITIAL_ATHLETES.filter((a) => isAthleteEligibleForSundayRpe(a)).length;
+  const injuredVerinSample: AthleteProfile = {
+    ...INITIAL_ATHLETES[0],
+    status: "needs_attention",
+    isActive: true,
+  };
+  const inactiveVerinSample: AthleteProfile = {
+    ...INITIAL_ATHLETES[0],
+    isActive: false,
+  };
+  const rctrainingSample = INITIAL_ATHLETES.find((a) => a.squad === "RcTraining")!;
+
+  const sundayLateUtc = new Date("2026-12-20T22:55:00.000Z"); // 23:55 CET Sunday
+  const mondayAuditInstant = new Date("2026-12-21T00:05:00+01:00"); // Mon 00:05 CET
+  const sundayCtx = getMadridSundayContext(sundayLateUtc);
+  const mondayCtx = getMadridSundayContext(mondayAuditInstant);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rpePabloSession = {
+    sid: "s-pablo",
+    userId: "usr-athlete-1",
+    email: "p.pablopazos@gmail.com",
+    name: "Pablo Pazos",
+    role: "athlete" as const,
+    athleteId: "usr-athlete-1",
+    organizationId: "org-1",
+    organizationName: "RcTraining • Verin FC",
+    locale: "es" as const,
+    passwordVersion: 1,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    iat: nowSec,
+    exp: nowSec + 3600,
+  };
+  const rpeRcSession = {
+    sid: "s-rc",
+    userId: "ath-10",
+    email: rctrainingSample.email,
+    name: rctrainingSample.name,
+    role: "athlete" as const,
+    athleteId: rctrainingSample.id,
+    organizationId: "org-1",
+    organizationName: "RcTraining • Verin FC",
+    locale: "es" as const,
+    passwordVersion: 1,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    iat: nowSec,
+    exp: nowSec + 3600,
+  };
+  const rpeEmilioSession = {
+    sid: "s-emilio",
+    userId: "usr-coach-1",
+    email: "pazosseoaneemilio@gmail.com",
+    name: "Emilio Pazos",
+    role: "coach" as const,
+    organizationId: "org-1",
+    organizationName: "RcTraining • Verin FC",
+    locale: "es" as const,
+    passwordVersion: 1,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    iat: nowSec,
+    exp: nowSec + 3600,
+  };
+
+  const weekdayBlocked = await submitAthleteSundayRpe({
+    session: rpePabloSession,
+    rpeScore: 8,
+    sessionType: "match",
+    referenceDate: mondayAuditInstant,
+  });
+  const rcInfo = await getSundayRpeForAthlete({
+    session: rpeRcSession,
+    referenceDate: sundayLateUtc,
+  });
+  const rcBlocked = await submitAthleteSundayRpe({
+    session: rpeRcSession,
+    rpeScore: 8,
+    sessionType: "match",
+    referenceDate: sundayLateUtc,
+  });
+  const verinSubmit = await submitAthleteSundayRpe({
+    session: rpePabloSession,
+    rpeScore: 8,
+    sessionType: "match",
+    notes: "90 mins match",
+    referenceDate: sundayLateUtc,
+  });
+
+  const firstAudit = await runSundayRpeAuditForVerinFc({
+    sundayDate: mondayCtx.activeSundayDate,
+    executionId: "exec-mon-0005",
+    referenceDate: mondayAuditInstant,
+  });
+  const secondAudit = await runSundayRpeAuditForVerinFc({
+    sundayDate: mondayCtx.activeSundayDate,
+    executionId: "exec-mon-0005",
+    referenceDate: mondayAuditInstant,
+  });
+
+  await updateSundayFineStatusForCoach({
+    session: rpeEmilioSession,
+    athleteId: "ath-2",
+    sundayDate: "2026-12-20",
+    fineStatus: "paid",
+  });
+  await setVerinPlayerActiveStatus({
+    session: rpeEmilioSession,
+    athleteId: "ath-3",
+    isActive: false,
+  });
+
+  const coachSundayDash = await getSundayRpeCoachDashboard({
+    sundayDate: "2026-12-20",
+    referenceDate: mondayAuditInstant,
+  });
+  const sundayReminders = getAthleteReminders({
+    completedSets: 3,
+    plannedSets: 3,
+    sessionStatus: "completed",
+    hasCheckedInToday: true,
+    bananaInventory: 0,
+    sundayRpeDue: true,
+    locale: "en",
+  });
+  const whatsAppPreview = formatSundayWhatsAppReport(coachSundayDash.summary, "en");
+  const scheduleCfg = (vercelConfig as Record<string, unknown>).schedules as
+    | Record<string, { schedule: string; timezone?: string; function?: string }>
+    | undefined;
+
+  resetSundayRpeStoreForTest();
+  if (prevSunDbUrl) process.env.DATABASE_URL = prevSunDbUrl;
+  if (prevSunPoolUrl) process.env.DATABASE_URL_POOLED = prevSunPoolUrl;
+
+  assert(
+    "sundayRpeLogs" in dbSchema &&
+      "sundayComplianceReports" in dbSchema &&
+      "sundayRpeFines" in dbSchema &&
+      "isActive" in dbSchema.futbolistas &&
+      sundayRpeSubmissionSchema.safeParse({ rpeScore: 8, sessionType: "match" }).success &&
+      !sundayRpeSubmissionSchema.safeParse({ rpeScore: 11, sessionType: "match" }).success &&
+      sundayRpeCoachPatchSchema.safeParse({ action: "run_audit", sundayDate: "2026-12-20" }).success &&
+      verinCount === 27 &&
+      isVerinFcSquad("Verín FC") &&
+      !isVerinFcSquad("RcTraining") &&
+      isAthleteEligibleForSundayRpe(injuredVerinSample) &&
+      !isAthleteEligibleForSundayRpe(inactiveVerinSample) &&
+      !isAthleteEligibleForSundayRpe(rctrainingSample) &&
+      sundayCtx.isSunday &&
+      sundayCtx.activeSundayDate === "2026-12-20" &&
+      !mondayCtx.isSunday &&
+      mondayCtx.activeSundayDate === "2026-12-20" &&
+      !weekdayBlocked.ok &&
+      weekdayBlocked.status === 403 &&
+      !rcInfo.eligible &&
+      !rcBlocked.ok &&
+      rcBlocked.status === 403 &&
+      verinSubmit.ok &&
+      verinSubmit.submission?.rpeScore === 8 &&
+      firstAudit.summary.completedCount === 1 &&
+      firstAudit.summary.missingCount === 26 &&
+      firstAudit.createdFinesCount === 26 &&
+      secondAudit.createdFinesCount === 0 &&
+      coachSundayDash.summary.totalEligibleCount === 26 &&
+      coachSundayDash.summary.missingPlayers.some(
+        (m) => m.athleteId === "ath-2" && m.fineStatus === "paid"
+      ) &&
+      !coachSundayDash.summary.missingPlayers.some((m) => m.athleteId === rctrainingSample.id) &&
+      whatsAppPreview.includes("1 player completed the list") &&
+      whatsAppPreview.includes("These players didn't complete") &&
+      whatsAppPreview.includes("Miguel Gandara (Paid ✓)") &&
+      !whatsAppPreview.includes(rctrainingSample.name) &&
+      sundayReminders.some((r) => r.id === "sunday_rpe_due" && r.targetTab === "training") &&
+      scheduleCfg?.["verin-sunday-rpe-cutoff"]?.schedule === "5 0 * * 1" &&
+      scheduleCfg?.["verin-sunday-rpe-cutoff"]?.timezone === "Europe/Madrid",
+    "Verin FC Sunday RPE compliance enforces strict club filtering, includes injured players, blocks weekday/non-club writes, runs idempotent Monday 00:05 CET fine audit, and formats WhatsApp report"
   );
 
   return { passed, failed, results };

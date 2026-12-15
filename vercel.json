@@ -1,4 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["fra1"]
+  "regions": ["fra1"],
+  "functions": {
+    "src/app/api/schedules/sunday-rpe-cutoff/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "verin-sunday-rpe-cutoff": {
+      "schedule": "5 0 * * 1",
+      "timezone": "Europe/Madrid",
+      "function": "api/schedules/sunday-rpe-cutoff"
+    }
+  }
 }

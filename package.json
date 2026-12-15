@@ -17,6 +17,7 @@
     "@google/genai": "^3.6.1",
     "@neondatabase/serverless": "^1.2.2",
     "@upstash/redis": "^1.41.1",
+    "@vercel/schedules": "^0.0.4",
     "botid": "^1.5.15",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",

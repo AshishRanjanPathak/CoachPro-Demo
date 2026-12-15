@@ -26,6 +26,7 @@ import { triggerOptimizedConfetti } from "@/lib/performance";
 import { useLanguage } from "@/lib/i18n";
 import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
 import { AthleteHomeDashboard } from "@/components/athlete/AthleteHomeDashboard";
+import { SundayRpeGateCard } from "@/components/athlete/SundayRpeGateCard";
 import { WorkoutLessonRunner } from "@/components/athlete/WorkoutLessonRunner";
 import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { RecoveryInjuryCard } from "@/components/athlete/RecoveryInjuryCard";
@@ -267,6 +268,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
           onGoToProfile={() => onNavigateTab("profile")}
           onToggleViewMode={handleToggleViewMode}
         />
+        <SundayRpeGateCard />
         <AthleteHomeDashboard
           onGoToTraining={() => {
             setLessonVictoryMode(false);
@@ -297,6 +299,8 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         onGoToProfile={() => onNavigateTab("profile")}
         onToggleViewMode={handleToggleViewMode}
       />
+
+      <SundayRpeGateCard />
 
       {statusBanner && (
         <div

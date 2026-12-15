@@ -47,7 +47,7 @@ interface NavbarProps {
 }
 
 export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {}) {
-  const { currentUser, currentRole, state, logout } = useAuth();
+  const { currentUser, currentRole, isAuthenticated, state, logout } = useAuth();
   const { locale, tx } = useLanguage();
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== "undefined") {
@@ -68,6 +68,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
   const [dismissedIds, setDismissedIds] = useState<AthleteReminderId[]>([]);
   const [bananaCount, setBananaCount] = useState<number>(2);
   const [activeCoachNudgeName, setActiveCoachNudgeName] = useState<string | null>(null);
+  const [sundayRpeDue, setSundayRpeDue] = useState(false);
   const [notifPermission, setNotifPermission] = useState<string>("unsupported");
   const bellRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -135,19 +136,43 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
       );
       setActiveCoachNudgeName(nudge ? nudge.coachName : null);
     };
+    const handleSundayRpeSubmitted = () => {
+      setSundayRpeDue(false);
+    };
     window.addEventListener("coachpro_reminders_updated", handleDismissSync);
     window.addEventListener("coachpro_bonobo_updated", handleCompanionSync);
     window.addEventListener("coachpro_theme_changed", handleThemeSync);
     window.addEventListener("coachpro_prefs_updated", handlePrefsSync);
     window.addEventListener("coachpro_nudge_updated", handleNudgeSync);
+    window.addEventListener("coachpro_sunday_rpe_updated", handleSundayRpeSubmitted);
     return () => {
       window.removeEventListener("coachpro_reminders_updated", handleDismissSync);
       window.removeEventListener("coachpro_bonobo_updated", handleCompanionSync);
       window.removeEventListener("coachpro_theme_changed", handleThemeSync);
       window.removeEventListener("coachpro_prefs_updated", handlePrefsSync);
       window.removeEventListener("coachpro_nudge_updated", handleNudgeSync);
+      window.removeEventListener("coachpro_sunday_rpe_updated", handleSundayRpeSubmitted);
     };
   }, [currentUser.id]);
+
+  useEffect(() => {
+    if (!isAuthenticated || currentRole !== "athlete") return;
+    let active = true;
+    fetch("/api/sunday-rpe", { credentials: "same-origin", cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json?.success && json?.data) {
+          setSundayRpeDue(
+            Boolean(json.data.eligible && json.data.isSunday && !json.data.submission)
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentRole, currentUser.id]);
 
   // Close notification or profile popovers on outside click or Escape
   useEffect(() => {
@@ -217,6 +242,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
           bananaInventory: bananaCount,
           hasCoachNudgeToday: Boolean(activeCoachNudgeName) || hasUnreadCoachChatNudge,
           unreadCoachMessages,
+          sundayRpeDue,
           nudgeCoachName: activeCoachNudgeName || "Emilio Pazos",
           locale,
         })

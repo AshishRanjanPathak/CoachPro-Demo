@@ -7,6 +7,7 @@ import { CoachTriageQueue } from "@/components/coach/stitch/CoachTriageQueue";
 import { CoachSleepTable } from "@/components/coach/stitch/CoachSleepTable";
 import { CoachActivityFeed } from "@/components/coach/stitch/CoachActivityFeed";
 import { DailyCoachSummaryDialog } from "@/components/coach/DailyCoachSummaryDialog";
+import { SundayRpeComplianceCard } from "@/components/coach/SundayRpeComplianceCard";
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowDown,
@@ -261,6 +262,7 @@ export function CoachDashboard({
 
       {/* Coach Overview Sections */}
       <div className="space-y-6">
+        <SundayRpeComplianceCard />
         <CoachTriageQueue
           onSelectAthlete={onSelectAthlete}
           onOpenMessages={onOpenMessages}

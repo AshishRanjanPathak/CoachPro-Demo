@@ -10,6 +10,17 @@ async function assertNoHorizontalOverflow(page: Page, tolerancePx = 2) {
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth + tolerancePx);
 }
 
+async function dismissCoachSummaryIfOpen(page: Page) {
+  const dialog = page.getByRole("dialog");
+  try {
+    await dialog.waitFor({ state: "visible", timeout: 2000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden", timeout: 3000 });
+  } catch {
+    // Summary dialog already dismissed or not shown
+  }
+}
+
 test.describe("CoachPRO / BONOBO Visual & Functional Smoke Suite", () => {
   test("Login renders without overflow at 320px/390px/1440px and toggles EN/ES", async ({
     browser,
@@ -267,6 +278,7 @@ test.describe("CoachPRO / BONOBO Visual & Functional Smoke Suite", () => {
     await page.locator("#password").fill("password123");
     await page.getByRole("button", { name: /Sign in to Coach Console/i }).click();
 
+    await dismissCoachSummaryIfOpen(page);
     const msgTab = page.getByRole("tab", { name: /Athlete Messages/i });
     await expect(msgTab).toBeVisible();
     await expect(msgTab).toContainText("1");
@@ -298,5 +310,120 @@ test.describe("CoachPRO / BONOBO Visual & Functional Smoke Suite", () => {
     await expect(jumpBtn).toHaveCount(0);
 
     await context.close();
+  });
+
+  test("Verin FC Sunday RPE: Verin FC athlete submits on Sunday, RcTraining hidden, Coach audits & copies WhatsApp", async ({
+    browser,
+  }) => {
+    // 1) Verin FC Athlete on Sunday (390x844)
+    const verinCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const verinPage = await verinCtx.newPage();
+
+    let savedSubmission: Record<string, unknown> | null = null;
+    await verinPage.route("**/api/sunday-rpe", async (route: Route) => {
+      if (route.request().method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              eligible: true,
+              clubName: "Verin FC",
+              isSunday: true,
+              todayIso: "2026-12-20",
+              activeSundayDate: "2026-12-20",
+              minutesUntilCutoff: 120,
+              submission: savedSubmission,
+              pendingFines: [],
+            },
+          }),
+        });
+        return;
+      }
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON() || {};
+        savedSubmission = {
+          id: "srpe-e2e-1",
+          athleteId: "usr-athlete-1",
+          athleteName: "Pablo Pazos",
+          squad: "Verin FC",
+          sundayDate: "2026-12-20",
+          rpeScore: body.rpeScore ?? 8,
+          sessionType: body.sessionType ?? "match",
+          notes: body.notes,
+          submittedAt: "2026-12-20T21:59:00.000Z",
+        };
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { submission: savedSubmission } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await verinPage.goto("/");
+    await verinPage.locator("#email").fill("p.pablopazos@gmail.com");
+    await verinPage.locator("#password").fill("password123");
+    await verinPage.getByRole("button", { name: /Sign in to Athlete Space/i }).click();
+
+    await expect(
+      verinPage.getByRole("heading", { name: /Submit Sunday RPE — Avoid Club Tax/i })
+    ).toBeVisible();
+    await verinPage.getByRole("group", { name: "Sunday RPE score" }).getByRole("button", { name: "8", exact: true }).click();
+    await verinPage.getByRole("button", { name: /Submit Sunday RPE/i }).click();
+    await expect(verinPage.getByText(/Sunday RPE Submitted ✓ — Tax Avoided/i)).toBeVisible();
+
+    await verinPage.reload();
+    await expect(verinPage.getByText(/Sunday RPE Submitted ✓ — Tax Avoided/i)).toBeVisible();
+    await verinCtx.close();
+
+    // 2) RcTraining Athlete sees zero Sunday RPE gate
+    const rcCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const rcPage = await rcCtx.newPage();
+    await rcPage.goto("/");
+    await rcPage.locator("#email").fill("pablosalgadoalvar@gmail.com");
+    await rcPage.locator("#password").fill("password123");
+    await rcPage.getByRole("button", { name: /Sign in to Athlete Space/i }).click();
+    await expect(rcPage.getByRole("tab", { name: /Path tab/i })).toBeVisible();
+    await expect(rcPage.getByTestId("verin-sunday-rpe-region")).toHaveCount(0);
+    await rcCtx.close();
+
+    // 3) Coach Dashboard Verin FC Sunday Compliance + Audit + WhatsApp Copy (1440x900)
+    const coachCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const coachPage = await coachCtx.newPage();
+    await coachPage.goto("/");
+    await coachPage.getByRole("radio", { name: /Coach/i }).click();
+    await coachPage.locator("#email").fill("pazosseoaneemilio@gmail.com");
+    await coachPage.locator("#password").fill("password123");
+    await coachPage.getByRole("button", { name: /Sign in to Coach Console/i }).click();
+
+    await dismissCoachSummaryIfOpen(coachPage);
+    const complianceSection = coachPage.getByRole("region", {
+      name: /Verin FC Sunday RPE Compliance/i,
+    });
+    await expect(complianceSection).toBeVisible();
+    await expect(complianceSection).toContainText(/completed the list/i);
+    await expect(complianceSection).toContainText(/These players didn't complete/i);
+    await expect(complianceSection).not.toContainText("Pablo Salgado");
+
+    await complianceSection.getByRole("button", { name: /Run Cutoff Audit/i }).click();
+    await expect(complianceSection.getByText("Tax Pending").first()).toBeVisible();
+    await complianceSection.getByRole("button", { name: "Mark Paid" }).first().click();
+    await expect(complianceSection.getByText("Paid ✓").first()).toBeVisible();
+
+    await complianceSection.getByRole("button", { name: /Copy for WhatsApp/i }).click();
+    await expect(complianceSection.getByText(/Copied for WhatsApp ✓/i)).toBeVisible();
+    const clipboardText = await coachPage.evaluate(() => navigator.clipboard.readText());
+    expect(clipboardText).toContain("completed the list");
+    expect(clipboardText).toContain("These players didn't complete");
+    expect(clipboardText).not.toContain("Pablo Salgado");
+
+    await coachCtx.close();
   });
 });

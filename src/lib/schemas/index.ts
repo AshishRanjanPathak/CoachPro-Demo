@@ -221,6 +221,31 @@ export const gdprPreferencesInputSchema = z
     { message: "Provide processingRestricted or aiOptOut" }
   );
 
+export const sundayRpeSubmissionSchema = z.object({
+  rpeScore: z.number().int().min(1, "RPE must be between 1 and 10").max(10, "RPE must be between 1 and 10"),
+  sessionType: z.enum(["match", "training", "rest"]).default("match"),
+  notes: z.string().trim().max(400).optional(),
+  sundayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+export const sundayRpeCoachPatchSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("update_fine_status"),
+    athleteId: z.string().min(1).max(120),
+    sundayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    fineStatus: z.enum(["pending", "paid", "excused"]),
+  }),
+  z.object({
+    action: z.literal("set_player_active"),
+    athleteId: z.string().min(1).max(120),
+    isActive: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("run_audit"),
+    sundayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  }),
+]);
+
 export type WorkoutSetInput = z.input<typeof workoutSetInputSchema>;
 export type WorkoutSetOutput = z.output<typeof workoutSetInputSchema>;
 export type BatchWorkoutSetsInput = z.input<typeof batchWorkoutSetsInputSchema>;

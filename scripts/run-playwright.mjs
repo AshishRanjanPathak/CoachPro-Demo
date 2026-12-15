@@ -6,12 +6,15 @@ import path from "node:path";
 const PORT = 3108;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const VAULT_FILE = path.join(os.tmpdir(), "coachpro-bonobo-auth-vault-v1.json");
+const SUNDAY_RPE_FILE = path.join(os.tmpdir(), "coachpro-bonobo-sunday-rpe-v1.json");
 
 function resetLocalVault() {
-  try {
-    if (fs.existsSync(VAULT_FILE)) fs.unlinkSync(VAULT_FILE);
-  } catch {
-    // Ignore cleanup errors if file does not exist
+  for (const file of [VAULT_FILE, SUNDAY_RPE_FILE]) {
+    try {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+    } catch {
+      // Ignore cleanup errors if file does not exist
+    }
   }
 }
 
