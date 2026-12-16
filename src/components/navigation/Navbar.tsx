@@ -40,6 +40,7 @@ import {
 } from "@/lib/accountSecurity";
 import { getTodayIsoDate, loadCoachNudges } from "@/lib/coachSchedule";
 import { useLanguage } from "@/lib/i18n";
+import { applyThemeToDocument, getStoredThemeIsDark } from "@/lib/theme";
 
 interface NavbarProps {
   activeTab?: string;
@@ -49,16 +50,7 @@ interface NavbarProps {
 export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {}) {
   const { currentUser, currentRole, isAuthenticated, state, logout } = useAuth();
   const { locale, tx } = useLanguage();
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return localStorage.getItem("coachpro_theme") !== "light";
-      } catch {
-        return true;
-      }
-    }
-    return true;
-  });
+  const [isDark, setIsDark] = useState(() => getStoredThemeIsDark());
 
   const [bellOpen, setBellOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -86,26 +78,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
   }, [currentUser.id]);
 
   useEffect(() => {
-    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-    if (isDark) {
-      document.documentElement.classList.add("dark");
-      document.documentElement.classList.remove("light");
-      try {
-        localStorage.setItem("coachpro_theme", "dark");
-      } catch {
-        // Ignore storage write restrictions
-      }
-      if (themeColorMeta) themeColorMeta.setAttribute("content", "#101010");
-    } else {
-      document.documentElement.classList.remove("dark");
-      document.documentElement.classList.add("light");
-      try {
-        localStorage.setItem("coachpro_theme", "light");
-      } catch {
-        // Ignore storage write restrictions
-      }
-      if (themeColorMeta) themeColorMeta.setAttribute("content", "#FAFAFA");
-    }
+    applyThemeToDocument(isDark, true);
   }, [isDark]);
 
   // Listen for companion, theme, prefs & reminder dismissal sync events
@@ -310,7 +283,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
                   `Recordatorios de entreno (${visibleReminders.length} pendientes)`
                 )}
                 aria-expanded={bellOpen}
-                className="relative text-muted-foreground hover:text-foreground h-9 w-9 p-0 rounded-lg min-h-[40px] min-w-[40px]"
+                className="relative text-muted-foreground hover:text-foreground h-11 w-11 p-0 rounded-lg min-h-[44px] min-w-[44px]"
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
                 {visibleReminders.length > 0 && (
@@ -413,7 +386,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
                                 onTabChange?.(rem.targetTab);
                                 setBellOpen(false);
                               }}
-                              className="h-8 px-3 text-[11px] font-semibold rounded-lg gap-1"
+                              className="min-h-[44px] px-3.5 text-[11px] font-semibold rounded-lg gap-1"
                             >
                               <Sparkles className="w-3 h-3" aria-hidden="true" />
                               <span>{rem.actionLabel}</span>
@@ -441,7 +414,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
             onClick={toggleTheme}
             title={isDark ? tx("Switch to Light Mode", "Cambiar a Modo Claro") : tx("Switch to Dark Mode", "Cambiar a Modo Oscuro")}
             aria-label={isDark ? tx("Switch to light mode", "Cambiar a modo claro") : tx("Switch to dark mode", "Cambiar a modo oscuro")}
-            className="text-muted-foreground hover:text-foreground h-9 w-9 p-0 rounded-lg min-h-[40px] min-w-[40px]"
+            className="text-muted-foreground hover:text-foreground h-11 w-11 p-0 rounded-lg min-h-[44px] min-w-[44px]"
           >
             {isDark ? <Sun className="w-4 h-4 text-warning" aria-hidden="true" /> : <Moon className="w-4 h-4 text-muted-foreground" aria-hidden="true" />}
           </Button>
@@ -563,7 +536,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
             onClick={logout}
             title={tx("Sign Out", "Cerrar Sesión")}
             aria-label={tx("Sign out of BONOBO", "Cerrar sesión en BONOBO")}
-            className="text-muted-foreground hover:text-destructive h-9 px-2 min-h-[40px]"
+            className="text-muted-foreground hover:text-destructive h-11 w-11 p-0 min-h-[44px] min-w-[44px]"
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
           </Button>

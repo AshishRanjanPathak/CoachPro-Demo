@@ -136,7 +136,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen w-full bg-background text-foreground flex flex-col justify-between p-4 sm:p-6 antialiased selection:bg-brand/20">
+    <div className="min-h-dvh w-full bg-background text-foreground flex flex-col justify-between p-4 sm:p-6 safe-area-pt safe-area-pb antialiased selection:bg-brand/20">
       <div className="w-full max-w-md mx-auto flex flex-col gap-5 py-2">
         {/* Top Brand Header + EN / ES Switch */}
         <header className="flex items-center justify-between pt-1 gap-3">

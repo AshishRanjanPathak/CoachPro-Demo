@@ -490,7 +490,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
                     <button
                       type="button"
                       onClick={handleCompleteHydration}
-                      className="px-3 py-1.5 min-h-[36px] rounded-xl bg-primary text-primary-foreground font-extrabold text-[11px] border-b-2 border-neutral-400 active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer shrink-0"
+                      className="px-3.5 py-2 min-h-[44px] rounded-xl bg-primary text-primary-foreground font-extrabold text-xs border-b-2 border-neutral-400 active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer shrink-0"
                     >
                       {tx("1-Tap Log", "1 Toque")}
                     </button>
@@ -498,7 +498,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
                     <button
                       type="button"
                       onClick={() => onNavigateTab(q.actionTab)}
-                      className="px-2.5 py-1 rounded-lg bg-secondary border border-border text-warning font-mono text-[11px] font-bold flex items-center gap-0.5 shrink-0 cursor-pointer hover:bg-secondary/80"
+                      className="min-h-[44px] px-3 py-2 rounded-lg bg-secondary border border-border text-warning font-mono text-[11px] font-bold flex items-center gap-0.5 shrink-0 cursor-pointer hover:bg-secondary/80"
                     >
                       <span>
                         0/1 • +{q.xpReward} XP{q.bananaReward > 0 ? ` + ${q.bananaReward} 🍌` : ""}
@@ -509,7 +509,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
                     <span
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold tabular-nums shrink-0 ${
                         q.completed
-                          ? "bg-[#4ae176]/15 text-[#4ae176]"
+                          ? "bg-[#4ae176]/15 text-emerald-700 dark:text-[#4ae176]"
                           : "bg-secondary text-warning"
                       }`}
                     >

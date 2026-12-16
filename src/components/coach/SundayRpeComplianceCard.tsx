@@ -231,7 +231,7 @@ export function SundayRpeComplianceCard() {
         </div>
 
         {summary.missingPlayers.length === 0 ? (
-          <div className="rounded-xl border border-[#4ae176]/30 bg-[#00b954]/10 p-3 text-xs font-semibold text-[#4ae176] flex items-center gap-2">
+          <div className="rounded-xl border border-[#4ae176]/30 bg-[#00b954]/10 p-3 text-xs font-semibold text-emerald-700 dark:text-[#4ae176] flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
               {tx(
@@ -286,7 +286,7 @@ export function SundayRpeComplianceCard() {
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         isFinePaid
-                          ? "bg-[#00b954]/15 text-[#4ae176]"
+                          ? "bg-[#00b954]/15 text-emerald-700 dark:text-[#4ae176]"
                           : isFineExcused
                             ? "bg-secondary text-muted-foreground"
                             : isFinePending
@@ -366,7 +366,7 @@ export function SundayRpeComplianceCard() {
           <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* Completed submissions */}
             <div className="rounded-xl border border-border bg-secondary/20 p-3 space-y-2 max-h-60 overflow-y-auto">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#4ae176]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-[#4ae176]">
                 {tx(`Submitted (${summary.completedCount})`, `Enviados (${summary.completedCount})`)}
               </p>
               {summary.completedPlayers.length === 0 ? (
@@ -381,7 +381,7 @@ export function SundayRpeComplianceCard() {
                       className="flex items-center justify-between text-xs border-b border-border/50 pb-1 last:border-b-0 last:pb-0"
                     >
                       <span className="font-semibold text-foreground truncate">{p.name}</span>
-                      <span className="font-mono text-[11px] text-[#4ae176] shrink-0">
+                      <span className="font-mono text-[11px] text-emerald-700 dark:text-[#4ae176] shrink-0">
                         RPE {p.rpeScore}/10 · {p.sessionType}
                       </span>
                     </li>
@@ -417,7 +417,7 @@ export function SundayRpeComplianceCard() {
                       }
                       className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer shrink-0 ${
                         ath.isActive
-                          ? "bg-[#00b954]/15 border-[#4ae176]/30 text-[#4ae176]"
+                          ? "bg-[#00b954]/15 border-[#00b954]/30 dark:border-[#4ae176]/30 text-emerald-700 dark:text-[#4ae176]"
                           : "bg-secondary border-border text-muted-foreground"
                       }`}
                     >

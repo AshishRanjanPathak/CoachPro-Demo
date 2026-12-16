@@ -31,6 +31,11 @@ export function AthleteCoachHubView({
   const { session, plannedSets } = resolveActiveSessionContext(state);
 
   const [section, setSection] = useState<CoachHubSection>(initialSection);
+  const [prevInitialSection, setPrevInitialSection] = useState<CoachHubSection>(initialSection);
+  if (prevInitialSection !== initialSection) {
+    setPrevInitialSection(initialSection);
+    setSection(initialSection);
+  }
   const [companion, setCompanion] = useState(loadCompanionState);
 
   useEffect(() => {
@@ -117,7 +122,12 @@ export function AthleteCoachHubView({
         <MessagingView initialRecipientId="usr-coach-1" />
       ) : section === "ai" ? (
         <div className="max-w-2xl mx-auto">
-          <BonoboAssistantSheet onClose={() => setSection("recovery")} />
+          <BonoboAssistantSheet
+            onClose={() => {
+              setSection("recovery");
+              onSectionChange?.("recovery");
+            }}
+          />
         </div>
       ) : (
         <RecoveryInjuryCard />

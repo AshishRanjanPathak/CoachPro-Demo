@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AuthProvider, useAuth } from "@/domains/auth/AuthContext";
 import { Navbar } from "@/components/navigation/Navbar";
 import { MobileNav } from "@/components/navigation/MobileNav";
@@ -18,10 +19,10 @@ import { CoachProgressionCurve } from "@/components/coach/stitch/CoachProgressio
 import { ProgramBuilder } from "@/components/coach/ProgramBuilder";
 import { ExerciseLibraryView } from "@/components/coach/ExerciseLibraryView";
 import { MessagingView } from "@/components/shared/MessagingView";
-import { AthleteProfile } from "@/types";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
 import { shouldDeepLinkAthleteToChat } from "@/lib/messagingUtils";
+import { buildUpdatedQueryUrl } from "@/lib/urlState";
 import {
   TrendingUp,
   Users,
@@ -35,15 +36,74 @@ import {
   User as UserIcon
 } from "lucide-react";
 
+const ATHLETE_URL_TABS = new Set([
+  "path",
+  "home",
+  "today",
+  "training",
+  "quests",
+  "bonobo",
+  "coach",
+  "messages",
+  "recovery",
+  "profile",
+  "progress",
+]);
+
+const COACH_URL_TABS = new Set([
+  "dashboard",
+  "queue",
+  "roster",
+  "telemetry",
+  "builder",
+  "exercises",
+  "messages",
+]);
+
 function AppContent() {
   const { currentRole, isAuthenticated, authLoading, needsOnboarding, logout, state, currentUser } = useAuth();
   const { tx } = useLanguage();
-  const [activeTab, setActiveTab] = useState<string>(() => {
-    if (currentRole === "coach") return "dashboard";
-    return "path";
-  });
-  const [targetedAthlete, setTargetedAthlete] = useState<AthleteProfile | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [targetedRecipientId, setTargetedRecipientId] = useState<string | undefined>(undefined);
+
+  const urlTab = searchParams.get("tab");
+  const defaultTab = currentRole === "coach" ? "dashboard" : "path";
+  const activeTab =
+    currentRole === "coach"
+      ? urlTab && COACH_URL_TABS.has(urlTab)
+        ? urlTab
+        : defaultTab
+      : urlTab && ATHLETE_URL_TABS.has(urlTab)
+        ? urlTab
+        : defaultTab;
+
+  const urlSection = searchParams.get("section");
+  const coachHubSection: "messages" | "recovery" | "ai" =
+    activeTab === "messages" || urlSection === "messages"
+      ? "messages"
+      : urlSection === "ai"
+        ? "ai"
+        : "recovery";
+
+  const urlAthleteId = searchParams.get("athlete");
+  const targetedAthlete =
+    urlAthleteId && activeTab === "queue"
+      ? state.athletes?.find((a) => a.id === urlAthleteId) || null
+      : null;
+
+  const navigateUrl = (
+    updates: Record<string, string | null | undefined>,
+    mode: "push" | "replace" = "push"
+  ) => {
+    const nextUrl = buildUpdatedQueryUrl(pathname || "/", searchParams, updates);
+    if (mode === "replace") {
+      router.replace(nextUrl, { scroll: false });
+    } else {
+      router.push(nextUrl, { scroll: false });
+    }
+  };
 
   const unreadMessages =
     state.messages?.filter((m) => !m.isRead && m.recipientId === currentUser.id).length || 0;
@@ -54,8 +114,17 @@ function AppContent() {
     const resolvedTab = shouldDeepLinkAthleteToChat(nextTab, currentRole, unreadMessages)
       ? "messages"
       : nextTab;
-    setActiveTab(resolvedTab);
-    setTargetedAthlete(null);
+    navigateUrl({
+      tab: resolvedTab,
+      section: resolvedTab === "messages" && currentRole === "athlete" ? "messages" : null,
+      athlete: null,
+      q: resolvedTab === "roster" ? searchParams.get("q") : null,
+      status: resolvedTab === "roster" ? searchParams.get("status") : null,
+      squad: resolvedTab === "roster" ? searchParams.get("squad") : null,
+      day: resolvedTab === "roster" ? searchParams.get("day") : null,
+      sort: resolvedTab === "roster" ? searchParams.get("sort") : null,
+      view: resolvedTab === "roster" ? searchParams.get("view") : null,
+    });
   };
 
   // Tabs configured strictly per role (Admin UI archived to src/archive/admin for zero bundle impact)
@@ -85,14 +154,6 @@ function AppContent() {
 
   const tabs = getTabsForRole();
 
-  // Adjust active tab during render when role changes (React 19 pattern)
-  const [prevRole, setPrevRole] = useState(currentRole);
-  if (prevRole !== currentRole) {
-    setPrevRole(currentRole);
-    if (currentRole === "coach") setActiveTab("dashboard");
-    else setActiveTab("path");
-  }
-
   const normalizedDesktopTab =
     currentRole === "athlete"
       ? activeTab === "home" || activeTab === "today" || activeTab === "training"
@@ -108,7 +169,7 @@ function AppContent() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen w-full bg-background flex items-center justify-center p-6">
+      <div className="min-h-dvh w-full bg-background flex items-center justify-center p-6 safe-area-pt safe-area-pb">
         <div className="w-8 h-8 rounded-full border-2 border-brand border-t-transparent animate-spin" aria-label="Loading session" />
       </div>
     );
@@ -124,15 +185,17 @@ function AppContent() {
     return (
       <InviteOnboardingFlow
         initialStep={3}
-        onCompleteRedirect={() => setActiveTab("path")}
+        onCompleteRedirect={() => handleSelectTab("path")}
       />
     );
   }
 
+  const effectiveRecipientId = searchParams.get("recipient") || targetedRecipientId;
+
   return (
-    <div className="min-h-screen flex flex-col bg-background pb-24 sm:pb-8">
+    <div className="min-h-dvh flex flex-col bg-background pb-24 sm:pb-8">
       {/* Top Main Navbar */}
-      <Navbar activeTab={activeTab} onTabChange={setActiveTab} />
+      <Navbar activeTab={activeTab} onTabChange={handleSelectTab} />
 
       {/* Desktop Sub-navigation Header */}
       <div className="border-b border-border bg-card hidden sm:block">
@@ -175,24 +238,25 @@ function AppContent() {
           {currentRole === "athlete" && (
             <>
               {(activeTab === "path" || activeTab === "home" || activeTab === "today" || activeTab === "training") && (
-                <TrainingPathView onNavigateTab={(t) => setActiveTab(t)} />
+                <TrainingPathView onNavigateTab={(t) => handleSelectTab(t)} />
               )}
               {(activeTab === "quests" || activeTab === "bonobo") && (
-                <DailyQuestsView onNavigateTab={(t) => setActiveTab(t)} />
+                <DailyQuestsView onNavigateTab={(t) => handleSelectTab(t)} />
               )}
               {(activeTab === "coach" || activeTab === "messages" || activeTab === "recovery") && (
                 <AthleteCoachHubView
-                  key={activeTab === "messages" ? "messages" : "recovery"}
-                  initialSection={activeTab === "messages" ? "messages" : "recovery"}
+                  initialSection={coachHubSection}
                   onSectionChange={(sec) => {
-                    if (sec === "messages") setActiveTab("messages");
-                    else if (sec === "recovery") setActiveTab("coach");
+                    navigateUrl({
+                      tab: "coach",
+                      section: sec,
+                    });
                   }}
-                  onNavigateTab={(t) => setActiveTab(t)}
+                  onNavigateTab={(t) => handleSelectTab(t)}
                 />
               )}
               {(activeTab === "profile" || activeTab === "progress") && (
-                <AthleteProfileHubView onNavigateTab={(t) => setActiveTab(t)} />
+                <AthleteProfileHubView onNavigateTab={(t) => handleSelectTab(t)} />
               )}
             </>
           )}
@@ -203,29 +267,28 @@ function AppContent() {
               {activeTab === "dashboard" && (
                 <CoachDashboard
                   onSelectAthlete={(ath) => {
-                    setTargetedAthlete(ath);
-                    setActiveTab("queue");
+                    navigateUrl({ tab: "queue", athlete: ath.id });
                   }}
                   onOpenMessages={(athId) => {
                     setTargetedRecipientId(athId);
-                    setActiveTab("messages");
+                    navigateUrl({ tab: "messages", recipient: athId || null, athlete: null });
                   }}
-                  onNavigateToBuilder={() => setActiveTab("builder")}
-                  onOpenQueue={() => setActiveTab("queue")}
+                  onNavigateToBuilder={() => handleSelectTab("builder")}
+                  onOpenQueue={() => handleSelectTab("queue")}
                 />
               )}
               {activeTab === "queue" && (
                 targetedAthlete ? (
                   <AthleteProfileView
                     athlete={targetedAthlete}
-                    onBack={() => setTargetedAthlete(null)}
+                    onBack={() => navigateUrl({ tab: "queue", athlete: null })}
                   />
                 ) : (
                   <PrioritizedAttentionQueue
-                    onSelectAthlete={(ath) => setTargetedAthlete(ath)}
+                    onSelectAthlete={(ath) => navigateUrl({ tab: "queue", athlete: ath.id })}
                     onOpenMessages={(athId) => {
                       setTargetedRecipientId(athId);
-                      setActiveTab("messages");
+                      navigateUrl({ tab: "messages", recipient: athId || null, athlete: null });
                     }}
                   />
                 )
@@ -234,7 +297,7 @@ function AppContent() {
               {activeTab === "telemetry" && <CoachProgressionCurve />}
               {activeTab === "builder" && <ProgramBuilder />}
               {activeTab === "exercises" && <ExerciseLibraryView />}
-              {activeTab === "messages" && <MessagingView initialRecipientId={targetedRecipientId} />}
+              {activeTab === "messages" && <MessagingView initialRecipientId={effectiveRecipientId} />}
             </>
           )}
 
@@ -252,7 +315,7 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => logout()}
-                className="min-h-[42px] px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer"
               >
                 {tx("Return to Login", "Volver al Acceso")}
               </button>
@@ -273,7 +336,15 @@ function AppContent() {
 export default function Home() {
   return (
     <AuthProvider>
-      <AppContent />
+      <Suspense
+        fallback={
+          <div className="min-h-dvh w-full bg-background flex items-center justify-center p-6 safe-area-pt safe-area-pb">
+            <div className="w-8 h-8 rounded-full border-2 border-brand border-t-transparent animate-spin" aria-label="Loading view" />
+          </div>
+        }
+      >
+        <AppContent />
+      </Suspense>
     </AuthProvider>
   );
 }

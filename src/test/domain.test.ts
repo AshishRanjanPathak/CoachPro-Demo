@@ -148,6 +148,9 @@ import {
   createInitialsAvatarDataUrl,
 } from "../lib/accountSecurity";
 import { offlineSyncManager } from "../lib/offlineSync";
+import { buildUpdatedQueryUrl } from "../lib/urlState";
+import { clearFormDraft, readFormDraft, writeFormDraft } from "../lib/formDraft";
+import { applyThemeToDocument } from "../lib/theme";
 
 export async function runTests(): Promise<{ passed: number; failed: number; results: string[] }> {
   const results: string[] = [];
@@ -2189,6 +2192,96 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       scheduleCfg?.["verin-sunday-rpe-cutoff"]?.schedule === "5 0 * * 1" &&
       scheduleCfg?.["verin-sunday-rpe-cutoff"]?.timezone === "Europe/Madrid",
     "Verin FC Sunday RPE compliance enforces strict club filtering, includes injured players, blocks weekday/non-club writes, runs idempotent Monday 00:05 CET fine audit, and formats WhatsApp report"
+  );
+
+  // Mobile-native & PWA hardening verification (URL state, drafts, theme colorScheme, OG/WakeLock/Audio assets)
+  const initialSearch = new URLSearchParams("tab=roster&athlete=ath-1");
+  const updatedTabUrl = buildUpdatedQueryUrl("/", initialSearch, {
+    tab: "queue",
+    athlete: null,
+    section: "ai",
+  });
+  const clearedUrl = buildUpdatedQueryUrl("/invite", new URLSearchParams("stage=1"), {
+    stage: "",
+  });
+
+  const memStore = new Map<string, string>();
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+
+  (globalThis as Record<string, unknown>).window = {};
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => (memStore.has(k) ? memStore.get(k)! : null),
+    setItem: (k: string, v: string) => memStore.set(k, v),
+    removeItem: (k: string) => memStore.delete(k),
+  };
+
+  writeFormDraft("test_draft_key", { step: 3, reps: 8 });
+  const loadedDraft = readFormDraft<{ step: number; reps: number }>("test_draft_key");
+  const expiredDraft = readFormDraft<{ step: number; reps: number }>("test_draft_key", -1);
+  writeFormDraft("test_draft_key_2", { step: 2 });
+  clearFormDraft("test_draft_key_2");
+  const clearedDraft = readFormDraft<{ step: number }>("test_draft_key_2");
+
+  const classSet = new Set<string>(["dark"]);
+  let metaThemeColor = "#101010";
+  const mockDocEl = {
+    classList: {
+      toggle: (name: string, force?: boolean) => {
+        if (force) classSet.add(name);
+        else classSet.delete(name);
+      },
+    },
+    style: { colorScheme: "dark" },
+  };
+  (globalThis as Record<string, unknown>).document = {
+    documentElement: mockDocEl,
+    querySelector: (sel: string) =>
+      sel.includes("theme-color")
+        ? { setAttribute: (_attr: string, val: string) => { metaThemeColor = val; } }
+        : null,
+  };
+  applyThemeToDocument(false, true);
+  const lightColorScheme = mockDocEl.style.colorScheme;
+  const lightMetaColor = metaThemeColor;
+  const lightHasDarkClass = classSet.has("dark");
+  const lightHasLightClass = classSet.has("light");
+  applyThemeToDocument(true, true);
+  const darkColorScheme = mockDocEl.style.colorScheme;
+  const darkMetaColor = metaThemeColor;
+
+  if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+  else (globalThis as Record<string, unknown>).window = prevWin;
+  if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+  else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+  else (globalThis as Record<string, unknown>).document = prevDoc;
+
+  const globalsCssSrc = fs.readFileSync(path.join(process.cwd(), "src", "app", "globals.css"), "utf8");
+  const wakeLockSrc = fs.readFileSync(path.join(process.cwd(), "src", "lib", "wakeLock.ts"), "utf8");
+  const audioSrc = fs.readFileSync(path.join(process.cwd(), "src", "lib", "audio.ts"), "utf8");
+
+  assert(
+    updatedTabUrl === "/?tab=queue&section=ai" &&
+      clearedUrl === "/invite" &&
+      loadedDraft?.step === 3 &&
+      loadedDraft?.reps === 8 &&
+      expiredDraft === null &&
+      clearedDraft === null &&
+      lightColorScheme === "light" &&
+      lightMetaColor === "#FAFAFA" &&
+      !lightHasDarkClass &&
+      lightHasLightClass &&
+      darkColorScheme === "dark" &&
+      darkMetaColor === "#101010" &&
+      globalsCssSrc.includes("100svh") &&
+      globalsCssSrc.includes("max-width: 767px") &&
+      wakeLockSrc.includes("navigator.wakeLock") &&
+      audioSrc.includes("audioSession") &&
+      fs.existsSync(path.join(process.cwd(), "src", "app", "opengraph-image.tsx")) &&
+      fs.existsSync(path.join(process.cwd(), "src", "app", "twitter-image.tsx")),
+    "Mobile & PWA hardening verified: URL query sync, draft TTL persistence, light/dark colorScheme sync, 100svh/16px guards, Wake Lock, AudioSession, and OG images"
   );
 
   return { passed, failed, results };

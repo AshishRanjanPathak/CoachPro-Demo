@@ -36,7 +36,30 @@ import { Exercise, ExercisePrescription, WorkoutSet } from "@/types";
 import { getExerciseIndex, resolveExerciseThumbnail } from "@/lib/exercises";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import { addCompanionXp } from "@/lib/companion";
+import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
+import { useScreenWakeLock } from "@/lib/wakeLock";
 import { useLanguage } from "@/lib/i18n";
+
+const WORKOUT_LOGGER_DRAFT_KEY = "coachpro_draft_workout_logger_v1";
+
+interface WorkoutLoggerDraft {
+  mode: "quick_set" | "batch";
+  step: 1 | 2 | 3 | 4 | 5 | 6;
+  selectedExId: string;
+  isCustomMode: boolean;
+  customExerciseName: string;
+  weight: number;
+  weightUnit: "kg" | "lbs";
+  isWeightSkipped: boolean;
+  reps: number;
+  minutes: number;
+  seconds: number;
+  distanceKm: number;
+  setsCount: number;
+  rpe: number;
+  isCustomizingSets: boolean;
+  customSets: SetCustomization[];
+}
 
 export interface WorkoutLoggerModalProps {
   open: boolean;
@@ -180,13 +203,46 @@ export function WorkoutLoggerModal({
   const totalPrescribedSets = prescriptions.reduce((acc, rx) => acc + rx.sets, 0);
   const totalCompletedSets = session.sets.length;
   const progressPercent = totalPrescribedSets > 0 ? Math.min(100, Math.round((totalCompletedSets / totalPrescribedSets) * 100)) : 0;
+  const draftReadyRef = useRef(false);
 
-  // Initialize or reset wizard when modal opens or initialExerciseId changes
+  // Initialize or reset wizard when modal opens (restoring active app-switch draft when applicable)
   useEffect(() => {
     if (!open) {
+      draftReadyRef.current = false;
       setUndoStatusMessage(null);
       setIsSubmitting(false);
       setSearchFocused(false);
+      return;
+    }
+
+    const savedDraft = readFormDraft<WorkoutLoggerDraft>(WORKOUT_LOGGER_DRAFT_KEY);
+    if (
+      savedDraft &&
+      savedDraft.step < 6 &&
+      (!initialExerciseId || savedDraft.selectedExId === initialExerciseId)
+    ) {
+      setMode(savedDraft.mode);
+      setStep(savedDraft.step);
+      setSelectedExId(savedDraft.selectedExId);
+      setIsCustomMode(Boolean(savedDraft.isCustomMode));
+      setCustomExerciseName(savedDraft.customExerciseName || "");
+      setWeight(savedDraft.weight);
+      setWeightUnit(savedDraft.weightUnit || "kg");
+      setIsWeightSkipped(Boolean(savedDraft.isWeightSkipped));
+      setReps(savedDraft.reps);
+      setMinutes(savedDraft.minutes);
+      setSeconds(savedDraft.seconds);
+      setDistanceKm(savedDraft.distanceKm);
+      setSetsCount(savedDraft.setsCount);
+      setRpe(savedDraft.rpe);
+      setIsCustomizingSets(Boolean(savedDraft.isCustomizingSets));
+      if (Array.isArray(savedDraft.customSets)) {
+        setCustomSets(savedDraft.customSets);
+      }
+      setSearchQuery("");
+      setSearchFocused(false);
+      setUndoStatusMessage(null);
+      draftReadyRef.current = true;
       return;
     }
 
@@ -221,7 +277,51 @@ export function WorkoutLoggerModal({
       setStep(1);
       loadSmartDefaults(targetExId);
     }
+    draftReadyRef.current = true;
   }, [open, initialExerciseId, initialMode]);
+
+  useEffect(() => {
+    if (!open || !draftReadyRef.current || step >= 6) return;
+    writeFormDraft<WorkoutLoggerDraft>(WORKOUT_LOGGER_DRAFT_KEY, {
+      mode,
+      step,
+      selectedExId,
+      isCustomMode,
+      customExerciseName,
+      weight,
+      weightUnit,
+      isWeightSkipped,
+      reps,
+      minutes,
+      seconds,
+      distanceKm,
+      setsCount,
+      rpe,
+      isCustomizingSets,
+      customSets,
+    });
+  }, [
+    open,
+    mode,
+    step,
+    selectedExId,
+    isCustomMode,
+    customExerciseName,
+    weight,
+    weightUnit,
+    isWeightSkipped,
+    reps,
+    minutes,
+    seconds,
+    distanceKm,
+    setsCount,
+    rpe,
+    isCustomizingSets,
+    customSets,
+  ]);
+
+  // Keep screen awake while actively logging workout sets
+  useScreenWakeLock(open);
 
   // Adapt dialog geometry smoothly when mobile virtual keyboards (iOS/Android) shrink visualViewport
   useEffect(() => {
@@ -485,6 +585,7 @@ export function WorkoutLoggerModal({
       }
 
       // Move to Step 6: Success Confirmation
+      clearFormDraft(WORKOUT_LOGGER_DRAFT_KEY);
       setStep(6);
     } finally {
       setIsSubmitting(false);
@@ -522,9 +623,16 @@ export function WorkoutLoggerModal({
     viewportBox.keyboardOpen ||
     (mode === "batch" && step === 1 && (searchFocused || searchQuery.trim().length > 0));
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      clearFormDraft(WORKOUT_LOGGER_DRAFT_KEY);
+    }
+    onOpenChange(nextOpen);
+  };
+
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         style={
           viewportBox.maxHeightPx

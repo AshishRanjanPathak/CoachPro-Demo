@@ -587,6 +587,8 @@ export function CoachInviteManager() {
                 </label>
                 <Input
                   id="invite-name"
+                  type="text"
+                  autoComplete="off"
                   required
                   value={athleteName}
                   onChange={(e) => setAthleteName(e.target.value)}
@@ -602,6 +604,9 @@ export function CoachInviteManager() {
                 <Input
                   id="invite-email"
                   type="email"
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="none"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -616,6 +621,8 @@ export function CoachInviteManager() {
                 </label>
                 <Input
                   id="invite-squad"
+                  type="text"
+                  autoComplete="organization"
                   value={squad}
                   onChange={(e) => setSquad(e.target.value)}
                   placeholder="Verin FC"
@@ -660,7 +667,7 @@ export function CoachInviteManager() {
                     variant="outline"
                     size="sm"
                     onClick={() => copyText(issuedInvite.otp, "otp")}
-                    className="h-8 px-2.5 text-xs cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] h-11 sm:h-8 px-3 text-xs cursor-pointer"
                   >
                     {copiedKey === "otp" ? <Check className="w-3.5 h-3.5 mr-1 text-success" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
                     {copiedKey === "otp" ? tx("Copied", "Copiado") : tx("Copy", "Copiar")}
@@ -692,7 +699,7 @@ export function CoachInviteManager() {
                         "link"
                       )
                     }
-                    className="h-7 px-2 text-[11px] cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] h-11 sm:h-8 px-3 text-xs sm:text-[11px] cursor-pointer"
                   >
                     {copiedKey === "link" ? tx("Link Copied ✓", "Enlace Copiado ✓") : tx("Copy Link", "Copiar Enlace")}
                   </Button>

@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, ServerSessionUser } from "@/domains/auth/AuthContext";
 import { useLanguage } from "@/lib/i18n";
 import { addCompanionXp } from "@/lib/companion";
 import { soundController } from "@/lib/audio";
+import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
 import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
 import { Input } from "@/components/ui/input";
@@ -67,6 +68,19 @@ async function parseOnboardingJson(res: Response): Promise<ParsedOnboardingRespo
   }
 }
 
+const ONBOARDING_DRAFT_KEY = "coachpro_draft_onboarding_v1";
+
+interface OnboardingDraft {
+  email?: string;
+  profileStage?: 1 | 2 | 3;
+  displayName?: string;
+  age?: number;
+  heightCm?: number;
+  weightKg?: number;
+  selectedGoalId?: string;
+  customGoal?: string;
+}
+
 export function InviteOnboardingFlow({
   initialToken = "",
   initialEmail = "",
@@ -112,6 +126,36 @@ export function InviteOnboardingFlow({
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const draftHydratedRef = useRef(false);
+
+  useEffect(() => {
+    const draft = readFormDraft<OnboardingDraft>(ONBOARDING_DRAFT_KEY);
+    if (draft) {
+      if (!initialEmail && draft.email) setEmail(draft.email);
+      if (draft.profileStage) setProfileStage(draft.profileStage);
+      if (draft.displayName) setDisplayName(draft.displayName);
+      if (typeof draft.age === "number") setAge(draft.age);
+      if (typeof draft.heightCm === "number") setHeightCm(draft.heightCm);
+      if (typeof draft.weightKg === "number") setWeightKg(draft.weightKg);
+      if (draft.selectedGoalId) setSelectedGoalId(draft.selectedGoalId);
+      if (typeof draft.customGoal === "string") setCustomGoal(draft.customGoal);
+    }
+    draftHydratedRef.current = true;
+  }, [initialEmail]);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    writeFormDraft<OnboardingDraft>(ONBOARDING_DRAFT_KEY, {
+      email,
+      profileStage,
+      displayName,
+      age,
+      heightCm,
+      weightKg,
+      selectedGoalId,
+      customGoal,
+    });
+  }, [email, profileStage, displayName, age, heightCm, weightKg, selectedGoalId, customGoal]);
 
   const goalOptions = [
     {
@@ -344,6 +388,7 @@ export function InviteOnboardingFlow({
               trainingGoal: activeGoalLabel,
             }
       );
+      clearFormDraft(ONBOARDING_DRAFT_KEY);
 
       if (onCompleteRedirect) {
         onCompleteRedirect();
@@ -368,7 +413,7 @@ export function InviteOnboardingFlow({
   };
 
   return (
-    <div className="min-h-screen w-full bg-background text-foreground flex flex-col justify-center p-4 sm:p-6 antialiased">
+    <div className="min-h-dvh w-full bg-background text-foreground flex flex-col justify-center p-4 sm:p-6 safe-area-pt safe-area-pb antialiased">
       <div className="w-full max-w-md mx-auto space-y-4">
         {/* Top Bar with Brand + EN/ES Switch */}
         <header className="flex items-center justify-between gap-3">
@@ -465,6 +510,9 @@ export function InviteOnboardingFlow({
                     id="verify-otp"
                     type="text"
                     inputMode="numeric"
+                    pattern="[0-9 ]*"
+                    autoComplete="one-time-code"
+                    spellCheck={false}
                     maxLength={7}
                     required
                     value={otp}
@@ -579,6 +627,9 @@ export function InviteOnboardingFlow({
                     <Input
                       id="new-pw"
                       type={showPw ? "text" : "password"}
+                      autoComplete="new-password"
+                      spellCheck={false}
+                      autoCapitalize="none"
                       required
                       minLength={8}
                       value={password}
@@ -606,6 +657,9 @@ export function InviteOnboardingFlow({
                   <Input
                     id="confirm-pw"
                     type={showPw ? "text" : "password"}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    autoCapitalize="none"
                     required
                     minLength={8}
                     value={confirmPassword}
@@ -689,6 +743,8 @@ export function InviteOnboardingFlow({
                     </label>
                     <Input
                       id="onb-name"
+                      type="text"
+                      autoComplete="name"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       className="min-h-[46px] rounded-xl font-semibold"
@@ -716,7 +772,7 @@ export function InviteOnboardingFlow({
                               soundController.playPop();
                               setAge(preset.val);
                             }}
-                            className={`min-h-[42px] rounded-xl border-2 border-b-4 text-xs font-bold tabular-nums active:translate-y-0.5 transition-all cursor-pointer ${
+                            className={`min-h-[44px] rounded-xl border-2 border-b-4 text-xs font-bold tabular-nums active:translate-y-0.5 transition-all cursor-pointer ${
                               active
                                 ? "bg-[#00b954]/15 border-[#00b954] text-[#4ae176]"
                                 : "bg-secondary/50 border-border text-muted-foreground hover:text-foreground"
@@ -952,10 +1008,12 @@ export function InviteOnboardingFlow({
                   </div>
 
                   <Input
+                    type="text"
+                    autoComplete="off"
                     value={customGoal}
                     onChange={(e) => setCustomGoal(e.target.value)}
                     placeholder={tx("Or type custom goal (optional)…", "O escribe un objetivo personalizado…")}
-                    className="h-10 text-xs rounded-xl"
+                    className="min-h-[44px] h-11 text-base md:text-sm rounded-xl"
                   />
 
                   {errorMsg && (
@@ -985,7 +1043,7 @@ export function InviteOnboardingFlow({
                 variant="ghost"
                 disabled={submitting}
                 onClick={() => handleFinishOnboarding(true)}
-                className="w-full min-h-[40px] text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                className="w-full min-h-[44px] text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 {tx("Skip setup & enter Path directly", "Omitir y entrar directo a mi Ruta")}
               </Button>

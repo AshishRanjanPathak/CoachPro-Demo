@@ -22,6 +22,7 @@ import {
   saveAccountPreferences,
 } from "@/lib/accountSecurity";
 import { useLanguage } from "@/lib/i18n";
+import { applyThemeToDocument, getStoredThemeIsDark } from "@/lib/theme";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
 import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
 import {
@@ -155,7 +156,7 @@ export function ProfileSettingsDialog({
     setLockSeconds(getPasswordLockoutSeconds(currentUser.id));
 
     setCompanionMode(loadCompanionState().mode);
-    setIsDarkTheme(localStorage.getItem("coachpro_theme") !== "light");
+    setIsDarkTheme(getStoredThemeIsDark());
 
     void fetch("/api/gdpr/preferences", { credentials: "same-origin", cache: "no-store" })
       .then(async (r) => {
@@ -324,11 +325,7 @@ export function ProfileSettingsDialog({
   const handleToggleTheme = (dark: boolean) => {
     setIsDarkTheme(dark);
     if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem("coachpro_theme", dark ? "dark" : "light");
-      } catch {
-        // Ignore storage error
-      }
+      applyThemeToDocument(dark, true);
       window.dispatchEvent(new CustomEvent("coachpro_theme_changed", { detail: { isDark: dark } }));
     }
   };
@@ -607,10 +604,11 @@ export function ProfileSettingsDialog({
                     <Input
                       id="profile-name"
                       type="text"
+                      autoComplete="name"
                       value={draftName}
                       onChange={(e) => setDraftName(e.target.value)}
                       required
-                      className="h-10 text-sm bg-background"
+                      className="h-11 text-base md:text-sm bg-background"
                     />
                   </div>
 
@@ -621,9 +619,10 @@ export function ProfileSettingsDialog({
                     <Input
                       id="profile-email"
                       type="email"
+                      autoComplete="email"
                       value={currentUser.email}
                       readOnly
-                      className="h-10 text-sm bg-secondary/40 text-muted-foreground cursor-not-allowed"
+                      className="h-11 text-base md:text-sm bg-secondary/40 text-muted-foreground cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -636,10 +635,11 @@ export function ProfileSettingsDialog({
                     <Input
                       id="athlete-goal"
                       type="text"
+                      autoComplete="off"
                       value={draftGoal}
                       onChange={(e) => setDraftGoal(e.target.value)}
                       placeholder={tx("e.g. Build squat strength & stay consistent", "Ej. Mejorar sentadilla y mantener constancia")}
-                      className="h-10 text-sm bg-background"
+                      className="h-11 text-base md:text-sm bg-background"
                     />
                   </div>
                 )}
@@ -655,6 +655,7 @@ export function ProfileSettingsDialog({
                   <Input
                     id="profile-bio"
                     type="text"
+                    autoComplete="off"
                     value={draftBio}
                     onChange={(e) => setDraftBio(e.target.value)}
                     placeholder={
@@ -664,7 +665,7 @@ export function ProfileSettingsDialog({
                         ? `${currentUser.organizationName} • ${tx("Full Oversight", "Control Total")}`
                         : tx("e.g. Training 4x/week — morning sessions", "Ej. Entrenando 4 días/semana por la mañana")
                     }
-                    className="h-10 text-sm bg-background"
+                    className="h-11 text-base md:text-sm bg-background"
                   />
                 </div>
 
@@ -1106,13 +1107,15 @@ export function ProfileSettingsDialog({
                     />
                     <Input
                       type="text"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={deleteConfirmText}
                       onChange={(e) => {
                         setDeleteConfirmText(e.target.value);
                         setDeleteError(null);
                       }}
                       placeholder={tx("Type DELETE to confirm", "Escribe ELIMINAR para confirmar")}
-                      className="h-9 text-xs font-mono"
+                      className="h-11 text-base md:text-sm font-mono"
                     />
                     {deleteError && (
                       <div role="alert" className="text-[11px] text-destructive flex items-center gap-1.5">

@@ -6,9 +6,32 @@ import { LanguageProvider } from "@/lib/i18n";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
+const APP_BASE_URL =
+  process.env.NEXT_PUBLIC_APP_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "https://coachpro-demo.vercel.app");
+
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_BASE_URL),
   title: "BONOBO — High-Performance Athletic Coaching Platform",
   description: "Production-grade, mobile-web-first athletic coaching platform for strength coaches and athletes.",
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    alternateLocale: ["es_ES"],
+    siteName: "BONOBO — CoachPRO",
+    title: "BONOBO — High-Performance Athletic Coaching Platform",
+    description:
+      "Private athlete training paths, set logging, recovery check-ins, and coach guidance in EN/ES.",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "BONOBO — High-Performance Athletic Coaching Platform",
+    description:
+      "Private athlete training paths, set logging, recovery check-ins, and coach guidance in EN/ES.",
+  },
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -47,8 +70,20 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={cn("dark", "font-sans", geist.variable)} style={{ colorScheme: "dark" }}>
-      <body className="min-h-screen bg-background text-foreground antialiased selection:bg-foreground/15">
+    <html
+      lang="en"
+      className={cn("dark", "font-sans", geist.variable)}
+      style={{ colorScheme: "dark" }}
+      suppressHydrationWarning
+    >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("coachpro_theme");var isLight=t==="light";var r=document.documentElement;r.classList.toggle("dark",!isLight);r.classList.toggle("light",isLight);r.style.colorScheme=isLight?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",isLight?"#FAFAFA":"#101010");}catch(e){}})()`,
+          }}
+        />
+      </head>
+      <body className="min-h-dvh bg-background text-foreground antialiased selection:bg-foreground/15">
         <LanguageProvider>{children}</LanguageProvider>
       </body>
     </html>

@@ -92,6 +92,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   const [measureOpen, setMeasureOpen] = useState(false);
   const [detailExercise, setDetailExercise] = useState<{ id: string; name: string } | null>(null);
   const [restDayConfirmed, setRestDayConfirmed] = useState(false);
+  const [isCompletingPlanned, setIsCompletingPlanned] = useState(false);
 
   const [tempWeight, setTempWeight] = useState<number>(athlete?.weightKg ?? 75);
   const [tempHeight, setTempHeight] = useState<number>(athlete?.heightCm ?? 178);
@@ -167,13 +168,19 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   };
 
   const handleDoneAsPlanned = () => {
-    completeWorkoutAsPrescribed();
-    setCompanion(loadCompanionState());
-    setCoachNudge(null);
-    soundController.playLevelUp();
-    triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
-    setLessonVictoryMode(true);
-    setLessonOpen(true);
+    if (isCompletingPlanned) return;
+    setIsCompletingPlanned(true);
+    try {
+      completeWorkoutAsPrescribed();
+      setCompanion(loadCompanionState());
+      setCoachNudge(null);
+      soundController.playLevelUp();
+      triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
+      setLessonVictoryMode(true);
+      setLessonOpen(true);
+    } finally {
+      window.setTimeout(() => setIsCompletingPlanned(false), 600);
+    }
   };
 
   const handleClaimChest = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -320,11 +327,11 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
             type="button"
             aria-label={tx("Dismiss nudge", "Ocultar aviso")}
             onClick={() => dismissCoachNudgeForAthlete(coachNudge.athleteId)}
-            className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+            className="absolute top-1.5 right-1.5 w-11 h-11 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
-          <div className="flex items-start gap-3 pr-6">
+          <div className="flex items-start gap-3 pr-8">
             <div className="shrink-0">
               <BonoboAvatar
                 size={46}
@@ -345,8 +352,9 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
               </div>
               <button
                 type="button"
+                disabled={isCompletingPlanned}
                 onClick={handleDoneAsPlanned}
-                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
@@ -369,7 +377,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         <button
           type="button"
           onClick={() => setGuidebookOpen(true)}
-          className="shrink-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-secondary border border-border text-foreground hover:bg-secondary/80 active:translate-y-0.5 transition-all flex items-center gap-1.5 cursor-pointer"
+          className="shrink-0 min-h-[44px] px-3.5 py-2 rounded-xl bg-secondary border border-border text-foreground hover:bg-secondary/80 active:translate-y-0.5 transition-all flex items-center gap-1.5 cursor-pointer"
         >
           <BookOpen className="w-4 h-4" aria-hidden="true" />
           <span className="text-xs font-semibold">{tx("Guidebook", "Guía")}</span>
@@ -429,7 +437,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   <p
                     className={`text-[10px] font-bold uppercase tracking-wider ${
                       node.completed
-                        ? "text-emerald-500 dark:text-[#4ae176]"
+                        ? "text-emerald-700 dark:text-[#4ae176]"
                         : "text-muted-foreground"
                     }`}
                   >
@@ -552,7 +560,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                 <div className="bg-card border border-border rounded-xl px-3 py-1.5 text-center shadow-2xs">
                   <p
                     className={`text-[10px] font-bold uppercase tracking-wider ${
-                      node.completed ? "text-emerald-500 dark:text-[#4ae176]" : "text-muted-foreground"
+                      node.completed ? "text-emerald-700 dark:text-[#4ae176]" : "text-muted-foreground"
                     }`}
                   >
                     {node.eyebrow}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete } from "@/lib/store";
 import {
@@ -10,6 +10,7 @@ import {
 import { getTodayIsoDate } from "@/lib/coachSchedule";
 import { useLanguage } from "@/lib/i18n";
 import { soundController } from "@/lib/audio";
+import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import { AnatomyPainSelector } from "@/components/athlete/AnatomyPainSelector";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -71,12 +72,49 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const draftKey = `coachpro_draft_recovery_${currentUser.id}_${todayIso}`;
+  const draftHydratedRef = useRef(false);
   const hasCheckedInToday = hasAthleteCheckedInToday(
     state.checkIns,
     currentUser.id,
     currentAthlete?.id,
     todayIso
   );
+
+  useEffect(() => {
+    const saved = readFormDraft<{
+      soreness?: number;
+      fatigue?: "low" | "moderate" | "high" | "severe";
+      sleep?: number;
+      hasInjury?: boolean;
+      injurySeverity?: "mild" | "moderate" | "severe";
+      selectedHotspots?: AnatomyHotspot[];
+      notes?: string;
+    }>(draftKey);
+    if (saved) {
+      if (typeof saved.soreness === "number") setSoreness(saved.soreness);
+      if (saved.fatigue) setFatigue(saved.fatigue);
+      if (typeof saved.sleep === "number") setSleep(saved.sleep);
+      if (typeof saved.hasInjury === "boolean") setHasInjury(saved.hasInjury);
+      if (saved.injurySeverity) setInjurySeverity(saved.injurySeverity);
+      if (Array.isArray(saved.selectedHotspots)) setSelectedHotspots(saved.selectedHotspots);
+      if (typeof saved.notes === "string") setNotes(saved.notes);
+    }
+    draftHydratedRef.current = true;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current || submitted) return;
+    writeFormDraft(draftKey, {
+      soreness,
+      fatigue,
+      sleep,
+      hasInjury,
+      injurySeverity,
+      selectedHotspots,
+      notes,
+    });
+  }, [draftKey, submitted, soreness, fatigue, sleep, hasInjury, injurySeverity, selectedHotspots, notes]);
 
   const handleToggleHotspot = (spot: AnatomyHotspot) => {
     setSelectedHotspots((prev) => {
@@ -141,6 +179,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitted) return;
     const fatiguePenalty =
       fatigue === "severe" ? 3 : fatigue === "high" ? 2 : fatigue === "moderate" ? 1 : 0;
     const injuryPenalty = hasInjury && injurySeverity === "severe" ? 2 : hasInjury ? 1 : 0;
@@ -193,6 +232,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
       setHasInjury(false);
     }
     setNotes("");
+    clearFormDraft(draftKey);
     soundController.playChime();
     setSubmitted(true);
     onSubmitted?.();
@@ -237,7 +277,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-[#ffb95f] shrink-0" aria-hidden="true" />
+              <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-[#ffb95f] shrink-0" aria-hidden="true" />
               <span className="font-bold text-foreground text-xs sm:text-sm">
                 {tx(
                   `Active Injuries (${activeInjuriesList.length})`,
@@ -250,7 +290,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                 type="button"
                 disabled={recoveringId === "__all__"}
                 onClick={handleMarkAllRecovered}
-                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#00b954]/20 border border-[#4ae176]/40 text-[#4ae176] hover:bg-[#00b954]/30 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-3 py-1.5 rounded-lg bg-[#00b954]/15 dark:bg-[#00b954]/20 border border-[#00b954]/40 dark:border-[#4ae176]/40 text-emerald-700 dark:text-[#4ae176] hover:bg-[#00b954]/25 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
               >
                 {tx("Mark All Recovered ✓", "Todas Recuperadas ✓")}
               </button>
@@ -272,7 +312,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-foreground">{label}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#ffb95f]/15 text-[#ffb95f] text-[10px] font-semibold uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-[#ffb95f] text-[10px] font-semibold uppercase">
                         {inj.severity}
                       </span>
                     </div>
@@ -287,7 +327,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleMarkRecovered(inj)}
-                    className="min-h-[38px] shrink-0 px-3 py-1.5 rounded-lg bg-[#4ae176] hover:bg-[#5ce885] text-[#003915] font-bold text-xs flex items-center gap-1.5 active:translate-y-0.5 transition-all cursor-pointer disabled:opacity-60"
+                    className="min-h-[44px] shrink-0 px-3.5 py-2 rounded-lg bg-[#4ae176] hover:bg-[#5ce885] text-[#003915] font-bold text-xs flex items-center gap-1.5 active:translate-y-0.5 transition-all cursor-pointer disabled:opacity-60"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{tx("Recovered", "Recuperado")}</span>
@@ -458,7 +498,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                 <button
                   type="button"
                   onClick={() => setShowBodyMap((prev) => !prev)}
-                  className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  className="min-h-[44px] text-xs font-semibold px-3 py-2 rounded-lg bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 >
                   {showBodyMap
                     ? tx("Hide Map", "Ocultar")
@@ -485,11 +525,11 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
             {hasInjury && (
               <div className="space-y-3.5 animate-in fade-in duration-200">
                 {/* High-Contrast Pain Notification Banner */}
-                <div className="bg-[#93000a]/30 border border-[#ffb4ab]/45 rounded-xl p-3.5 space-y-3">
+                <div className="bg-destructive/10 dark:bg-[#93000a]/30 border border-destructive/35 dark:border-[#ffb4ab]/45 rounded-xl p-3.5 space-y-3">
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <AlertTriangle
-                        className="w-5 h-5 text-[#ffb95f] shrink-0 mt-0.5"
+                        className="w-5 h-5 text-amber-700 dark:text-[#ffb95f] shrink-0 mt-0.5"
                         aria-hidden="true"
                       />
                       <div className="flex-1 min-w-0">
@@ -502,14 +542,14 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                               ? `Dolor Reportado (${selectedHotspots.length} zonas):`
                               : "Dolor Reportado:"
                           )}{" "}
-                          <span className="text-[#ffb95f] font-bold">{displayPartName}</span>
+                          <span className="text-amber-700 dark:text-[#ffb95f] font-bold">{displayPartName}</span>
                         </p>
                         {selectedHotspots.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 mt-2">
                             {selectedHotspots.map((spot) => (
                               <span
                                 key={spot.id}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#ffb95f]/15 text-[#ffb95f] border border-[#ffb95f]/35"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-[#ffb95f] border border-amber-500/35 dark:border-[#ffb95f]/35"
                               >
                                 {isEs ? spot.labelEs : spot.label}
                                 <button
@@ -617,7 +657,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                         "Añade una nota rápida para Emilio Pazos (opcional)…"
                       )
                 }
-                className="w-full min-h-[44px] bg-secondary/70 text-foreground placeholder:text-muted-foreground text-sm sm:text-xs rounded-lg px-3 py-2 border border-border focus:border-[#4ae176] focus:outline-none"
+                className="w-full min-h-[44px] bg-secondary/70 text-foreground placeholder:text-muted-foreground text-base md:text-sm rounded-lg px-3 py-2 border border-border focus:border-[#4ae176] focus:outline-none"
               />
             </div>
           </div>

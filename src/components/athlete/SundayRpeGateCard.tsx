@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { useLanguage } from "@/lib/i18n";
 import { formatMadridCountdown } from "@/lib/sundayRpe";
+import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import type {
   SundayRpeFineEntry,
   SundayRpeSessionType,
@@ -51,6 +52,7 @@ export function SundayRpeGateCard() {
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const draftReadyRef = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticated || currentRole !== "athlete") return;
@@ -63,11 +65,21 @@ export function SundayRpeGateCard() {
         if (!cancelled && json?.success && json?.data) {
           const data = json.data as AthleteSundayRpeResponse;
           setPayload(data);
-          if (data.submission) {
+          const draft = readFormDraft<{
+            rpeScore?: number;
+            sessionType?: SundayRpeSessionType;
+            notes?: string;
+          }>(`coachpro_draft_sunday_rpe_${data.activeSundayDate}`);
+          if (draft && !data.submission) {
+            if (typeof draft.rpeScore === "number") setRpeScore(draft.rpeScore);
+            if (draft.sessionType) setSessionType(draft.sessionType);
+            if (typeof draft.notes === "string") setNotes(draft.notes);
+          } else if (data.submission) {
             setRpeScore(data.submission.rpeScore);
             setSessionType(data.submission.sessionType);
             setNotes(data.submission.notes || "");
           }
+          draftReadyRef.current = true;
         }
       })
       .catch(() => {
@@ -78,6 +90,16 @@ export function SundayRpeGateCard() {
       cancelled = true;
     };
   }, [isAuthenticated, currentRole]);
+
+  useEffect(() => {
+    if (!draftReadyRef.current || !payload?.activeSundayDate) return;
+    if (payload.submission && !editing) return;
+    writeFormDraft(`coachpro_draft_sunday_rpe_${payload.activeSundayDate}`, {
+      rpeScore,
+      sessionType,
+      notes,
+    });
+  }, [payload?.activeSundayDate, payload?.submission, editing, rpeScore, sessionType, notes]);
 
   if (!payload || !payload.eligible) {
     return null;
@@ -127,6 +149,7 @@ export function SundayRpeGateCard() {
             }
           : prev
       );
+      clearFormDraft(`coachpro_draft_sunday_rpe_${payload.activeSundayDate}`);
       setEditing(false);
       window.dispatchEvent(new CustomEvent("coachpro_sunday_rpe_updated"));
     } catch {
@@ -167,11 +190,11 @@ export function SundayRpeGateCard() {
           className="rounded-2xl border border-[#4ae176]/40 bg-[#00b954]/10 p-3.5 sm:p-4 flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#4ae176]/20 text-[#4ae176] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#4ae176]/20 text-emerald-700 dark:text-[#4ae176] flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-extrabold text-[#4ae176]">
+              <p className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-[#4ae176]">
                 {tx(
                   "Sunday RPE Submitted ✓ — Tax Avoided",
                   "RPE del Domingo Enviado ✓ — Sin Multa"
@@ -190,7 +213,7 @@ export function SundayRpeGateCard() {
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="shrink-0 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-card border border-border text-[11px] font-semibold text-foreground hover:bg-secondary flex items-center gap-1 cursor-pointer"
+            className="shrink-0 min-h-[44px] px-3 py-2 rounded-lg bg-card border border-border text-xs font-semibold text-foreground hover:bg-secondary flex items-center gap-1 cursor-pointer"
           >
             <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{tx("Edit", "Editar")}</span>
@@ -241,7 +264,7 @@ export function SundayRpeGateCard() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setSessionType(item.id)}
-                    className={`min-h-[38px] px-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                    className={`min-h-[44px] px-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                       selected
                         ? "bg-primary text-primary-foreground border-primary"
                         : "bg-secondary/60 text-muted-foreground border-border hover:text-foreground"
@@ -283,7 +306,7 @@ export function SundayRpeGateCard() {
                       type="button"
                       aria-pressed={active}
                       onClick={() => setRpeScore(val)}
-                      className={`min-h-[42px] rounded-xl font-extrabold text-sm tabular-nums border transition-all active:scale-95 cursor-pointer ${tone}`}
+                      className={`min-h-[44px] rounded-xl font-extrabold text-sm tabular-nums border transition-all active:scale-95 cursor-pointer ${tone}`}
                     >
                       {val}
                     </button>
@@ -294,6 +317,7 @@ export function SundayRpeGateCard() {
 
             <input
               type="text"
+              autoComplete="off"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               maxLength={350}
@@ -301,7 +325,7 @@ export function SundayRpeGateCard() {
                 "Optional note for Coach Emilio (e.g. heavy calves after 90 mins)…",
                 "Nota opcional para Emilio (ej. gemelos cargados tras el partido)…"
               )}
-              className="w-full min-h-[42px] px-3 rounded-xl bg-secondary/60 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand"
+              className="w-full min-h-[44px] px-3 rounded-xl bg-secondary/60 border border-border text-base md:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand"
             />
 
             {errorMsg && (

@@ -170,7 +170,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
                 <h1 className="text-lg sm:text-xl font-extrabold text-foreground truncate">
                   {currentUser.name}
                 </h1>
-                <span className="px-2 py-0.5 rounded-full bg-[#00b954]/20 text-[#4ae176] text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-[#00b954]/15 text-emerald-700 dark:text-[#4ae176] text-[10px] font-bold uppercase tracking-wider shrink-0">
                   {athlete?.squad || tx("PRO", "PRO")}
                 </span>
               </div>
@@ -196,7 +196,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
             <span className="text-xs font-semibold text-muted-foreground">
               {tx("Weekly Streak Calendar", "Calendario de Racha")}
             </span>
-            <span className="text-[11px] font-bold text-[#4ae176] flex items-center gap-1 tabular-nums">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ae176] flex items-center gap-1 tabular-nums">
               <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" />
               {athlete?.currentStreakDays ?? 0}{tx("-Day Active", " Días Activo")}
             </span>
@@ -224,9 +224,9 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
                       isTodayDone
                         ? "bg-[#00b954] text-[#002109] border-b-2 border-[#005321]"
                         : day.status === "completed"
-                          ? "bg-[#00b954]/20 border border-[#4ae176]/40 text-[#4ae176]"
+                          ? "bg-[#00b954]/15 border border-[#00b954]/40 dark:border-[#4ae176]/40 text-emerald-700 dark:text-[#4ae176]"
                           : day.status === "protected"
-                            ? "bg-secondary border border-sky-400/50 text-sky-400"
+                            ? "bg-secondary border border-sky-500/50 text-sky-700 dark:text-sky-400"
                             : "bg-secondary/70 border border-border text-muted-foreground"
                     }`}
                   >
@@ -255,7 +255,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               {tx("Body Measurements", "Medidas Corporales")}
             </h2>
           </div>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4ae176]">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-[#4ae176]">
             <RefreshCw className="w-3 h-3" aria-hidden="true" />
             {tx("Synced to Coach", "Sincronizado")}
           </span>
@@ -267,7 +267,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               <div className="text-base sm:text-lg font-extrabold text-foreground tabular-nums">
                 {weightKg.toFixed(1)} kg <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
               </div>
-              <div className="text-[11px] text-emerald-400 font-medium mt-0.5">
+              <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium mt-0.5">
                 {tx("Synced with Coach Emilio", "Sincronizado con Coach Emilio")}
               </div>
             </div>
@@ -327,7 +327,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
           <h2 className="text-sm sm:text-base font-extrabold text-foreground">
             {tx("Account & Security Settings", "Cuenta y Seguridad")}
           </h2>
-          <ShieldCheck className="w-4 h-4 text-[#4ae176]" aria-hidden="true" />
+          <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-[#4ae176]" aria-hidden="true" />
         </div>
 
         <div className="divide-y divide-border/70">
@@ -353,12 +353,12 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               onClick={() => openSettingsModal("security")}
               className="flex items-center gap-3 text-left flex-1 min-w-0 cursor-pointer group"
             >
-              <Lock className="w-4 h-4 text-[#4ae176] shrink-0" aria-hidden="true" />
+              <Lock className="w-4 h-4 text-emerald-700 dark:text-[#4ae176] shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-medium text-foreground group-hover:underline">
                   {tx("Protected Password Change", "Cambio de Contraseña Seguro")}
                 </div>
-                <div className="text-[11px] font-semibold text-[#4ae176]">
+                <div className="text-[11px] font-semibold text-emerald-700 dark:text-[#4ae176]">
                   {prefs.twoFactorEnabled
                     ? tx("2FA Switch Active", "2FA Activado")
                     : tx("Tap to change password · Toggle 2FA", "Toca para cambiar clave")}
@@ -371,13 +371,17 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               aria-checked={prefs.twoFactorEnabled}
               aria-label={tx("Toggle 2FA", "Alternar 2FA")}
               onClick={handleToggleTwoFactor}
-              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer shrink-0 ${
-                prefs.twoFactorEnabled
-                  ? "bg-[#00b954] justify-end"
-                  : "bg-secondary border border-border justify-start"
-              }`}
+              className="min-h-[44px] min-w-[48px] flex items-center justify-end cursor-pointer shrink-0"
             >
-              <span className="w-5 h-5 rounded-full bg-primary shadow" />
+              <span
+                className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center ${
+                  prefs.twoFactorEnabled
+                    ? "bg-[#00b954] justify-end"
+                    : "bg-secondary border border-border justify-start"
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-primary shadow" />
+              </span>
             </button>
           </div>
 
@@ -425,13 +429,17 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               aria-checked={!sfxMuted}
               aria-label={tx("Toggle Sound Effects", "Alternar Sonido")}
               onClick={handleToggleSound}
-              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer ${
-                !sfxMuted
-                  ? "bg-[#00b954] justify-end"
-                  : "bg-secondary border border-border justify-start"
-              }`}
+              className="min-h-[44px] min-w-[48px] flex items-center justify-end cursor-pointer shrink-0"
             >
-              <span className="w-5 h-5 rounded-full bg-primary shadow" />
+              <span
+                className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center ${
+                  !sfxMuted
+                    ? "bg-[#00b954] justify-end"
+                    : "bg-secondary border border-border justify-start"
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-primary shadow" />
+              </span>
             </button>
           </div>
         </div>

@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { AthleteProfile, WeekdayKey } from "@/types";
+import { buildUpdatedQueryUrl } from "@/lib/urlState";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,17 +45,54 @@ import {
 export function AthleteRoster() {
   const { state, sendFriendlyNudge } = useAuth();
   const { locale, isEs, tx } = useLanguage();
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [squadFilter, setSquadFilter] = useState<string>("all");
-  const [weekdayFilter, setWeekdayFilter] = useState<WeekdayKey | "all">("all");
-  const [sortBy, setSortBy] = useState<"priority" | "cns" | "adherence" | "name">("priority");
-  const [viewMode, setViewMode] = useState<"compact" | "cards">("compact");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const [search, setSearch] = useState(() => searchParams.get("q") || "");
+  const [statusFilter, setStatusFilter] = useState<string>(() => searchParams.get("status") || "all");
+  const [squadFilter, setSquadFilter] = useState<string>(() => searchParams.get("squad") || "all");
+  const [weekdayFilter, setWeekdayFilter] = useState<WeekdayKey | "all">(
+    () => (searchParams.get("day") as WeekdayKey | "all") || "all"
+  );
+  const [sortBy, setSortBy] = useState<"priority" | "cns" | "adherence" | "name">(
+    () => (searchParams.get("sort") as "priority" | "cns" | "adherence" | "name") || "priority"
+  );
+  const [viewMode, setViewMode] = useState<"compact" | "cards">(
+    () => (searchParams.get("view") === "cards" ? "cards" : "compact")
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
-  const [selectedAthlete, setSelectedAthlete] = useState<AthleteProfile | null>(null);
+
+  const rosterAthleteId = searchParams.get("rosterAthlete");
+  const selectedAthlete = useMemo(
+    () => (rosterAthleteId ? state.athletes.find((a) => a.id === rosterAthleteId) || null : null),
+    [rosterAthleteId, state.athletes]
+  );
+
+  const setSelectedAthlete = (athlete: AthleteProfile | null) => {
+    const nextUrl = buildUpdatedQueryUrl(pathname || "/", searchParams, {
+      rosterAthlete: athlete ? athlete.id : null,
+    });
+    router.push(nextUrl, { scroll: false });
+  };
+
+  useEffect(() => {
+    const nextUrl = buildUpdatedQueryUrl(pathname || "/", searchParams, {
+      q: search || null,
+      status: statusFilter !== "all" ? statusFilter : null,
+      squad: squadFilter !== "all" ? squadFilter : null,
+      day: weekdayFilter !== "all" ? weekdayFilter : null,
+      sort: sortBy !== "priority" ? sortBy : null,
+      view: viewMode !== "compact" ? viewMode : null,
+    });
+    const currentUrl = searchParams.toString() ? `${pathname || "/"}?${searchParams.toString()}` : pathname || "/";
+    if (nextUrl !== currentUrl) {
+      router.replace(nextUrl, { scroll: false });
+    }
+  }, [search, statusFilter, squadFilter, weekdayFilter, sortBy, viewMode, pathname, router, searchParams]);
 
   const [selectedScheduleDay, setSelectedScheduleDay] = useState<WeekdayKey>(() => getTodayWeekdayKey());
   const [schedulePanelOpen, setSchedulePanelOpen] = useState(false);
@@ -277,7 +316,7 @@ export function AthleteRoster() {
                   setWeekdayFilter("all");
                   setPage(1);
                 }}
-                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                className="min-h-[44px] sm:min-h-[32px] px-2.5 text-xs text-muted-foreground hover:text-foreground"
               >
                 {tx("Show all days", "Ver todos los días")}
               </Button>
@@ -287,7 +326,7 @@ export function AthleteRoster() {
               variant="ghost"
               size="sm"
               onClick={() => setSchedulePanelOpen((prev) => !prev)}
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+              className="min-h-[44px] sm:min-h-[32px] px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1"
             >
               <span>
                 {schedulePanelOpen
@@ -571,7 +610,7 @@ export function AthleteRoster() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as any)}
             aria-label={tx("Sort athletes list", "Ordenar lista de atletas")}
-            className="text-xs bg-secondary border border-border rounded-lg px-2.5 py-1.5 text-foreground font-semibold h-9 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none cursor-pointer"
+            className="text-base md:text-xs bg-secondary border border-border rounded-lg px-2.5 py-1.5 text-foreground font-semibold h-11 sm:h-9 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none cursor-pointer"
           >
             <option value="priority">{tx("Attention Priority (Urgent First)", "Prioridad de Atención (Urgente Primero)")}</option>
             <option value="cns">{tx("Readiness (Lowest First)", "Preparación (Menor Primero)")}</option>

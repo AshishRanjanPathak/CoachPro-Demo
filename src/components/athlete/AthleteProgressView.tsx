@@ -172,7 +172,7 @@ export function AthleteProgressView() {
             {tx("Workout Adherence", "Constancia")}
           </span>
           <div className="mt-2 flex items-baseline gap-1">
-            <span className="text-xl font-extrabold text-[#4ae176] tabular-nums">
+            <span className="text-xl font-extrabold text-emerald-700 dark:text-[#4ae176] tabular-nums">
               {athlete?.adherencePercentage ?? 0}%
             </span>
           </div>
@@ -201,7 +201,7 @@ export function AthleteProgressView() {
                 setSelectedExercise(e.target.value);
                 setActivePointIndex(null);
               }}
-              className="w-full bg-secondary border border-border rounded-xl pl-3 pr-8 py-2 text-foreground font-semibold text-base sm:text-xs appearance-none truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full bg-secondary border border-border rounded-xl pl-3 pr-8 py-2 text-foreground font-semibold text-base md:text-sm appearance-none truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {selectableExercises.map((exName) => (
                 <option key={exName} value={exName}>
@@ -258,8 +258,8 @@ export function AthleteProgressView() {
                 isSingleSession
                   ? "bg-secondary/80 border-border text-foreground"
                   : overloadDelta >= 0
-                    ? "bg-[#00b954]/20 border-[#4ae176]/40 text-[#4ae176]"
-                    : "bg-amber-500/15 border-amber-500/35 text-amber-400"
+                    ? "bg-[#00b954]/15 dark:bg-[#00b954]/20 border-[#00b954]/40 dark:border-[#4ae176]/40 text-emerald-700 dark:text-[#4ae176]"
+                    : "bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-400"
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -472,7 +472,7 @@ export function AthleteProgressView() {
                   <div className="col-span-3 text-right text-xs sm:text-sm text-foreground font-mono tabular-nums">
                     {pr.weight}×{pr.reps}
                   </div>
-                  <div className="col-span-2 text-right text-xs font-bold text-[#4ae176] font-mono tabular-nums">
+                  <div className="col-span-2 text-right text-xs font-bold text-emerald-700 dark:text-[#4ae176] font-mono tabular-nums">
                     {pr.est1Rm}
                   </div>
                   <div className="col-span-2 text-right text-[11px] text-muted-foreground font-mono">

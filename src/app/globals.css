@@ -314,17 +314,17 @@ button, a, input, select, textarea {
 
 /* Mobile viewport height locks without 100vh address bar jumping */
 .h-dvh-screen {
-  height: 100vh;
+  height: 100svh;
   height: 100dvh;
 }
 
 .min-h-dvh-screen {
-  min-height: 100vh;
+  min-height: 100svh;
   min-height: 100dvh;
 }
 
 /* Prevent iOS Safari & touch-device auto-zoom when tapping inputs (mobile-native §4) */
-@media (max-width: 640px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   select,
   textarea {

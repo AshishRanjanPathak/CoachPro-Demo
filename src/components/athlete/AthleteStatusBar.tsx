@@ -41,7 +41,7 @@ export function AthleteStatusBar({
         <button
           type="button"
           onClick={onGoToProfile}
-          className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[36px]"
+          className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[44px]"
           title={tx("View streak calendar", "Ver calendario de racha")}
         >
           <Flame
@@ -61,7 +61,7 @@ export function AthleteStatusBar({
         <button
           type="button"
           onClick={onGoToQuests}
-          className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[36px]"
+          className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[44px]"
           title={tx("Open Bonobo & Quests", "Abrir Bonobo y Misiones")}
         >
           <span className="text-xs leading-none" aria-hidden="true">🍌</span>
@@ -75,7 +75,7 @@ export function AthleteStatusBar({
       <button
         type="button"
         onClick={onToggleViewMode}
-        className="shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[36px]"
+        className="shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 transition-all cursor-pointer min-h-[44px]"
         title={
           isProView
             ? tx("Switch to Training Path", "Cambiar a Ruta")
@@ -101,7 +101,7 @@ export function AthleteStatusBar({
             {dailyXp}
           </span>
         </div>
-        <span className="text-[11px] font-bold text-emerald-500 dark:text-[#4ae176] whitespace-nowrap flex items-center gap-1">
+        <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ae176] whitespace-nowrap flex items-center gap-1">
           {!isProView && <Sparkles className="w-3 h-3" aria-hidden="true" />}
           {isProView ? tx("Pro", "Pro") : tx("Path", "Ruta")}
         </span>

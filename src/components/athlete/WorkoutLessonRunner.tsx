@@ -11,6 +11,7 @@ import {
 } from "@/lib/companion";
 import { soundController } from "@/lib/audio";
 import { triggerOptimizedConfetti } from "@/lib/performance";
+import { useScreenWakeLock } from "@/lib/wakeLock";
 import { useLanguage } from "@/lib/i18n";
 import { BonoboAvatar } from "@/components/companion/BonoboAvatar";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
@@ -80,7 +81,23 @@ export function WorkoutLessonRunner({
   const [minutes, setMinutes] = useState<number>(20);
   const [distanceKm, setDistanceKm] = useState<number>(2.0);
   const [rpe, setRpe] = useState<number>(8);
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restSeconds, setRestSeconds] = useState<number>(0);
+
+  const startRestTimer = (durationSec: number) => {
+    if (durationSec <= 0) {
+      setRestEndsAt(null);
+      setRestSeconds(0);
+      return;
+    }
+    setRestEndsAt(Date.now() + durationSec * 1000);
+    setRestSeconds(durationSec);
+  };
+
+  const clearRestTimer = () => {
+    setRestEndsAt(null);
+    setRestSeconds(0);
+  };
 
   const [lastLoggedIds, setLastLoggedIds] = useState<string[] | null>(null);
   const [praiseMessage, setPraiseMessage] = useState<string | null>(null);
@@ -88,6 +105,7 @@ export function WorkoutLessonRunner({
   const [showVictory, setShowVictory] = useState<boolean>(startInVictory);
   const [effortSent, setEffortSent] = useState<"easy" | "solid" | "brutal" | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
 
   const currentRx = prescriptions[exerciseIdx] || prescriptions[0];
   const currentExercise = useMemo(() => {
@@ -107,6 +125,9 @@ export function WorkoutLessonRunner({
   const progressPct =
     plannedSets > 0 ? Math.min(100, Math.round((totalSetsDone / plannedSets) * 100)) : 0;
 
+  // Keep screen awake during active guided workout sets/timers
+  useScreenWakeLock(open && !showVictory);
+
   // Sync companion state & reset view on open
   useEffect(() => {
     if (!open) return;
@@ -114,7 +135,7 @@ export function WorkoutLessonRunner({
     setExerciseIdx(defaultIdx);
     setPraiseMessage(null);
     setLastLoggedIds(null);
-    setRestSeconds(0);
+    clearRestTimer();
     setEffortSent(null);
     setShowVictory(
       startInVictory ||
@@ -134,20 +155,30 @@ export function WorkoutLessonRunner({
     setDistanceKm(2.0);
   }, [currentRx?.id]);
 
-  // Subtle 1s rest countdown timer between sets
+  // Timestamp-based rest countdown so phone lock / app switching never drifts
   useEffect(() => {
-    if (!open || restSeconds <= 0) return;
-    const id = window.setInterval(() => {
-      setRestSeconds((prev) => {
-        if (prev <= 1) {
-          soundController.playPop();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [open, restSeconds]);
+    if (!open || !restEndsAt) return;
+
+    const syncRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
+      setRestSeconds(remaining);
+      if (remaining <= 0) {
+        setRestEndsAt(null);
+        soundController.playRestComplete();
+      }
+    };
+
+    syncRemaining();
+    const id = window.setInterval(syncRemaining, 250);
+    document.addEventListener("visibilitychange", syncRemaining);
+    window.addEventListener("focus", syncRemaining);
+
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", syncRemaining);
+      window.removeEventListener("focus", syncRemaining);
+    };
+  }, [open, restEndsAt]);
 
   if (!open) return null;
 
@@ -157,58 +188,63 @@ export function WorkoutLessonRunner({
     : undefined;
 
   const handleLogCurrentSet = () => {
-    if (!currentRx) return;
-    const isCardio = trackingMethod === "distance_duration";
-    const isIso = trackingMethod === "isometric";
-    const isBw = trackingMethod === "bodyweight_reps" || isIso;
+    if (!currentRx || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const isCardio = trackingMethod === "distance_duration";
+      const isIso = trackingMethod === "isometric";
+      const isBw = trackingMethod === "bodyweight_reps" || isIso;
 
-    const nextSetNum = loggedSetsForCurrent + 1;
-    const created = addWorkoutSets([
-      {
-        exerciseId: currentRx.exerciseId,
-        exerciseName: currentRx.exerciseName,
-        setNumber: nextSetNum,
-        prescribedWeightKg: currentRx.targetLoadKg,
-        prescribedReps: currentRx.repTarget,
-        completedWeightKg: isCardio ? distanceKm : isBw && weightKg === 0 ? 0 : weightKg,
-        completedReps: isCardio || isIso ? minutes : reps,
-        rpe,
-        isBodyweightOnly: isBw && weightKg === 0,
-        weightUnit: "kg",
-      },
-    ]);
+      const nextSetNum = loggedSetsForCurrent + 1;
+      const created = addWorkoutSets([
+        {
+          exerciseId: currentRx.exerciseId,
+          exerciseName: currentRx.exerciseName,
+          setNumber: nextSetNum,
+          prescribedWeightKg: currentRx.targetLoadKg,
+          prescribedReps: currentRx.repTarget,
+          completedWeightKg: isCardio ? distanceKm : isBw && weightKg === 0 ? 0 : weightKg,
+          completedReps: isCardio || isIso ? minutes : reps,
+          rpe,
+          isBodyweightOnly: isBw && weightKg === 0,
+          weightUnit: "kg",
+        },
+      ]);
 
-    soundController.playChime();
-    const xpGain = 15;
-    addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
-    setSessionXpEarned((p) => p + xpGain);
-    setCompanion(loadCompanionState());
-    setLastLoggedIds(created);
-    setRestSeconds(isCardio ? 0 : 90);
-
-    const newTotalDone = totalSetsDone + 1;
-    const isExerciseFinishedNow = nextSetNum >= currentRx.sets;
-    const isWorkoutFinishedNow = plannedSets > 0 && newTotalDone >= plannedSets;
-
-    if (isWorkoutFinishedNow) {
-      completeWorkoutSession();
+      soundController.playChime();
+      const xpGain = 15;
+      addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
+      setSessionXpEarned((p) => p + xpGain);
       setCompanion(loadCompanionState());
-      soundController.playLevelUp();
-      triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
-      setShowVictory(true);
-      setPraiseMessage(null);
-      return;
-    }
+      setLastLoggedIds(created);
+      startRestTimer(isCardio ? 0 : 90);
 
-    setPraiseMessage(
-      isExerciseFinishedNow
-        ? isEs
-          ? `¡${currentRx.exerciseName} completado! +${xpGain} XP`
-          : `${currentRx.exerciseName} complete! +${xpGain} XP`
-        : isEs
-          ? `¡Serie ${nextSetNum}/${currentRx.sets} guardada! +${xpGain} XP`
-          : `Clean set ${nextSetNum}/${currentRx.sets} locked! +${xpGain} XP`
-    );
+      const newTotalDone = totalSetsDone + 1;
+      const isExerciseFinishedNow = nextSetNum >= currentRx.sets;
+      const isWorkoutFinishedNow = plannedSets > 0 && newTotalDone >= plannedSets;
+
+      if (isWorkoutFinishedNow) {
+        completeWorkoutSession();
+        setCompanion(loadCompanionState());
+        soundController.playLevelUp();
+        triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
+        setShowVictory(true);
+        setPraiseMessage(null);
+        return;
+      }
+
+      setPraiseMessage(
+        isExerciseFinishedNow
+          ? isEs
+            ? `¡${currentRx.exerciseName} completado! +${xpGain} XP`
+            : `${currentRx.exerciseName} complete! +${xpGain} XP`
+          : isEs
+            ? `¡Serie ${nextSetNum}/${currentRx.sets} guardada! +${xpGain} XP`
+            : `Clean set ${nextSetNum}/${currentRx.sets} locked! +${xpGain} XP`
+      );
+    } finally {
+      window.setTimeout(() => setActionBusy(false), 350);
+    }
   };
 
   const handleContinueAfterPraise = () => {
@@ -238,64 +274,75 @@ export function WorkoutLessonRunner({
     removeWorkoutSets(lastLoggedIds);
     setLastLoggedIds(null);
     setPraiseMessage(null);
-    setRestSeconds(0);
+    clearRestTimer();
     soundController.playPop();
   };
 
   const handleCompleteExercisePlanned = () => {
-    if (!currentRx) return;
-    const remaining = Math.max(0, currentRx.sets - loggedSetsForCurrent);
-    if (remaining === 0) {
-      handleContinueAfterPraise();
-      return;
-    }
-    const parsedReps = parseInt(String(currentRx.repTarget || "8"), 10);
-    const targetReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
-    const batch = Array.from({ length: remaining }, (_, idx) => ({
-      exerciseId: currentRx.exerciseId,
-      exerciseName: currentRx.exerciseName,
-      setNumber: loggedSetsForCurrent + idx + 1,
-      prescribedWeightKg: currentRx.targetLoadKg,
-      prescribedReps: currentRx.repTarget,
-      completedWeightKg: currentRx.targetLoadKg ?? 0,
-      completedReps: targetReps,
-      rpe: currentRx.targetRpe || 8,
-      isBodyweightOnly: !currentRx.targetLoadKg,
-      weightUnit: "kg" as const,
-    }));
+    if (!currentRx || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const remaining = Math.max(0, currentRx.sets - loggedSetsForCurrent);
+      if (remaining === 0) {
+        handleContinueAfterPraise();
+        return;
+      }
+      const parsedReps = parseInt(String(currentRx.repTarget || "8"), 10);
+      const targetReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
+      const batch = Array.from({ length: remaining }, (_, idx) => ({
+        exerciseId: currentRx.exerciseId,
+        exerciseName: currentRx.exerciseName,
+        setNumber: loggedSetsForCurrent + idx + 1,
+        prescribedWeightKg: currentRx.targetLoadKg,
+        prescribedReps: currentRx.repTarget,
+        completedWeightKg: currentRx.targetLoadKg ?? 0,
+        completedReps: targetReps,
+        rpe: currentRx.targetRpe || 8,
+        isBodyweightOnly: !currentRx.targetLoadKg,
+        weightUnit: "kg" as const,
+      }));
 
-    const created = addWorkoutSets(batch);
-    const xpGain = remaining * 12;
-    addCompanionXp(xpGain, `Completed ${currentRx.exerciseName} as planned`);
-    setSessionXpEarned((p) => p + xpGain);
-    setCompanion(loadCompanionState());
-    setLastLoggedIds(created);
-    soundController.playChime();
-
-    if (plannedSets > 0 && totalSetsDone + remaining >= plannedSets) {
-      completeWorkoutSession();
+      const created = addWorkoutSets(batch);
+      const xpGain = remaining * 12;
+      addCompanionXp(xpGain, `Completed ${currentRx.exerciseName} as planned`);
+      setSessionXpEarned((p) => p + xpGain);
       setCompanion(loadCompanionState());
-      soundController.playLevelUp();
-      triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
-      setShowVictory(true);
-      return;
-    }
+      setLastLoggedIds(created);
+      soundController.playChime();
 
-    setPraiseMessage(
-      isEs
-        ? `¡${currentRx.exerciseName} completado según plan! +${xpGain} XP`
-        : `${currentRx.exerciseName} logged as planned! +${xpGain} XP`
-    );
+      if (plannedSets > 0 && totalSetsDone + remaining >= plannedSets) {
+        completeWorkoutSession();
+        setCompanion(loadCompanionState());
+        soundController.playLevelUp();
+        triggerOptimizedConfetti({ particleCount: 45, spread: 70, origin: { y: 0.65 } });
+        setShowVictory(true);
+        return;
+      }
+
+      setPraiseMessage(
+        isEs
+          ? `¡${currentRx.exerciseName} completado según plan! +${xpGain} XP`
+          : `${currentRx.exerciseName} logged as planned! +${xpGain} XP`
+      );
+    } finally {
+      window.setTimeout(() => setActionBusy(false), 350);
+    }
   };
 
   const handleDoneWholeSessionPlanned = () => {
-    const filled = completeWorkoutAsPrescribed();
-    setSessionXpEarned((p) => p + 50);
-    setCompanion(loadCompanionState());
-    soundController.playLevelUp();
-    triggerOptimizedConfetti({ particleCount: 50, spread: 75, origin: { y: 0.65 } });
-    if (filled >= 0) {
-      setShowVictory(true);
+    if (actionBusy) return;
+    setActionBusy(true);
+    try {
+      const filled = completeWorkoutAsPrescribed();
+      setSessionXpEarned((p) => p + 50);
+      setCompanion(loadCompanionState());
+      soundController.playLevelUp();
+      triggerOptimizedConfetti({ particleCount: 50, spread: 75, origin: { y: 0.65 } });
+      if (filled >= 0) {
+        setShowVictory(true);
+      }
+    } finally {
+      window.setTimeout(() => setActionBusy(false), 600);
     }
   };
 
@@ -537,8 +584,8 @@ export function WorkoutLessonRunner({
               {restSeconds > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setRestSeconds(0)}
-                  className="px-2.5 py-1.5 rounded-full bg-warning/15 border border-warning/40 text-warning text-xs font-mono font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                  onClick={clearRestTimer}
+                  className="min-h-[44px] px-3 py-1.5 rounded-full bg-warning/15 border border-warning/40 text-warning text-xs font-mono font-bold flex items-center gap-1 shrink-0 cursor-pointer"
                   title={tx("Tap to skip rest", "Toca para saltar descanso")}
                 >
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -760,8 +807,9 @@ export function WorkoutLessonRunner({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
                   <button
                     type="button"
+                    disabled={actionBusy}
                     onClick={handleCompleteExercisePlanned}
-                    className="font-semibold text-emerald-500 dark:text-[#4ae176] hover:underline cursor-pointer flex items-center gap-1"
+                    className="min-h-[44px] font-semibold text-emerald-700 dark:text-[#4ae176] hover:underline cursor-pointer flex items-center gap-1 disabled:opacity-60"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{tx("Complete exercise as planned", "Completar ejercicio según plan")}</span>
@@ -773,7 +821,7 @@ export function WorkoutLessonRunner({
                         onOpenChange(false);
                         onOpenFullLogger(currentRx.exerciseId);
                       }}
-                      className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                      className="min-h-[44px] text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
                     >
                       {tx("Swap / Search 708 exercises", "Cambiar / Buscar 708 ejercicios")}
                     </button>
@@ -793,7 +841,7 @@ export function WorkoutLessonRunner({
               {praiseMessage ? (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-emerald-500 dark:text-[#4ae176] font-bold text-sm">
+                    <div className="flex items-center gap-2 text-emerald-700 dark:text-[#4ae176] font-bold text-sm">
                       <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>{praiseMessage}</span>
                     </div>
@@ -801,7 +849,7 @@ export function WorkoutLessonRunner({
                       <button
                         type="button"
                         onClick={handleUndoLast}
-                        className="text-xs font-semibold text-muted-foreground hover:text-foreground underline cursor-pointer shrink-0"
+                        className="min-h-[44px] px-2 text-xs font-semibold text-muted-foreground hover:text-foreground underline cursor-pointer shrink-0"
                       >
                         {tx("Undo", "Deshacer")}
                       </button>
@@ -819,16 +867,18 @@ export function WorkoutLessonRunner({
                 <div className="space-y-2">
                   <button
                     type="button"
+                    disabled={actionBusy}
                     onClick={handleLogCurrentSet}
-                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2"
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
                   >
                     <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
                     <span>{tx("LOG SET", "REGISTRAR SERIE")}</span>
                   </button>
                   <button
                     type="button"
+                    disabled={actionBusy}
                     onClick={handleDoneWholeSessionPlanned}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs border border-border transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs border border-border transition-colors cursor-pointer disabled:opacity-60"
                   >
                     {tx("Too tired? Mark Whole Session Done as Planned", "¿Cansado? Marcar Toda la Sesión Según Plan")}
                   </button>

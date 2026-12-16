@@ -821,11 +821,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
+    if (ctx.session.status === "completed" && generatedSets.length === 0) {
+      return 0;
+    }
+
     const todayIso = getTodayIsoDate();
-    addCompanionXp(50, "Completed Workout As Planned");
-    awardEarnedBananas(2, "Completed Workout As Planned");
-    recordCompletedWorkoutDate(todayIso);
-    const idempotencyKey = `idem-rx-${now}-${Math.random().toString(36).slice(2, 8)}`;
+    const alreadyCompletedToday = (loadCompanionState().completedWorkoutDates || []).includes(todayIso);
+    if (!alreadyCompletedToday) {
+      addCompanionXp(50, "Completed Workout As Planned");
+      awardEarnedBananas(2, "Completed Workout As Planned");
+      recordCompletedWorkoutDate(todayIso);
+    }
+    const idempotencyKey = `idem-rx-${ctx.session.id || fallbackAthleteId || "athlete"}-${todayIso}`;
     offlineSyncManager.enqueue("complete_session", {
       mode: "prescribed",
       setsAdded: generatedSets.length,
