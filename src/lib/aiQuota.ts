@@ -2,6 +2,7 @@
  * Daily rate limiter and usage tracker for Gemini AI Voice & Chat.
  * Prevents API cost overruns by enforcing a strict daily quota (15 requests/day per athlete).
  */
+import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 
 export const DAILY_AI_REQUEST_LIMIT = 15;
 
@@ -16,8 +17,7 @@ export interface DailyAiUsage {
 }
 
 function getTodayKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return getMadridTodayIsoDate();
 }
 
 function getStorageKey(athleteId: string): string {
@@ -99,6 +99,31 @@ export function incrementDailyAiUsage(athleteId: string = "default-athlete"): Da
     used: nextUsed,
     remaining: Math.max(0, DAILY_AI_REQUEST_LIMIT - nextUsed),
     canMakeRequest: nextUsed < DAILY_AI_REQUEST_LIMIT
+  };
+}
+
+/**
+ * Synchronizes local quota preview with the server's authoritative remaining count.
+ */
+export function syncDailyAiUsageRemaining(
+  athleteId: string = "default-athlete",
+  serverRemaining: number
+): DailyAiUsage {
+  const safeRemaining = Math.max(0, Math.min(DAILY_AI_REQUEST_LIMIT, Math.round(serverRemaining)));
+  const used = Math.max(0, DAILY_AI_REQUEST_LIMIT - safeRemaining);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(getStorageKey(athleteId), String(used));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  const current = getDailyAiUsage(athleteId);
+  return {
+    ...current,
+    used,
+    remaining: safeRemaining,
+    canMakeRequest: safeRemaining > 0,
   };
 }
 

@@ -32,10 +32,10 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
     setCurrentDateStr(new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }));
   }, []);
 
-  const { session, program, prescriptions, plannedSets: totalPrescribedSets } = resolveActiveSessionContext(state);
+  const { session, program, prescriptions, plannedSets: totalPrescribedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const completedSetsCount = session.sets.length;
-  const isCompleted = session.status === "completed" || (completedSetsCount >= totalPrescribedSets && totalPrescribedSets > 0);
+  const isCompleted = !isRestDay && (session.status === "completed" || (completedSetsCount >= totalPrescribedSets && totalPrescribedSets > 0));
 
   // Helper to open logger for a specific exercise (Entry Point A)
   const handleLogExerciseCard = (exerciseId: string) => {

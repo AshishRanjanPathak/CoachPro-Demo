@@ -7,6 +7,7 @@ import {
   ProgramDay,
   ExercisePrescription,
   WorkoutSession,
+  WorkoutSet,
   AthleteProfile,
   CoachNote,
   CheckIn,
@@ -16,6 +17,13 @@ import {
   Message,
   WeekdayKey
 } from "@/types";
+import {
+  filterSetsForDate,
+  getMadridTodayIsoDate,
+  getMadridWeekdayKey,
+  resolveAthleteSessionForWeekday,
+  toCalendarDateIso,
+} from "@/lib/coachSchedule";
 
 export const INITIAL_EXERCISES: Exercise[] = [
   {
@@ -301,11 +309,30 @@ export interface CoachProState {
   exercises: Exercise[];
   programs: Program[];
   activeSession: WorkoutSession;
+  workoutHistory?: WorkoutSet[];
   notes: CoachNote[];
   checkIns: CheckIn[];
   messages: Message[];
   invoices: Invoice[];
   auditLogs: AuditEvent[];
+}
+
+export function resolveHistorySets(
+  state: Pick<CoachProState, "workoutHistory" | "activeSession">
+): WorkoutSet[] {
+  const history = Array.isArray(state.workoutHistory) ? state.workoutHistory : [];
+  const activeSets = Array.isArray(state.activeSession?.sets) ? state.activeSession.sets : [];
+  if (history.length === 0) return activeSets;
+  if (activeSets.length === 0) return history;
+  const seen = new Set(history.map((s) => s.id));
+  const merged = [...history];
+  for (const s of activeSets) {
+    if (!seen.has(s.id)) {
+      seen.add(s.id);
+      merged.push(s);
+    }
+  }
+  return merged;
 }
 
 /**
@@ -320,6 +347,7 @@ export function createDefaultState(): CoachProState {
     exercises: INITIAL_EXERCISES,
     programs: INITIAL_PROGRAMS,
     activeSession: { ...EMPTY_WORKOUT_SESSION, sets: [] },
+    workoutHistory: [],
     notes: [],
     checkIns: [],
     messages: [],
@@ -414,6 +442,27 @@ export function normalizeCoachProState(
     }
   }
 
+  const todayIso = getMadridTodayIsoDate();
+  const workoutHistory = Array.isArray(rawState.workoutHistory)
+    ? rawState.workoutHistory
+    : [...activeSession.sets];
+  const todaySets = filterSetsForDate(activeSession.sets, todayIso);
+  const completedToday =
+    activeSession.status === "completed" &&
+    Boolean(activeSession.completedAt && toCalendarDateIso(activeSession.completedAt) === todayIso);
+
+  if (
+    todaySets.length !== activeSession.sets.length ||
+    (activeSession.status === "completed" && !completedToday)
+  ) {
+    activeSession = {
+      ...activeSession,
+      sets: todaySets,
+      status: completedToday ? "completed" : "in_progress",
+      completedAt: completedToday ? activeSession.completedAt : undefined,
+    };
+  }
+
   const notes = Array.isArray(rawState.notes) ? rawState.notes : ((repaired = true), defaults.notes);
   const checkIns = Array.isArray(rawState.checkIns) ? rawState.checkIns : ((repaired = true), defaults.checkIns);
   const messages = Array.isArray(rawState.messages) ? rawState.messages : ((repaired = true), defaults.messages);
@@ -428,6 +477,7 @@ export function normalizeCoachProState(
       exercises,
       programs,
       activeSession,
+      workoutHistory,
       notes,
       checkIns,
       messages,
@@ -473,28 +523,104 @@ export function hasAthleteCheckedInToday(
 }
 
 export function resolveActiveSessionContext(
-  state: Pick<CoachProState, "programs" | "activeSession">
+  state: Pick<CoachProState, "programs" | "activeSession"> &
+    Partial<Pick<CoachProState, "athletes" | "currentRole">>,
+  options?: { weekday?: WeekdayKey; todayIso?: string }
 ): {
   session: WorkoutSession;
   program: Program | undefined;
   currentDay: ProgramDay | undefined;
   prescriptions: ExercisePrescription[];
   plannedSets: number;
+  isRestDay: boolean;
 } {
   const rawSession = state.activeSession;
-  const session: WorkoutSession =
+  const baseSession: WorkoutSession =
     rawSession && Array.isArray(rawSession.sets)
       ? rawSession
       : { ...EMPTY_WORKOUT_SESSION, ...(rawSession || {}), sets: [] };
 
+  const todayIso = options?.todayIso ?? getMadridTodayIsoDate();
+  const todayWeekday = options?.weekday ?? getMadridWeekdayKey();
+  const todaySets = filterSetsForDate(baseSession.sets, todayIso);
+  const completedToday =
+    baseSession.status === "completed" &&
+    Boolean(baseSession.completedAt && toCalendarDateIso(baseSession.completedAt) === todayIso);
+
   const programs = Array.isArray(state.programs) ? state.programs : [];
-  const program = programs.find((p) => p.id === session.programId) || programs[0];
+  const athletes = Array.isArray(state.athletes) ? state.athletes : [];
+  const targetAthlete =
+    athletes.find((a) => a.id === baseSession.athleteId) ||
+    (state.currentRole === "athlete" ? resolveActiveAthlete({ athletes }) : undefined);
+
+  if (targetAthlete && programs.length > 0) {
+    const scheduled = resolveAthleteSessionForWeekday(targetAthlete, programs, todayWeekday);
+    const assignedProgram =
+      scheduled?.program ||
+      programs.find((p) => p.id === targetAthlete.assignedProgramId) ||
+      programs.find((p) => p.id === baseSession.programId) ||
+      programs[0];
+
+    if (scheduled === null) {
+      const session: WorkoutSession = {
+        ...baseSession,
+        programId: assignedProgram?.id || baseSession.programId,
+        programTitle: assignedProgram?.title || baseSession.programTitle,
+        dayNumber: 0,
+        dayName: "Rest & Recovery Day",
+        sets: todaySets,
+        status: completedToday ? "completed" : "in_progress",
+        completedAt: completedToday ? baseSession.completedAt : undefined,
+      };
+      return {
+        session,
+        program: assignedProgram,
+        currentDay: undefined,
+        prescriptions: [],
+        plannedSets: 0,
+        isRestDay: true,
+      };
+    }
+
+    const currentDay = scheduled.programDay;
+    const prescriptions = Array.isArray(scheduled.prescriptions) ? scheduled.prescriptions : [];
+    const plannedSets = prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0);
+    const isCompleted = completedToday || (plannedSets > 0 && todaySets.length >= plannedSets);
+    const session: WorkoutSession = {
+      ...baseSession,
+      programId: assignedProgram?.id || baseSession.programId,
+      programTitle: assignedProgram?.title || baseSession.programTitle,
+      dayNumber: currentDay?.dayNumber ?? baseSession.dayNumber,
+      dayName: currentDay?.name ?? baseSession.dayName,
+      sets: todaySets,
+      status: isCompleted ? "completed" : "in_progress",
+      completedAt: isCompleted ? baseSession.completedAt : undefined,
+    };
+
+    return {
+      session,
+      program: assignedProgram,
+      currentDay,
+      prescriptions,
+      plannedSets,
+      isRestDay: false,
+    };
+  }
+
+  const program = programs.find((p) => p.id === baseSession.programId) || programs[0];
   const days = Array.isArray(program?.days) ? program.days : [];
-  const currentDay = days.find((d) => d.dayNumber === session.dayNumber) || days[0];
+  const currentDay = days.find((d) => d.dayNumber === baseSession.dayNumber) || days[0];
   const prescriptions = Array.isArray(currentDay?.prescriptions) ? currentDay.prescriptions : [];
   const plannedSets = prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0);
+  const isCompleted = completedToday || (plannedSets > 0 && todaySets.length >= plannedSets);
+  const session: WorkoutSession = {
+    ...baseSession,
+    sets: todaySets,
+    status: isCompleted ? "completed" : "in_progress",
+    completedAt: isCompleted ? baseSession.completedAt : undefined,
+  };
 
-  return { session, program, currentDay, prescriptions, plannedSets };
+  return { session, program, currentDay, prescriptions, plannedSets, isRestDay: false };
 }
 
 export function loadSavedState(): CoachProState {

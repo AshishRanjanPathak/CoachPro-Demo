@@ -2284,6 +2284,125 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Mobile & PWA hardening verified: URL query sync, draft TTL persistence, light/dark colorScheme sync, 100svh/16px guards, Wake Lock, AudioSession, and OG images"
   );
 
+  // 24. REGRESSION: Daily workout rollover (history vs today), weekday ProgramDay resolution & Rest Day + AI quota sync
+  const { resolveHistorySets } = await import("../lib/store");
+  const {
+    filterSetsForDate,
+    getMadridTodayIsoDate,
+    resolveAthleteTodayLog: resolveTodayLogForTest,
+  } = await import("../lib/coachSchedule");
+  const { buildAthleteDailyQuests: buildQuestsForTest } = await import("../lib/athleteQuests");
+  const { syncDailyAiUsageRemaining, getDailyAiUsage: getDailyAiUsageForRegression } = await import("../lib/aiQuota");
+
+  const realTodayIso = getMadridTodayIsoDate();
+  const yesterdayIso = "2020-01-01";
+  const yesterdayCompletedAt = `${yesterdayIso}T15:00:00.000Z`;
+  const ashishLikeAthlete: AthleteProfile = {
+    ...INITIAL_ATHLETES[0],
+    id: "ath-ashish-regression",
+    name: "Ashish",
+    assignedProgramId: INITIAL_PROGRAMS[0].id,
+    scheduledWeekdays: ["mon", "tue", "thu", "fri"],
+    lastWorkoutDate: yesterdayIso,
+  };
+  const historicalSetsSample: WorkoutSet[] = Array.from({ length: 10 }, (_, idx) => ({
+    id: `hist-set-${idx + 1}`,
+    athleteId: ashishLikeAthlete.id,
+    exerciseId: "ex-1",
+    exerciseName: "Barbell Back Squat",
+    setNumber: idx + 1,
+    completedWeightKg: 110,
+    completedReps: 5,
+    completedAt: yesterdayCompletedAt,
+  }));
+
+  const normalizedAfterNewDay = normalizeCoachProState({
+    currentRole: "athlete",
+    athletes: [ashishLikeAthlete],
+    programs: INITIAL_PROGRAMS,
+    activeSession: {
+      ...INITIAL_WORKOUT_SESSION,
+      athleteId: ashishLikeAthlete.id,
+      programId: INITIAL_PROGRAMS[0].id,
+      status: "completed",
+      completedAt: yesterdayCompletedAt,
+      sets: historicalSetsSample,
+    },
+  });
+
+  const historyPreserved = resolveHistorySets(normalizedAfterNewDay.state);
+  const tuesdayCtx = resolveActiveSessionContext(
+    normalizedAfterNewDay.state,
+    { weekday: "tue", todayIso: realTodayIso }
+  );
+  const wednesdayRestCtx = resolveActiveSessionContext(
+    normalizedAfterNewDay.state,
+    { weekday: "wed", todayIso: realTodayIso }
+  );
+  const logOnNewDay = resolveTodayLogForTest(
+    ashishLikeAthlete,
+    {
+      ...INITIAL_WORKOUT_SESSION,
+      athleteId: ashishLikeAthlete.id,
+      status: "completed",
+      completedAt: yesterdayCompletedAt,
+      sets: historicalSetsSample,
+    },
+    INITIAL_PROGRAMS[0].days[1]?.prescriptions || [],
+    realTodayIso
+  );
+  const restQuestsUnchecked = buildQuestsForTest({
+    completedSets: 0,
+    plannedSets: wednesdayRestCtx.plannedSets,
+    sessionStatus: wednesdayRestCtx.session.status,
+    isRestDay: wednesdayRestCtx.isRestDay,
+    hasCheckedInToday: false,
+    hasHydratedToday: false,
+    locale: "en",
+  });
+  const restWorkoutQuest = restQuestsUnchecked.find((q) => q.id === "daily_workout");
+
+  assert(
+    historyPreserved.length === 10 &&
+      normalizedAfterNewDay.state.activeSession.sets.length === 0 &&
+      normalizedAfterNewDay.state.activeSession.status === "in_progress" &&
+      filterSetsForDate(historicalSetsSample, realTodayIso).length === 0 &&
+      tuesdayCtx.isRestDay === false &&
+      tuesdayCtx.currentDay?.dayNumber === 2 &&
+      tuesdayCtx.session.dayNumber === 2 &&
+      tuesdayCtx.session.sets.length === 0 &&
+      wednesdayRestCtx.isRestDay === true &&
+      wednesdayRestCtx.plannedSets === 0 &&
+      restWorkoutQuest?.completed === false &&
+      logOnNewDay.logStatus === "pending" &&
+      logOnNewDay.loggedSetsCount === 0,
+    "Yesterday's completed sets stay in workoutHistory for PRs while today resolves weekday ProgramDay, resets daily completion to 0, and handles Rest Days cleanly"
+  );
+
+  const mockQuotaStore = new Map<string, string>();
+  const savedWinForQuota = (globalThis as Record<string, unknown>).window;
+  const savedStorageForQuota = (globalThis as Record<string, unknown>).localStorage;
+  (globalThis as Record<string, unknown>).window = {};
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => mockQuotaStore.get(k) ?? null,
+    setItem: (k: string, v: string) => { mockQuotaStore.set(k, v); },
+    removeItem: (k: string) => { mockQuotaStore.delete(k); },
+  };
+  const syncedQuota = syncDailyAiUsageRemaining("usr-test-quota", 13);
+  const fetchedQuota = getDailyAiUsageForRegression("usr-test-quota");
+  if (savedWinForQuota === undefined) delete (globalThis as Record<string, unknown>).window;
+  else (globalThis as Record<string, unknown>).window = savedWinForQuota;
+  if (savedStorageForQuota === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+  else (globalThis as Record<string, unknown>).localStorage = savedStorageForQuota;
+
+  assert(
+    syncedQuota.used === 2 &&
+      syncedQuota.remaining === 13 &&
+      fetchedQuota.used === 2 &&
+      fetchedQuota.remaining === 13,
+    "AI quota sync helper persists and reads back server-backed remaining bounds accurately"
+  );
+
   return { passed, failed, results };
 }
 

@@ -41,10 +41,10 @@ export function TrainingWorkspaceView() {
     );
   }, [locale]);
 
-  const { session, program, prescriptions, plannedSets: totalPrescribedSets } = resolveActiveSessionContext(state);
+  const { session, program, prescriptions, plannedSets: totalPrescribedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const completedSetsCount = session.sets.length;
-  const isCompleted = session.status === "completed" || (completedSetsCount >= totalPrescribedSets && totalPrescribedSets > 0);
+  const isCompleted = !isRestDay && (session.status === "completed" || (completedSetsCount >= totalPrescribedSets && totalPrescribedSets > 0));
   const progressPercent = totalPrescribedSets > 0 ? Math.min(100, Math.round((completedSetsCount / totalPrescribedSets) * 100)) : 0;
 
   // Entry Point A: Log set from individual exercise card

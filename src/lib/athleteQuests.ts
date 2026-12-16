@@ -23,6 +23,7 @@ export interface BuildDailyQuestsParams {
   completedSets: number;
   plannedSets: number;
   sessionStatus: WorkoutSession["status"];
+  isRestDay?: boolean;
   hasCheckedInToday: boolean;
   hasHydratedToday: boolean;
   locale?: AppLocale;
@@ -32,14 +33,16 @@ export function buildAthleteDailyQuests({
   completedSets,
   plannedSets,
   sessionStatus,
+  isRestDay = false,
   hasCheckedInToday,
   hasHydratedToday,
   locale = "en",
 }: BuildDailyQuestsParams): DailyQuestItem[] {
   const isEs = locale === "es";
-  const workoutCompleted =
-    sessionStatus === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
-  const safeTarget = Math.max(1, plannedSets || 1);
+  const workoutCompleted = isRestDay
+    ? completedSets > 0 || hasCheckedInToday
+    : sessionStatus === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
+  const safeTarget = isRestDay ? 1 : Math.max(1, plannedSets || 1);
   const safeProgress = workoutCompleted ? safeTarget : Math.min(completedSets, safeTarget);
 
   return [
@@ -58,10 +61,20 @@ export function buildAthleteDailyQuests({
     },
     {
       id: "daily_workout",
-      title: isEs ? "Completa tu Sesión de Hoy" : "Complete Today's Path Session",
-      subtitle: isEs
-        ? "Registra series o usa Hecho Según Plan"
-        : "Log sets step-by-step or tap Done as Planned",
+      title: isRestDay
+        ? isEs
+          ? "Recuperación Activa o Sesión Extra"
+          : "Active Recovery or Bonus Session"
+        : isEs
+          ? "Completa tu Sesión de Hoy"
+          : "Complete Today's Path Session",
+      subtitle: isRestDay
+        ? isEs
+          ? "Descanso programado • Protege tu racha con tu chequeo"
+          : "Scheduled rest day • Protect your streak with recovery"
+        : isEs
+          ? "Registra series o usa Hecho Según Plan"
+          : "Log sets step-by-step or tap Done as Planned",
       progress: safeProgress,
       target: safeTarget,
       xpReward: 50,
@@ -105,6 +118,7 @@ export interface BuildPathNodesParams {
   program?: Program;
   session: WorkoutSession;
   plannedSets: number;
+  isRestDay?: boolean;
   hasCheckedInToday: boolean;
   companion: CompanionState;
   weekDates: Record<WeekdayKey, WeekDayDateInfo>;
@@ -117,6 +131,7 @@ export function buildTrainingPathNodes({
   program,
   session,
   plannedSets,
+  isRestDay = false,
   hasCheckedInToday,
   companion,
   weekDates,
@@ -140,8 +155,9 @@ export function buildTrainingPathNodes({
     activeDays[activeDays.length - 1] ||
     "fri";
 
-  const isTodayDone =
-    session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
+  const isTodayDone = isRestDay
+    ? hasCheckedInToday || session.sets.length > 0
+    : session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
   const weekCompletedDates = new Set(companion.completedWorkoutDates || []);
   const todayIso = weekDates[todayWeekday]?.isoDate;
   const sessionsThisWeekCount =
@@ -160,6 +176,7 @@ export function buildTrainingPathNodes({
   const futureLabel = `${getWeekdayLabel(futureDay, locale, "short")} ${weekDates[futureDay].shortDateLabel}`;
 
   const programDays = program?.days || [];
+  const pastProgramDay = programDays.find((d) => d.weekdays?.includes(pastDay)) || programDays[0];
   const benchmarkDay = programDays[programDays.length - 1];
 
   return [
@@ -174,7 +191,7 @@ export function buildTrainingPathNodes({
           ? "SIN REGISTRO"
           : "UNLOGGED",
       title: pastLabel,
-      subtitle: programDays[0]?.name || (isEs ? "Bloque Base" : "Foundation Block"),
+      subtitle: pastProgramDay?.name || (isEs ? "Bloque Base" : "Foundation Block"),
       weekday: pastDay,
       dateLabel: weekDates[pastDay].shortDateLabel,
       align: "left",
@@ -183,10 +200,13 @@ export function buildTrainingPathNodes({
     {
       id: "node-today-session",
       kind: "active",
-      eyebrow: `${isEs ? "HOY" : "TODAY"} • ${todayLabel.toUpperCase()}`,
-      title:
-        session.dayName ||
-        (isEs ? "Fuerza Tren Inferior: Sentadilla" : "Lower Body Strength: Squat Focus"),
+      eyebrow: `${isRestDay ? (isEs ? "DESCANSO" : "RECOVERY") : isEs ? "HOY" : "TODAY"} • ${todayLabel.toUpperCase()}`,
+      title: isRestDay
+        ? isEs
+          ? "Día de Descanso y Recuperación"
+          : "Rest & Recovery Day"
+        : session.dayName ||
+          (isEs ? "Fuerza Tren Inferior: Sentadilla" : "Lower Body Strength: Squat Focus"),
       weekday: todayWeekday,
       dateLabel: weekDates[todayWeekday].shortDateLabel,
       align: "center",

@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { resolveActiveAthlete, resolveActiveSessionContext, resolveHistorySets } from "@/lib/store";
 import {
   buildExerciseHistoryFromSets,
   buildPersonalRecordsFromSets,
@@ -37,11 +37,11 @@ export function AthleteProgressView() {
   const athlete = resolveActiveAthlete(state, currentUser?.id);
   const { prescriptions } = resolveActiveSessionContext(state);
 
+  const historySets = resolveHistorySets(state);
   const athleteSets = useMemo(() => {
-    const allSets = state.activeSession?.sets || [];
-    if (!athlete) return allSets;
-    return allSets.filter((s) => !s.athleteId || s.athleteId === athlete.id);
-  }, [state.activeSession?.sets, athlete]);
+    if (!athlete) return historySets;
+    return historySets.filter((s) => !s.athleteId || s.athleteId === athlete.id);
+  }, [historySets, athlete]);
 
   const personalRecords = useMemo(
     () => buildPersonalRecordsFromSets(athleteSets),

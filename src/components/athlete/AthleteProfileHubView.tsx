@@ -10,7 +10,7 @@ import {
 } from "@/lib/accountSecurity";
 import { loadCompanionState, saveCompanionState } from "@/lib/companion";
 import { buildStreakCalendarWeek } from "@/lib/athleteQuests";
-import { getCurrentWeekDates, getTodayIsoDate, getTodayWeekdayKey } from "@/lib/coachSchedule";
+import { getCurrentWeekDates, getMadridTodayIsoDate, getMadridWeekdayKey } from "@/lib/coachSchedule";
 import { soundController } from "@/lib/audio";
 import { useLanguage } from "@/lib/i18n";
 import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
@@ -42,7 +42,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
   const { locale, isEs, setLocale, tx } = useLanguage();
 
   const athlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, program, plannedSets } = resolveActiveSessionContext(state);
+  const { session, program, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const [companion, setCompanion] = useState(loadCompanionState);
   const [prefs, setPrefs] = useState(() => loadAccountPreferences(currentUser.id));
@@ -50,8 +50,8 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
   const [settingsTab, setSettingsTab] = useState<ProfileSettingsTab>("profile");
   const [sfxMuted, setSfxMuted] = useState(() => soundController.getMuted());
 
-  const todayIso = useMemo(() => getTodayIsoDate(), []);
-  const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
+  const todayIso = useMemo(() => getMadridTodayIsoDate(), []);
+  const todayWeekday = useMemo(() => getMadridWeekdayKey(), []);
   const weekDates = useMemo(() => getCurrentWeekDates(new Date(), locale), [locale]);
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
   }, [currentUser.id]);
 
   const todayWorkoutDone =
-    session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
+    !isRestDay && (session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets));
   const hasCheckedInToday = hasAthleteCheckedInToday(
     state.checkIns,
     currentUser?.id,

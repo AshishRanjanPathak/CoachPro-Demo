@@ -10,6 +10,7 @@ import {
   saveState,
   CoachProState,
   resolveActiveSessionContext,
+  resolveHistorySets,
 } from "@/lib/store";
 import {
   addCompanionXp,
@@ -29,7 +30,13 @@ import {
   summarizeActiveInjuries,
 } from "@/lib/injuryUtils";
 import { getSavedLocale } from "@/lib/i18n";
-import { getTodayIsoDate, recordCoachNudge, dismissCoachNudgeForAthlete } from "@/lib/coachSchedule";
+import {
+  getMadridTodayIsoDate,
+  getTodayIsoDate,
+  toCalendarDateIso,
+  recordCoachNudge,
+  dismissCoachNudgeForAthlete,
+} from "@/lib/coachSchedule";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import { calculateEstimated1RM } from "@/lib/utils";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
@@ -132,7 +139,7 @@ function computeLiveAthleteStats(
     };
   }
   const distinctDates = Array.from(
-    new Set(athSets.map((s) => (s.completedAt ? s.completedAt.slice(0, 10) : "")).filter(Boolean))
+    new Set(athSets.map((s) => (s.completedAt ? toCalendarDateIso(s.completedAt) : "")).filter(Boolean))
   ).sort();
   const totalWorkoutsCompleted = distinctDates.length;
   const lastWorkoutDate =
@@ -536,15 +543,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const reconciledSets = prev.activeSession.sets.map((localSet) =>
             byId.get(localSet.id) || localSet
           );
+          const prevHistory = resolveHistorySets(prev);
+          const reconciledHistory = prevHistory.map((localSet) =>
+            byId.get(localSet.id) || localSet
+          );
           return {
             ...prev,
+            workoutHistory: reconciledHistory,
             activeSession: {
               ...prev.activeSession,
               sets: reconciledSets,
             },
             athletes: prev.athletes.map((ath) => ({
               ...ath,
-              ...computeLiveAthleteStats(ath, reconciledSets),
+              ...computeLiveAthleteStats(ath, reconciledHistory),
             })),
           };
         });
@@ -565,9 +577,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       state.activeSession.athleteId ||
       (currentUser.role === "athlete" ? state.athletes[0]?.id : undefined);
 
-    // Compute local Epley PR flags immediately against existing session sets
+    // Compute local Epley PR flags against full athlete history
     const bestEstByExercise = new Map<string, number>();
-    for (const prevSet of state.activeSession.sets) {
+    for (const prevSet of resolveHistorySets(state)) {
       if (fallbackAthleteId && prevSet.athleteId && prevSet.athleteId !== fallbackAthleteId) continue;
       const w = prevSet.completedWeightKg || 0;
       const r = prevSet.completedReps || 0;
@@ -599,11 +611,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     });
     const createdIds = createdSets.map((s) => s.id);
-    const todayIso = getTodayIsoDate();
+    const todayIso = getMadridTodayIsoDate();
     recordCompletedWorkoutDate(todayIso);
 
     setState((prev) => {
       const updatedSets = [...prev.activeSession.sets, ...createdSets];
+      const updatedHistory = [...resolveHistorySets(prev), ...createdSets];
       const updatedSession = {
         ...prev.activeSession,
         status: "in_progress" as const,
@@ -611,7 +624,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
       const updatedAthletes = prev.athletes.map((ath) => ({
         ...ath,
-        ...computeLiveAthleteStats(ath, updatedSets),
+        ...computeLiveAthleteStats(ath, updatedHistory),
       }));
 
       const auditEvents = createdSets.map((set) => ({
@@ -625,6 +638,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       return {
         ...prev,
+        workoutHistory: updatedHistory,
         activeSession: updatedSession,
         athletes: updatedAthletes,
         auditLogs: [...auditEvents, ...prev.auditLogs],
@@ -643,14 +657,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const idsSet = new Set(setIds);
     setState((prev) => {
       const updatedSets = prev.activeSession.sets.filter((s) => !idsSet.has(s.id));
-      const removedSets = prev.activeSession.sets.filter((s) => idsSet.has(s.id));
+      const updatedHistory = resolveHistorySets(prev).filter((s) => !idsSet.has(s.id));
+      const removedSets = resolveHistorySets(prev).filter((s) => idsSet.has(s.id));
       const updatedSession = {
         ...prev.activeSession,
         sets: updatedSets,
       };
       const updatedAthletes = prev.athletes.map((ath) => ({
         ...ath,
-        ...computeLiveAthleteStats(ath, updatedSets),
+        ...computeLiveAthleteStats(ath, updatedHistory),
       }));
 
       const undoAuditEvents = removedSets.map((set) => ({
@@ -664,6 +679,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       return {
         ...prev,
+        workoutHistory: updatedHistory,
         activeSession: updatedSession,
         athletes: updatedAthletes,
         auditLogs: [...undoAuditEvents, ...prev.auditLogs],
@@ -708,7 +724,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const completeWorkoutSession = () => {
-    const todayIso = getTodayIsoDate();
+    const todayIso = getMadridTodayIsoDate();
     const alreadyCompletedToday = (loadCompanionState().completedWorkoutDates || []).includes(todayIso);
     if (!alreadyCompletedToday) {
       addCompanionXp(50, "Completed Prescribed Workout");
@@ -758,7 +774,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ath.id === prev.activeSession.athleteId ||
           (currentUser.role === "athlete" && prev.athletes.length === 1);
         if (!isTarget) return ath;
-        const live = computeLiveAthleteStats(ath, prev.activeSession.sets);
+        const live = computeLiveAthleteStats(ath, resolveHistorySets(prev));
         return {
           ...ath,
           totalWorkoutsCompleted: Math.max(live.totalWorkoutsCompleted, ath.totalWorkoutsCompleted + (live.lastWorkoutDate === todayIso ? 0 : 1)),
@@ -825,7 +841,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return 0;
     }
 
-    const todayIso = getTodayIsoDate();
+    const todayIso = getMadridTodayIsoDate();
     const alreadyCompletedToday = (loadCompanionState().completedWorkoutDates || []).includes(todayIso);
     if (!alreadyCompletedToday) {
       addCompanionXp(50, "Completed Workout As Planned");
@@ -842,6 +858,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => {
       const allSets = [...prev.activeSession.sets, ...generatedSets];
+      const allHistory = [...resolveHistorySets(prev), ...generatedSets];
       const completedSession = {
         ...prev.activeSession,
         status: "completed" as const,
@@ -854,7 +871,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ath.id === prev.activeSession.athleteId ||
           (currentUser.role === "athlete" && prev.athletes.length === 1);
         if (!isTarget) return ath;
-        const live = computeLiveAthleteStats(ath, allSets);
+        const live = computeLiveAthleteStats(ath, allHistory);
         return {
           ...ath,
           totalWorkoutsCompleted: Math.max(1, live.totalWorkoutsCompleted),
@@ -870,12 +887,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
         actorName: `${currentUser.name} (Athlete)`,
         action: `Quick-Completed Session as Planned (${generatedSets.length} sets filled)`,
-        target: prev.activeSession.dayName,
+        target: ctx.session.dayName,
         status: "success",
       };
 
       return {
         ...prev,
+        workoutHistory: allHistory,
         activeSession: completedSession,
         athletes: updatedAthletes,
         auditLogs: [auditEvent, ...prev.auditLogs],
@@ -888,20 +906,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const resetWorkoutSession = () => {
-    setState(prev => ({
-      ...prev,
-      activeSession: {
-        id: `session-${Date.now()}`,
-        athleteId: prev.activeSession.athleteId || "usr-athlete-1",
-        programId: prev.programs[0]?.id || "prog-1",
-        programTitle: prev.programs[0]?.title || "Verin FC & RcTraining — Fuerza Block A",
-        dayName: prev.programs[0]?.days[0]?.name || "Day 1: Lower Body Strength (Squat Focus)",
-        dayNumber: 1,
-        status: "in_progress",
-        startedAt: new Date().toISOString(),
-        sets: []
-      }
-    }));
+    setState(prev => {
+      const ctx = resolveActiveSessionContext(prev);
+      return {
+        ...prev,
+        activeSession: {
+          id: `session-${Date.now()}`,
+          athleteId: prev.activeSession.athleteId || "usr-athlete-1",
+          programId: ctx.program?.id || prev.programs[0]?.id || "prog-1",
+          programTitle: ctx.program?.title || prev.programs[0]?.title || "Verin FC & RcTraining — Fuerza Block A",
+          dayName: ctx.isRestDay
+            ? "Rest & Recovery Day"
+            : ctx.currentDay?.name || prev.programs[0]?.days[0]?.name || "Day 1: Lower Body Strength (Squat Focus)",
+          dayNumber: ctx.isRestDay ? 0 : ctx.currentDay?.dayNumber || 1,
+          status: "in_progress",
+          startedAt: new Date().toISOString(),
+          sets: []
+        }
+      };
+    });
   };
 
   const addCoachNote = (athleteId: string, content: string, isPrivate: boolean) => {

@@ -26,6 +26,7 @@ import type {
   WorkoutSetInput,
 } from "@/lib/schemas";
 import { sha256Hex, type SessionPayload } from "@/lib/server/authCrypto";
+import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import { INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { calculateEstimated1RM } from "@/lib/utils";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
@@ -55,12 +56,34 @@ export async function resolveUserUuidForPostgres(session: SessionPayload): Promi
     if (row) return row.id;
   }
 
-  const [byEmail] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, session.email.toLowerCase()))
-    .limit(1);
-  return byEmail?.id || null;
+  const normalizedEmail = session.email.trim().toLowerCase();
+  if (normalizedEmail) {
+    const [byEmail] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(sql`LOWER(${users.email}) = ${normalizedEmail}`)
+      .limit(1);
+    if (byEmail) return byEmail.id;
+  }
+
+  if (session.athleteId && UUID_RE.test(session.athleteId)) {
+    const [ath] = await db
+      .select({ email: futbolistas.email })
+      .from(futbolistas)
+      .where(eq(futbolistas.id, session.athleteId))
+      .limit(1);
+    const athEmail = ath?.email?.trim().toLowerCase();
+    if (athEmail) {
+      const [byAthEmail] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`LOWER(${users.email}) = ${athEmail}`)
+        .limit(1);
+      if (byAthEmail) return byAthEmail.id;
+    }
+  }
+
+  return null;
 }
 
 export async function resolveAthleteUuidForPostgres(
@@ -1105,6 +1128,28 @@ export async function fetchBonoboChatHistoryFromPostgres(
   }));
 }
 
+export async function countBonoboUserMessagesTodayInPostgres(
+  session: SessionPayload,
+  dateIso: string = getMadridTodayIsoDate()
+): Promise<number> {
+  await ensureExtendedBackendSchema();
+  const userUuid = await resolveUserUuidForPostgres(session);
+  if (!userUuid) return 0;
+
+  const db = getDb();
+  const [row] = await db
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(bonoboChatMessages)
+    .where(
+      and(
+        eq(bonoboChatMessages.userId, userUuid),
+        eq(bonoboChatMessages.sender, "user"),
+        sql`(${bonoboChatMessages.createdAt} AT TIME ZONE 'Europe/Madrid')::date = ${dateIso}::date`
+      )
+    );
+  return Number(row?.count ?? 0);
+}
+
 export async function appendBonoboChatTurnToPostgres(params: {
   session: SessionPayload;
   userText: string;
@@ -1119,6 +1164,7 @@ export async function appendBonoboChatTurnToPostgres(params: {
   const db = getDb();
   const now = new Date();
   const replyTime = new Date(now.getTime() + 10);
+  const safeSource = (params.source || "local_nlp").slice(0, 30);
 
   const [userMsg] = await db
     .insert(bonoboChatMessages)
@@ -1141,7 +1187,7 @@ export async function appendBonoboChatTurnToPostgres(params: {
       nlpResult: params.nlpResult ?? null,
       confirmed: false,
       rejected: false,
-      source: params.source,
+      source: safeSource,
       createdAt: replyTime,
     })
     .returning({ id: bonoboChatMessages.id });

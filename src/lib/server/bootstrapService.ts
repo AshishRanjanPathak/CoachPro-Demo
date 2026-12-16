@@ -10,6 +10,13 @@ import {
   users,
 } from "@/db/schema";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
+import {
+  filterSetsForDate,
+  getMadridTodayIsoDate,
+  getMadridWeekdayKey,
+  resolveAthleteSessionForWeekday,
+  toCalendarDateIso,
+} from "@/lib/coachSchedule";
 import { severityFromIntensity, summarizeActiveInjuries } from "@/lib/injuryUtils";
 import type { SessionPayload } from "@/lib/server/authCrypto";
 import {
@@ -119,7 +126,7 @@ function computeAthleteTelemetryStats(
   const distinctDates = Array.from(
     new Set(
       sets
-        .map((s) => (s.completedAt ? s.completedAt.slice(0, 10) : ""))
+        .map((s) => (s.completedAt ? toCalendarDateIso(s.completedAt) : ""))
         .filter(Boolean)
     )
   ).sort();
@@ -256,14 +263,10 @@ async function buildBootstrapFromPostgres(
 
       const assignedProgram =
         programsList.find((p) => p.id === dbAth.assignedProgramId) || programsList[0];
-      const plannedDay = assignedProgram.days[0];
-      const plannedSetsCount = plannedDay
-        ? plannedDay.prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0)
-        : 0;
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const todaySetsCount = persistedSets.filter(
-        (s) => s.completedAt?.slice(0, 10) === todayIso
-      ).length;
+      const todayIso = getMadridTodayIsoDate();
+      const todayWeekday = getMadridWeekdayKey();
+      const todaySets = filterSetsForDate(persistedSets, todayIso);
+      const todaySetsCount = todaySets.length;
       const persistedStatus: AthleteProfile["status"] =
         injurySummary.hasInjury
           ? "needs_attention"
@@ -345,6 +348,21 @@ async function buildBootstrapFromPostgres(
         () => []
       );
       const persistedNotes = await fetchCoachNotesFromPostgres(session, dbAth.id).catch(() => []);
+      const todaySessionMatch = resolveAthleteSessionForWeekday(
+        selfAthlete,
+        programsList,
+        todayWeekday
+      );
+      const isRestDay = todaySessionMatch === null;
+      const plannedDay = isRestDay ? undefined : todaySessionMatch.programDay || assignedProgram.days[0];
+      const plannedSetsCount = plannedDay
+        ? plannedDay.prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0)
+        : 0;
+      const isTodayCompleted =
+        !isRestDay &&
+        todaySetsCount > 0 &&
+        plannedSetsCount > 0 &&
+        todaySetsCount >= plannedSetsCount;
 
       return {
         dataSource: "neon-postgres",
@@ -378,22 +396,21 @@ async function buildBootstrapFromPostgres(
           athletes: [selfAthlete],
           exercises: INITIAL_EXERCISES,
           programs: programsList,
+          workoutHistory: persistedSets,
           activeSession: {
             ...INITIAL_WORKOUT_SESSION,
             athleteId: dbAth.id,
             programId: assignedProgram.id,
             programTitle: assignedProgram.title,
-            dayName: plannedDay?.name || INITIAL_WORKOUT_SESSION.dayName,
-            dayNumber: plannedDay?.dayNumber || 1,
-            sets: persistedSets,
-            status:
-              todaySetsCount > 0 && plannedSetsCount > 0 && todaySetsCount >= plannedSetsCount
-                ? "completed"
-                : "in_progress",
-            completedAt:
-              todaySetsCount > 0 && plannedSetsCount > 0 && todaySetsCount >= plannedSetsCount
-                ? new Date().toISOString()
-                : undefined,
+            dayName: isRestDay
+              ? "Rest & Recovery Day"
+              : plannedDay?.name || INITIAL_WORKOUT_SESSION.dayName,
+            dayNumber: isRestDay ? 0 : plannedDay?.dayNumber || 1,
+            sets: todaySets,
+            status: isTodayCompleted ? "completed" : "in_progress",
+            completedAt: isTodayCompleted
+              ? todaySets[0]?.completedAt || new Date().toISOString()
+              : undefined,
           },
           notes: persistedNotes,
           checkIns: mappedCheckIns,
@@ -520,6 +537,9 @@ async function buildBootstrapFromPostgres(
         };
       });
 
+      const todayIso = getMadridTodayIsoDate();
+      const coachTodaySets = filterSetsForDate(allRecentSets, todayIso);
+
       return {
         dataSource: "neon-postgres",
         state: {
@@ -528,11 +548,12 @@ async function buildBootstrapFromPostgres(
           athletes: mappedAthletes,
           exercises: INITIAL_EXERCISES,
           programs: programsList,
+          workoutHistory: allRecentSets,
           activeSession: {
             ...INITIAL_WORKOUT_SESSION,
             programId: programsList[0].id,
             programTitle: programsList[0].title,
-            sets: allRecentSets,
+            sets: coachTodaySets,
             status: "in_progress",
           },
           notes: persistedNotes,
@@ -669,6 +690,15 @@ function buildBootstrapFromCatalog(session: SessionPayload): BootstrapPayload {
       organizationName: session.organizationName,
     };
 
+    const todayWeekday = getMadridWeekdayKey();
+    const todayMatch = resolveAthleteSessionForWeekday(matchedAthlete, INITIAL_PROGRAMS, todayWeekday);
+    const isRestDay = todayMatch === null;
+    const assignedProg =
+      todayMatch?.program ||
+      INITIAL_PROGRAMS.find((p) => p.id === matchedAthlete.assignedProgramId) ||
+      INITIAL_PROGRAMS[0];
+    const plannedDay = isRestDay ? undefined : todayMatch.programDay || assignedProg.days[0];
+
     return {
       dataSource: "local-vault",
       state: {
@@ -677,9 +707,18 @@ function buildBootstrapFromCatalog(session: SessionPayload): BootstrapPayload {
         athletes: [matchedAthlete],
         exercises: INITIAL_EXERCISES,
         programs: INITIAL_PROGRAMS,
+        workoutHistory: [],
         activeSession: {
           ...INITIAL_WORKOUT_SESSION,
           athleteId: matchedAthlete.id,
+          programId: assignedProg.id,
+          programTitle: assignedProg.title,
+          dayName: isRestDay
+            ? "Rest & Recovery Day"
+            : plannedDay?.name || INITIAL_WORKOUT_SESSION.dayName,
+          dayNumber: isRestDay ? 0 : plannedDay?.dayNumber || 1,
+          sets: [],
+          status: "in_progress",
         },
         notes: [],
         checkIns: [],
@@ -699,6 +738,7 @@ function buildBootstrapFromCatalog(session: SessionPayload): BootstrapPayload {
         athletes: INITIAL_ATHLETES,
         exercises: INITIAL_EXERCISES,
         programs: INITIAL_PROGRAMS,
+        workoutHistory: [],
         activeSession: INITIAL_WORKOUT_SESSION,
         notes: [],
         checkIns: [],
@@ -718,6 +758,7 @@ function buildBootstrapFromCatalog(session: SessionPayload): BootstrapPayload {
       athletes: [],
       exercises: INITIAL_EXERCISES,
       programs: INITIAL_PROGRAMS,
+      workoutHistory: [],
       activeSession: { ...INITIAL_WORKOUT_SESSION, sets: [] },
       notes: [],
       checkIns: [],

@@ -11,6 +11,7 @@ import {
   getDailyAiUsage,
   incrementDailyAiUsage,
   purgeLegacyClientApiKey,
+  syncDailyAiUsageRemaining,
   DailyAiUsage
 } from "@/lib/aiQuota";
 import { BonoboAvatar } from "./BonoboAvatar";
@@ -45,6 +46,31 @@ interface MessageItem {
   source?: "gemini_api" | "local_nlp" | "guardrail_intercept";
 }
 
+function getBonoboChatCacheKey(userId?: string): string {
+  return `coachpro_bonobo_chat_${userId || "default"}`;
+}
+
+function loadLocalBonoboChat(userId?: string): MessageItem[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(getBonoboChatCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLocalBonoboChat(userId: string | undefined, items: MessageItem[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(getBonoboChatCacheKey(userId), JSON.stringify(items.slice(-60)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
   const { state, isAuthenticated, addWorkoutSets, addCheckIn, currentUser } = useAuth();
   const { locale, tx } = useLanguage();
@@ -62,19 +88,41 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     setAiUsage(getDailyAiUsage(currentUser?.id));
   }
 
-  const [messages, setMessages] = useState<MessageItem[]>(() => [
-    {
-      id: "welcome",
-      sender: "bonobo",
-      text: tx(
-        "Yo! I'm Bonobo 🦍 Drop what you lifted after your workout, report anything sore, or just say hey.",
-        "¡Buenas! Soy Bonobo 🦍 Cuéntame qué levantaste después de entrenar, si algo duele, o saluda."
-      ),
-      timestamp: tx("Just now", "Ahora")
-    }
-  ]);
+  const buildWelcomeMessage = (): MessageItem => ({
+    id: "welcome",
+    sender: "bonobo",
+    text:
+      locale === "es"
+        ? "¡Buenas! Soy Bonobo 🦍 Cuéntame qué levantaste después de entrenar, si algo duele, o saluda."
+        : "Yo! I'm Bonobo 🦍 Drop what you lifted after your workout, report anything sore, or just say hey.",
+    timestamp: locale === "es" ? "Ahora" : "Just now",
+  });
+
+  const [messages, setMessages] = useState<MessageItem[]>(() => {
+    const cached = loadLocalBonoboChat(currentUser?.id);
+    return cached ?? [buildWelcomeMessage()];
+  });
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const prevMessageCountRef = useRef<number>(messages.length);
+
+  // Sync cached chat & quota cleanly when user identity changes
+  useEffect(() => {
+    const cached = loadLocalBonoboChat(currentUser?.id);
+    if (cached && cached.length > 0) {
+      setMessages(cached);
+    } else {
+      setMessages([buildWelcomeMessage()]);
+    }
+    setAiUsage(getDailyAiUsage(currentUser?.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
+
+  // Persist local cache only once real conversation turns exist (never clobber cache with initial welcome)
+  useEffect(() => {
+    if (messages.some((m) => m.id !== "welcome")) {
+      saveLocalBonoboChat(currentUser?.id, messages);
+    }
+  }, [currentUser?.id, messages]);
 
   // Hydrate persisted Bonobo AI chat history & server daily quota
   useEffect(() => {
@@ -87,13 +135,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
         const serverMsgs = json?.data?.messages;
         const serverQuota = json?.data?.quota;
         if (serverQuota && typeof serverQuota.remaining === "number") {
-          setAiUsage((prev) => ({
-            ...prev,
-            remaining: serverQuota.remaining,
-            limit: serverQuota.limit || prev.limit,
-            used: Math.max(0, (serverQuota.limit || prev.limit) - serverQuota.remaining),
-            canMakeRequest: serverQuota.remaining > 0,
-          }));
+          setAiUsage(syncDailyAiUsageRemaining(currentUser?.id, serverQuota.remaining));
         }
         if (Array.isArray(serverMsgs) && serverMsgs.length > 0) {
           const formatted: MessageItem[] = serverMsgs.map(
@@ -120,27 +162,25 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
               }),
             })
           );
-          setMessages((prev) => {
-            const welcome = prev[0] || {
-              id: "welcome",
-              sender: "bonobo" as const,
-              text: tx(
-                "Yo! I'm Bonobo 🦍 Drop what you lifted after your workout, report anything sore, or just say hey.",
-                "¡Buenas! Soy Bonobo 🦍 Cuéntame qué levantaste después de entrenar, si algo duele, o saluda."
-              ),
-              timestamp: tx("Previous", "Anterior"),
-            };
-            return [welcome, ...formatted];
-          });
+          const nextMessages = [
+            {
+              ...buildWelcomeMessage(),
+              timestamp: locale === "es" ? "Anterior" : "Previous",
+            },
+            ...formatted,
+          ];
+          setMessages(nextMessages);
+          saveLocalBonoboChat(currentUser?.id, nextMessages);
         }
       })
       .catch(() => {
-        // Retain local history when offline
+        // Retain local cache when offline
       });
     return () => {
       active = false;
     };
-  }, [isAuthenticated, currentUser?.id, tx]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, currentUser?.id]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -256,17 +296,11 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
         const data = await response.json();
         const payload = data.data || data;
 
-        const updatedUsage = incrementDailyAiUsage(currentUser?.id);
-        setAiUsage(
+        const nextUsage =
           typeof payload?.quota?.remaining === "number"
-            ? {
-                ...updatedUsage,
-                remaining: payload.quota.remaining,
-                used: Math.max(0, updatedUsage.limit - payload.quota.remaining),
-                canMakeRequest: payload.quota.remaining > 0,
-              }
-            : updatedUsage
-        );
+            ? syncDailyAiUsageRemaining(currentUser?.id, payload.quota.remaining)
+            : incrementDailyAiUsage(currentUser?.id);
+        setAiUsage(nextUsage);
 
         const bonoboMsg: MessageItem = {
           id: payload.replyMessageId || `bnb-${Date.now()}`,
@@ -278,14 +312,18 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
           source: payload.source
         };
 
-        setMessages((prev) => [
-          ...prev.map((m) =>
-            m.id === userMsg.id && payload.userMessageId
-              ? { ...m, id: payload.userMessageId }
-              : m
-          ),
-          bonoboMsg,
-        ]);
+        setMessages((prev) => {
+          const updated = [
+            ...prev.map((m) =>
+              m.id === userMsg.id && payload.userMessageId
+                ? { ...m, id: payload.userMessageId }
+                : m
+            ),
+            bonoboMsg,
+          ];
+          saveLocalBonoboChat(currentUser?.id, updated);
+          return updated;
+        });
 
         // Speak aloud if voice is unmuted
         if (!isVoiceMuted && payload.reply) {
@@ -301,28 +339,50 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
           setCompanion(prev => ({ ...prev, mood: "content" }));
         }
       } else {
-        // Fallback to local NLP if network or API route returned an error
-        const bonoboMsg: MessageItem = {
-          id: `bnb-${Date.now()}`,
+        const errJson = await response.json().catch(() => null);
+        const serverErrMsg = errJson?.error?.message;
+        if (response.status === 429) {
+          setAiUsage(syncDailyAiUsageRemaining(currentUser?.id, 0));
+        }
+        const errorReply =
+          response.status === 401
+            ? tx(
+                "Your session expired. Please sign in again so your AI chats save.",
+                "Tu sesión caducó. Vuelve a iniciar sesión para guardar tus chats."
+              )
+            : response.status === 429
+              ? serverErrMsg ||
+                tx(
+                  "Daily AI limit reached (15/15). Rest up and we'll continue tomorrow!",
+                  "Límite diario de IA alcanzado (15/15). ¡Seguimos mañana!"
+                )
+              : serverErrMsg ||
+                tx(
+                  "Could not save that message to the server right now. Nothing was counted against your daily limit — please try again.",
+                  "No se pudo guardar ese mensaje en el servidor ahora mismo. No consumió tu límite diario — inténtalo de nuevo."
+                );
+
+        const noticeMsg: MessageItem = {
+          id: `bnb-err-${Date.now()}`,
           sender: "bonobo",
-          text: localNlp.chatResponse || localNlp.summary,
-          nlpResult: localNlp,
+          text: errorReply,
           confirmed: false,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          source: "local_nlp"
+          source: "guardrail_intercept",
         };
-        setMessages(prev => [...prev, bonoboMsg]);
-        if (!isVoiceMuted) {
-          speechController.speak(bonoboMsg.text);
-        }
+        setMessages((prev) => [...prev, noticeMsg]);
       }
     } catch {
-      // Offline / Network error fallback
+      // Offline / Network error fallback (visibly labeled as local offline)
       const fallbackNlp = parseBonoboNaturalLanguage(text, state.exercises, locale);
+      const offlinePrefix =
+        locale === "es"
+          ? "[Sin conexión · No guardado en servidor] "
+          : "[Offline mode · Not synced] ";
       const fallbackMsg: MessageItem = {
         id: `bnb-${Date.now()}`,
         sender: "bonobo",
-        text: fallbackNlp.chatResponse || fallbackNlp.summary,
+        text: `${offlinePrefix}${fallbackNlp.chatResponse || fallbackNlp.summary}`,
         nlpResult: fallbackNlp,
         confirmed: false,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),

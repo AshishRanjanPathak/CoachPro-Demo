@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useRef } from "react";
 import { AthleteProfile } from "@/types";
 import { useAuth } from "@/domains/auth/AuthContext";
+import { resolveHistorySets } from "@/lib/store";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
@@ -50,8 +51,9 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
   const volumeRef = useRef<HTMLSpanElement | null>(null);
 
   // Derive progression telemetry strictly from logged workout sets for this athlete
+  const historySets = resolveHistorySets(state);
   const analyticsData = useMemo(() => {
-    const setsForAthlete = (state.activeSession?.sets || []).filter(
+    const setsForAthlete = historySets.filter(
       (s) => s.athleteId === athlete.id || (!s.athleteId && state.activeSession?.athleteId === athlete.id)
     );
     const fullDataset = buildExerciseHistoryFromSets(
@@ -71,7 +73,7 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
     if (dateRange === "3M") return fullDataset.slice(-8);
     if (dateRange === "6M") return fullDataset.slice(-14);
     return fullDataset;
-  }, [state.activeSession?.sets, state.activeSession?.athleteId, athlete.id, selectedExercise, dateRange]);
+  }, [historySets, state.activeSession?.athleteId, athlete.id, selectedExercise, dateRange]);
 
   const peakWeight = useMemo(
     () => (analyticsData.length > 0 ? Math.max(...analyticsData.map((d) => d.weight)) : 0),

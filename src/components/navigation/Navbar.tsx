@@ -38,7 +38,7 @@ import {
   createInitialsAvatarDataUrl,
   loadAccountPreferences,
 } from "@/lib/accountSecurity";
-import { getTodayIsoDate, loadCoachNudges } from "@/lib/coachSchedule";
+import { getMadridTodayIsoDate, loadCoachNudges } from "@/lib/coachSchedule";
 import { useLanguage } from "@/lib/i18n";
 import { applyThemeToDocument, getStoredThemeIsDark } from "@/lib/theme";
 
@@ -70,7 +70,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
     setBananaCount(loadCompanionState().bananaInventory || 0);
     setNotifPermission(canUseBrowserNotifications() ? Notification.permission : "unsupported");
     setTwoFactorEnabled(loadAccountPreferences(currentUser.id).twoFactorEnabled);
-    const today = getTodayIsoDate();
+    const today = getMadridTodayIsoDate();
     const nudge = loadCoachNudges().find(
       (n) => (n.athleteId === currentUser.id || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
     );
@@ -103,7 +103,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
       }
     };
     const handleNudgeSync = () => {
-      const today = getTodayIsoDate();
+      const today = getMadridTodayIsoDate();
       const nudge = loadCoachNudges().find(
         (n) => (n.athleteId === currentUser.id || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
       );
@@ -184,8 +184,8 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
 
   // Compute live athlete post-workout & check-in notifications
   const activeAthlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, plannedSets } = resolveActiveSessionContext(state);
-  const todayStr = getTodayIsoDate();
+  const { session, plannedSets, isRestDay } = resolveActiveSessionContext(state);
+  const todayStr = getMadridTodayIsoDate();
   const hasCheckedInToday = hasAthleteCheckedInToday(
     state.checkIns,
     currentUser?.id,
@@ -209,8 +209,8 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
     currentRole === "athlete"
       ? getAthleteReminders({
           completedSets: session.sets.length,
-          plannedSets,
-          sessionStatus: session.status,
+          plannedSets: isRestDay ? 0 : plannedSets,
+          sessionStatus: isRestDay ? "in_progress" : session.status,
           hasCheckedInToday,
           bananaInventory: bananaCount,
           hasCoachNudgeToday: Boolean(activeCoachNudgeName) || hasUnreadCoachChatNudge,

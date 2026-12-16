@@ -6,6 +6,7 @@ import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, Di
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/domains/auth/AuthContext";
+import { resolveHistorySets } from "@/lib/store";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 import { Printer, Download, Share2, Award, Calendar, CheckCircle2 } from "lucide-react";
 
@@ -21,12 +22,13 @@ export function ClientReportModal({ open, onOpenChange, athlete, program }: Clie
   const reportRef = useRef<HTMLDivElement>(null);
   const [reportDateStr, setReportDateStr] = React.useState("");
 
+  const historySets = resolveHistorySets(state);
   const athleteSets = React.useMemo(
     () =>
-      (state.activeSession?.sets || []).filter(
+      historySets.filter(
         (s) => !s.athleteId || s.athleteId === athlete.id
       ),
-    [state.activeSession?.sets, athlete.id]
+    [historySets, athlete.id]
   );
   const topPrs = React.useMemo(
     () => buildPersonalRecordsFromSets(athleteSets).slice(0, 3),

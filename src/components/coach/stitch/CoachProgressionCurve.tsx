@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
+import { resolveHistorySets } from "@/lib/store";
 import { AthleteProfile, Exercise, WorkoutSet } from "@/types";
 import { buildExerciseHistoryFromSets } from "@/lib/workoutAnalytics";
 import {
@@ -114,15 +115,15 @@ export function CoachProgressionCurve() {
     [state.programs, currentAthlete?.assignedProgramId]
   );
 
+  const historySets = resolveHistorySets(state);
   const athleteLiveSets = useMemo(() => {
     if (!currentAthlete) return [];
-    const sets = state.activeSession?.sets || [];
-    return sets.filter(
+    return historySets.filter(
       (s) =>
         s.athleteId === currentAthlete.id ||
         (!s.athleteId && state.activeSession?.athleteId === currentAthlete.id)
     );
-  }, [state.activeSession, currentAthlete]);
+  }, [historySets, state.activeSession?.athleteId, currentAthlete]);
 
   const fullCatalog = useMemo(
     () => mergeExerciseCatalog(state.exercises),

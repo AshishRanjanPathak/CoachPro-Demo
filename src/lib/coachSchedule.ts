@@ -12,8 +12,9 @@ import {
   ProgramDay,
   WeekdayKey,
   WorkoutSession,
+  WorkoutSet,
 } from "@/types";
-import { AppLocale } from "@/lib/i18n";
+import type { AppLocale } from "@/lib/i18n";
 
 export const ALL_WEEKDAYS: WeekdayKey[] = [
   "mon",
@@ -47,6 +48,83 @@ const WEEKDAY_LABELS: Record<
   sat: { shortEn: "Sat", fullEn: "Saturday", shortEs: "Sáb", fullEs: "Sábado" },
   sun: { shortEn: "Sun", fullEn: "Sunday", shortEs: "Dom", fullEs: "Domingo" },
 };
+
+export const CLUB_TIMEZONE = "Europe/Madrid";
+
+export function toCalendarDateIso(
+  input?: string | Date | null,
+  timeZone: string = CLUB_TIMEZONE
+): string {
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+      return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10) : "";
+    }
+    return toCalendarDateIso(parsed, timeZone);
+  }
+
+  const date = input instanceof Date ? input : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  } catch {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+}
+
+export function getMadridTodayIsoDate(date: Date = new Date()): string {
+  return toCalendarDateIso(date, CLUB_TIMEZONE);
+}
+
+export function getMadridWeekdayKey(date: Date = new Date()): WeekdayKey {
+  try {
+    const short = new Intl.DateTimeFormat("en-US", {
+      timeZone: CLUB_TIMEZONE,
+      weekday: "short",
+    })
+      .format(date)
+      .toLowerCase();
+    if (short.startsWith("mon")) return "mon";
+    if (short.startsWith("tue")) return "tue";
+    if (short.startsWith("wed")) return "wed";
+    if (short.startsWith("thu")) return "thu";
+    if (short.startsWith("fri")) return "fri";
+    if (short.startsWith("sat")) return "sat";
+    if (short.startsWith("sun")) return "sun";
+  } catch {
+    // Fallback below
+  }
+  return JS_DAY_TO_WEEKDAY[date.getDay()] || "mon";
+}
+
+export function getWeekdayKeyForIsoDate(isoDate: string): WeekdayKey {
+  const parsed = new Date(`${isoDate.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return getMadridWeekdayKey();
+  return JS_DAY_TO_WEEKDAY[parsed.getUTCDay()] || "mon";
+}
+
+export function filterSetsForDate(
+  sets: WorkoutSet[] | undefined,
+  dateIso: string = getMadridTodayIsoDate()
+): WorkoutSet[] {
+  if (!Array.isArray(sets) || sets.length === 0) return [];
+  return sets.filter(
+    (set) => Boolean(set?.completedAt) && toCalendarDateIso(set.completedAt) === dateIso
+  );
+}
 
 export function getTodayWeekdayKey(date: Date = new Date()): WeekdayKey {
   return JS_DAY_TO_WEEKDAY[date.getDay()] || "mon";
@@ -174,7 +252,7 @@ export function resolveAthleteTodayLog(
   athlete: AthleteProfile,
   activeSession: WorkoutSession,
   prescriptions: ExercisePrescription[],
-  todayIso: string = getTodayIsoDate()
+  todayIso: string = getMadridTodayIsoDate()
 ): {
   logStatus: AthleteDayLogStatus;
   loggedSetsCount: number;
@@ -184,39 +262,33 @@ export function resolveAthleteTodayLog(
   const plannedFromRx = prescriptions.reduce((sum, rx) => sum + (rx.sets || 0), 0);
   const plannedSetsCount = plannedFromRx > 0 ? plannedFromRx : 8;
 
-  // Live session takes precedence for the currently active athlete
-  if (activeSession?.athleteId === athlete.id) {
-    const setsCount = activeSession.sets?.length || 0;
-    const completedToday =
-      activeSession.status === "completed" &&
-      (!activeSession.completedAt || activeSession.completedAt.slice(0, 10) === todayIso);
+  const todaySetsForAthlete = filterSetsForDate(activeSession?.sets, todayIso).filter(
+    (s) => s.athleteId === athlete.id || (!s.athleteId && activeSession?.athleteId === athlete.id)
+  );
+  const setsCount = todaySetsForAthlete.length;
 
-    if (completedToday || athlete.lastWorkoutDate === todayIso && activeSession.status === "completed") {
-      return {
-        logStatus: "completed",
-        loggedSetsCount: Math.max(setsCount, plannedSetsCount),
-        plannedSetsCount,
-        lastExerciseName: activeSession.sets?.[setsCount - 1]?.exerciseName,
-      };
-    }
+  const isTargetSession = activeSession?.athleteId === athlete.id;
+  const completedToday =
+    isTargetSession &&
+    activeSession?.status === "completed" &&
+    Boolean(activeSession.completedAt && toCalendarDateIso(activeSession.completedAt) === todayIso);
 
-    if (setsCount > 0) {
-      return {
-        logStatus: "logged_partial",
-        loggedSetsCount: setsCount,
-        plannedSetsCount,
-        lastExerciseName: activeSession.sets?.[setsCount - 1]?.exerciseName,
-      };
-    }
-  }
-
-  // Other athletes: compare lastWorkoutDate against today
-  if (athlete.lastWorkoutDate === todayIso) {
+  if (completedToday || athlete.lastWorkoutDate === todayIso) {
     return {
       logStatus: "completed",
-      loggedSetsCount: plannedSetsCount,
+      loggedSetsCount: Math.max(setsCount, plannedSetsCount),
       plannedSetsCount,
-      lastExerciseName: prescriptions[0]?.exerciseName,
+      lastExerciseName:
+        todaySetsForAthlete[setsCount - 1]?.exerciseName || prescriptions[0]?.exerciseName,
+    };
+  }
+
+  if (setsCount > 0) {
+    return {
+      logStatus: setsCount >= plannedSetsCount ? "completed" : "logged_partial",
+      loggedSetsCount: setsCount,
+      plannedSetsCount,
+      lastExerciseName: todaySetsForAthlete[setsCount - 1]?.exerciseName,
     };
   }
 
@@ -232,7 +304,7 @@ export function getScheduledSessionsForWeekday(
   programs: Program[],
   activeSession: WorkoutSession,
   weekday: WeekdayKey,
-  todayIso: string = getTodayIsoDate()
+  todayIso: string = getMadridTodayIsoDate()
 ): ScheduledAthleteSession[] {
   const sessions: ScheduledAthleteSession[] = [];
 
@@ -283,22 +355,24 @@ export function getAthletesLoggedOrCompletedToday(
   athletes: AthleteProfile[],
   programs: Program[],
   activeSession: WorkoutSession,
-  todayIso: string = getTodayIsoDate()
+  todayIso: string = getMadridTodayIsoDate()
 ): ScheduledAthleteSession[] {
   const results: ScheduledAthleteSession[] = [];
+  const todayWeekday = getWeekdayKeyForIsoDate(todayIso);
 
   for (const athlete of athletes) {
     const program =
       programs.find((p) => p.id === athlete.assignedProgramId) || programs[0];
-    const defaultDay = program?.days?.[0];
-    const prescriptions = defaultDay?.prescriptions || [];
+    const scheduledMatch = resolveAthleteSessionForWeekday(athlete, programs, todayWeekday);
+    const resolvedDay = scheduledMatch?.programDay || program?.days?.[0];
+    const prescriptions = scheduledMatch ? scheduledMatch.prescriptions : [];
     const log = resolveAthleteTodayLog(athlete, activeSession, prescriptions, todayIso);
 
     if (log.logStatus === "completed" || log.logStatus === "logged_partial") {
       results.push({
         athlete,
-        program,
-        programDay: defaultDay,
+        program: scheduledMatch?.program || program,
+        programDay: resolvedDay,
         prescriptions,
         ...log,
       });

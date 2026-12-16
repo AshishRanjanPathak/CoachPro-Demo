@@ -15,8 +15,8 @@ import {
   CoachNudgeRecord,
   dismissCoachNudgeForAthlete,
   getCurrentWeekDates,
-  getTodayIsoDate,
-  getTodayWeekdayKey,
+  getMadridTodayIsoDate,
+  getMadridWeekdayKey,
   getWeekdayLabel,
   loadCoachNudges,
 } from "@/lib/coachSchedule";
@@ -77,7 +77,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   const { locale, isEs, tx } = useLanguage();
 
   const athlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, program, prescriptions, plannedSets } = resolveActiveSessionContext(state);
+  const { session, program, prescriptions, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const [companion, setCompanion] = useState(loadCompanionState);
   const [coachNudge, setCoachNudge] = useState<CoachNudgeRecord | null>(null);
@@ -100,14 +100,14 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
 
   const sessionCardRef = useRef<HTMLElement | null>(null);
 
-  const todayIso = useMemo(() => getTodayIsoDate(), []);
-  const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
+  const todayIso = useMemo(() => getMadridTodayIsoDate(), []);
+  const todayWeekday = useMemo(() => getMadridWeekdayKey(), []);
   const weekDates = useMemo(() => getCurrentWeekDates(new Date(), locale), [locale]);
 
   useEffect(() => {
     const syncCompanion = () => setCompanion(loadCompanionState());
     const syncNudge = () => {
-      const today = getTodayIsoDate();
+      const today = getMadridTodayIsoDate();
       const athId = athlete?.id || currentUser?.id || "usr-athlete-1";
       const match = loadCoachNudges().find(
         (n) => (n.athleteId === athId || n.athleteId === "usr-athlete-1") && n.date === today && !n.dismissed
@@ -126,14 +126,15 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   }, [athlete?.id, currentUser?.id]);
 
   const completedSets = session.sets.length;
-  const isCompleted =
-    session.status === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
   const hasCheckedInToday = hasAthleteCheckedInToday(
     state.checkIns,
     currentUser?.id,
     athlete?.id,
     todayIso
   );
+  const isCompleted = isRestDay
+    ? restDayConfirmed || hasCheckedInToday || completedSets > 0
+    : session.status === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
 
   const pathNodes = useMemo(
     () =>
@@ -142,13 +143,14 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         program,
         session,
         plannedSets,
+        isRestDay,
         hasCheckedInToday,
         companion,
         weekDates,
         todayWeekday,
         locale,
       }),
-    [athlete, program, session, plannedSets, hasCheckedInToday, companion, weekDates, todayWeekday, locale]
+    [athlete, program, session, plannedSets, isRestDay, hasCheckedInToday, companion, weekDates, todayWeekday, locale]
   );
 
   const flashBanner = (msg: string) => {
@@ -608,16 +610,22 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-warning">
-              {tx("TODAY'S SESSION", "SESIÓN DE HOY")}
+              {isRestDay
+                ? tx("RECOVERY DAY", "DÍA DE DESCANSO")
+                : tx("TODAY'S SESSION", "SESIÓN DE HOY")}
             </span>
             <h2 className="text-base sm:text-lg font-extrabold text-foreground mt-0.5 leading-snug">
-              {session.dayName || tx("Lower Body Strength: Squat Focus", "Fuerza Tren Inferior")}
+              {isRestDay
+                ? tx("Rest & Recovery Day", "Día de Descanso y Recuperación")
+                : session.dayName || tx("Lower Body Strength: Squat Focus", "Fuerza Tren Inferior")}
             </h2>
           </div>
-          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary border border-border shrink-0">
-            <Clock className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
-            <span className="text-xs font-mono text-foreground tabular-nums">~{estMinutes}m</span>
-          </div>
+          {!isRestDay && (
+            <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary border border-border shrink-0">
+              <Clock className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
+              <span className="text-xs font-mono text-foreground tabular-nums">~{estMinutes}m</span>
+            </div>
+          )}
         </div>
 
         {/* Reward Strip */}
@@ -625,17 +633,37 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
           <div className="flex items-center gap-1.5">
             <Zap className="w-4 h-4 text-warning fill-warning" aria-hidden="true" />
             <span className="text-xs font-bold text-foreground tabular-nums">
-              +50 XP • +2 {tx("Bananas", "Plátanos")} 🍌
+              {isRestDay
+                ? tx("+25 XP • Streak Protection", "+25 XP • Protege tu Racha")
+                : `+50 XP • +2 ${tx("Bananas", "Plátanos")} 🍌`}
             </span>
           </div>
           <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
-            {completedSets}/{plannedSets} {tx("sets", "series")}
+            {isRestDay
+              ? completedSets > 0
+                ? `${completedSets} ${tx("bonus sets", "series extra")}`
+                : isCompleted
+                  ? tx("Protected ✓", "Protegido ✓")
+                  : tx("Recovery", "Recuperación")
+              : `${completedSets}/${plannedSets} ${tx("sets", "series")}`}
           </span>
         </div>
 
-        {/* Prescribed Exercises Preview (Tap any exercise for 2-pose RepDB form guide!) */}
+        {/* Prescribed Exercises Preview or Rest Day Explanation */}
         <div className="divide-y divide-border bg-secondary/30 rounded-xl border border-border overflow-hidden">
-          {prescriptions.map((rx, idx) => {
+          {prescriptions.length === 0 ? (
+            <div className="p-4 text-center text-xs text-muted-foreground leading-relaxed">
+              {isRestDay
+                ? tx(
+                    "No lifting session scheduled today. Confirm Active Rest below to protect your streak, or log any optional extra sets.",
+                    "Hoy no tienes entreno pautado. Confirma Descanso Activo abajo para proteger tu racha o registra cualquier ejercicio extra."
+                  )
+                : tx(
+                    "No exercises configured for today's block yet. Tap Log Another Exercise to record any lifts.",
+                    "No hay ejercicios configurados en este día aún. Toca Registrar Otro Ejercicio para anotar tus series."
+                  )}
+            </div>
+          ) : prescriptions.map((rx, idx) => {
             const doneCount = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
             const rxDone = doneCount >= rx.sets;
             return (
@@ -668,33 +696,55 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
 
         {/* Action CTAs */}
         <div className="space-y-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setLessonVictoryMode(isCompleted);
-              setLessonOpen(true);
-            }}
-            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-primary text-primary-foreground font-extrabold text-sm border-b-4 border-neutral-400 dark:border-neutral-300 active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-            <span>
-              {isCompleted
-                ? tx("Review Completed Workout", "Ver Entreno Completado")
-                : completedSets > 0
-                  ? tx("Continue Guided Workout", "Seguir Entreno Guiado")
-                  : tx("Start Guided Workout", "Empezar Entreno Guiado")}
-            </span>
-          </button>
-
-          {!isCompleted && (
+          {isRestDay && prescriptions.length === 0 ? (
             <button
               type="button"
-              onClick={handleDoneAsPlanned}
-              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              onClick={handleRestDay}
+              disabled={restDayConfirmed || hasCheckedInToday}
+              className={`w-full min-h-[48px] px-4 py-3 rounded-xl font-extrabold text-sm border-b-4 active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 ${
+                restDayConfirmed || hasCheckedInToday
+                  ? "bg-[#00b954]/20 text-emerald-400 border-[#005321] cursor-default"
+                  : "bg-primary text-primary-foreground border-neutral-400 dark:border-neutral-300 cursor-pointer"
+              }`}
             >
-              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-              <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
+              <Footprints className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {restDayConfirmed || hasCheckedInToday
+                  ? tx("Active Rest Confirmed ✓", "Descanso Activo Confirmado ✓")
+                  : tx("Confirm Active Rest (+25 XP)", "Confirmar Descanso Activo (+25 XP)")}
+              </span>
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setLessonVictoryMode(isCompleted);
+                  setLessonOpen(true);
+                }}
+                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-primary text-primary-foreground font-extrabold text-sm border-b-4 border-neutral-400 dark:border-neutral-300 active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                <span>
+                  {isCompleted
+                    ? tx("Review Completed Workout", "Ver Entreno Completado")
+                    : completedSets > 0
+                      ? tx("Continue Guided Workout", "Seguir Entreno Guiado")
+                      : tx("Start Guided Workout", "Empezar Entreno Guiado")}
+                </span>
+              </button>
+
+              {!isCompleted && plannedSets > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDoneAsPlanned}
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                  <span>{tx("Done as Planned", "Hecho Según Plan")}</span>
+                </button>
+              )}
+            </>
           )}
 
           <button

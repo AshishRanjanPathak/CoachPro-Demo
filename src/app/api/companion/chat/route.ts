@@ -8,10 +8,12 @@ import { BONOBO_SYSTEM_INSTRUCTION, sanitizeAiOutput, validateGymContext } from 
 import { parseBonoboNaturalLanguage } from "@/lib/bonoboNlp";
 import { DAILY_AI_REQUEST_LIMIT } from "@/lib/aiQuota";
 import { getExerciseIndex } from "@/lib/exercises";
+import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import { bonoboChatPatchSchema } from "@/lib/schemas";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
 import {
   appendBonoboChatTurnToPostgres,
+  countBonoboUserMessagesTodayInPostgres,
   fetchBonoboChatHistoryFromPostgres,
   updateBonoboChatMessageStatusInPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
@@ -44,22 +46,36 @@ export const GET = withApiHandler(
       );
     }
 
-    const todayUtc = new Date().toISOString().slice(0, 10);
-    const dailyQuotaKey = `ai_daily_${session.userId}_${todayUtc}`;
-    const peeked = await peekDistributedRateLimit(dailyQuotaKey, {
-      maxRequests: DAILY_AI_REQUEST_LIMIT,
-      windowMs: 24 * 60 * 60 * 1000,
-    });
+    const todayIso = getMadridTodayIsoDate();
+    const dailyQuotaKey = `ai_daily_${session.userId}_${todayIso}`;
+    const [peeked, messages, dbUsedToday] = await Promise.all([
+      peekDistributedRateLimit(dailyQuotaKey, {
+        maxRequests: DAILY_AI_REQUEST_LIMIT,
+        windowMs: 24 * 60 * 60 * 1000,
+      }),
+      isDatabaseConfigured()
+        ? fetchBonoboChatHistoryFromPostgres(session, 60).catch((err) => {
+            console.error("[BonoboChat GET] Failed to fetch history:", err);
+            return [];
+          })
+        : Promise.resolve([]),
+      isDatabaseConfigured()
+        ? countBonoboUserMessagesTodayInPostgres(session, todayIso).catch((err) => {
+            console.error("[BonoboChat GET] Failed to count daily quota:", err);
+            return 0;
+          })
+        : Promise.resolve(0),
+    ]);
 
-    const messages = isDatabaseConfigured()
-      ? await fetchBonoboChatHistoryFromPostgres(session, 60)
-      : [];
+    const redisUsedToday = Math.max(0, DAILY_AI_REQUEST_LIMIT - peeked.remaining);
+    const durableUsedToday = Math.max(dbUsedToday, redisUsedToday);
+    const remaining = Math.max(0, DAILY_AI_REQUEST_LIMIT - durableUsedToday);
 
     return apiSuccess(
       {
         messages,
         quota: {
-          remaining: peeked.remaining,
+          remaining,
           limit: DAILY_AI_REQUEST_LIMIT,
         },
       },
@@ -107,8 +123,26 @@ export const POST = withApiHandler(
       );
     }
 
-    const todayUtc = new Date().toISOString().slice(0, 10);
-    const dailyQuotaKey = `ai_daily_${session.userId}_${todayUtc}`;
+    const todayIso = getMadridTodayIsoDate();
+    const dailyQuotaKey = `ai_daily_${session.userId}_${todayIso}`;
+    const dbUsedBefore = isDatabaseConfigured()
+      ? await countBonoboUserMessagesTodayInPostgres(session, todayIso).catch((err) => {
+          console.error("[BonoboChat POST] Daily quota count failed:", err);
+          return 0;
+        })
+      : 0;
+
+    if (dbUsedBefore >= DAILY_AI_REQUEST_LIMIT) {
+      return apiError(
+        `Daily AI limit reached (${DAILY_AI_REQUEST_LIMIT}/${DAILY_AI_REQUEST_LIMIT}). Your quota resets tomorrow. Rest up! 🍌`,
+        "DAILY_LIMIT_EXCEEDED",
+        429,
+        requestId,
+        { remaining: 0, limit: DAILY_AI_REQUEST_LIMIT },
+        startTime
+      );
+    }
+
     const dailyLimit = await checkDistributedRateLimit(dailyQuotaKey, {
       maxRequests: DAILY_AI_REQUEST_LIMIT,
       windowMs: 24 * 60 * 60 * 1000,
@@ -130,22 +164,40 @@ export const POST = withApiHandler(
       const safeRedirect =
         guardrail.cannedRedirect ||
         "Let's keep our chat focused on your training, recovery, and nutrition!";
-      const persisted = isDatabaseConfigured()
-        ? await appendBonoboChatTurnToPostgres({
+      let persisted: { userMessageId: string; replyMessageId: string } | null = null;
+      if (isDatabaseConfigured()) {
+        try {
+          persisted = await appendBonoboChatTurnToPostgres({
             session,
             userText: message,
             bonoboReply: safeRedirect,
             nlpResult: null,
             source: "guardrail_intercept",
-          }).catch(() => null)
-        : null;
+          });
+        } catch (err) {
+          console.error("[BonoboChat POST] Guardrail persistence failed:", err);
+          return apiError(
+            "Unable to save chat turn right now. Please try again.",
+            "CHAT_PERSISTENCE_FAILED",
+            503,
+            requestId,
+            undefined,
+            startTime
+          );
+        }
+      }
+
+      const redisUsedAfter = Math.max(0, DAILY_AI_REQUEST_LIMIT - dailyLimit.remaining);
+      const durableUsedAfter = isDatabaseConfigured()
+        ? Math.max(dbUsedBefore + (persisted ? 1 : 0), redisUsedAfter)
+        : redisUsedAfter;
 
       return apiSuccess(
         {
           reply: safeRedirect,
           intent: "out_of_context",
           quota: {
-            remaining: dailyLimit.remaining,
+            remaining: Math.max(0, DAILY_AI_REQUEST_LIMIT - durableUsedAfter),
             limit: DAILY_AI_REQUEST_LIMIT,
           },
           structuredAction: null,
@@ -231,15 +283,48 @@ export const POST = withApiHandler(
 
     aiReply = sanitizeAiOutput(aiReply) || "Let's stay focused on your training and recovery!";
 
-    const persisted = isDatabaseConfigured()
-      ? await appendBonoboChatTurnToPostgres({
+    let persisted: { userMessageId: string; replyMessageId: string } | null = null;
+    if (isDatabaseConfigured()) {
+      try {
+        persisted = await appendBonoboChatTurnToPostgres({
           session,
           userText: message,
           bonoboReply: aiReply,
           nlpResult: structuredNlp as unknown as Record<string, unknown>,
           source,
-        }).catch(() => null)
-      : null;
+        });
+      } catch (persistErr) {
+        console.error("[BonoboChat POST] Chat turn persistence failed:", persistErr);
+        return apiError(
+          "Unable to save chat turn right now. Please try again.",
+          "CHAT_PERSISTENCE_FAILED",
+          503,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
+
+      if (!persisted) {
+        console.error("[BonoboChat POST] Could not resolve PostgreSQL user UUID for session", {
+          userId: session.userId,
+          role: session.role,
+        });
+        return apiError(
+          "Account persistence record unavailable. Please sign out and sign back in.",
+          "CHAT_PERSISTENCE_USER_MISSING",
+          503,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
+    }
+
+    const redisUsedAfter = Math.max(0, DAILY_AI_REQUEST_LIMIT - dailyLimit.remaining);
+    const durableUsedAfter = isDatabaseConfigured()
+      ? Math.max(dbUsedBefore + (persisted ? 1 : 0), redisUsedAfter)
+      : redisUsedAfter;
 
     return apiSuccess(
       {
@@ -247,7 +332,7 @@ export const POST = withApiHandler(
         intent: structuredNlp.intent,
         structuredAction: structuredNlp,
         quota: {
-          remaining: dailyLimit.remaining,
+          remaining: Math.max(0, DAILY_AI_REQUEST_LIMIT - durableUsedAfter),
           limit: DAILY_AI_REQUEST_LIMIT,
         },
         source,
@@ -259,8 +344,7 @@ export const POST = withApiHandler(
     );
   },
   {
-    rateLimit: { maxRequests: 10, windowMs: 60 * 1000 },
-    botProtection: true,
+    rateLimit: { maxRequests: 15, windowMs: 60 * 1000 },
   }
 );
 

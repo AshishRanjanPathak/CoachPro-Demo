@@ -28,7 +28,7 @@ export function AthleteCoachHubView({
   const { tx } = useLanguage();
 
   const athlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, plannedSets } = resolveActiveSessionContext(state);
+  const { session, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const [section, setSection] = useState<CoachHubSection>(initialSection);
   const [prevInitialSection, setPrevInitialSection] = useState<CoachHubSection>(initialSection);
@@ -46,7 +46,7 @@ export function AthleteCoachHubView({
   }, []);
 
   const todayCompleted =
-    session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
+    !isRestDay && (session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets));
   const streakDays = athlete?.currentStreakDays ?? 0;
   const unreadCoachMessages = (state.messages || []).filter(
     (m) => !m.isRead && m.recipientId === currentUser?.id

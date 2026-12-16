@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { buildAthleteDailyQuests } from "@/lib/athleteQuests";
-import { getTodayIsoDate } from "@/lib/coachSchedule";
+import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import {
   addCompanionXp,
   buyStreakFreezeWithBananas,
@@ -207,7 +207,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
   const { state, currentUser } = useAuth();
   const { locale, isEs, tx } = useLanguage();
   const athlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, program, plannedSets } = resolveActiveSessionContext(state);
+  const { session, program, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const [companion, setCompanion] = useState(loadCompanionState);
   const [quoteIndex, setQuoteIndex] = useState(0);
@@ -218,7 +218,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
   const [bonoboOpen, setBonoboOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const todayIso = useMemo(() => getMadridTodayIsoDate(), []);
 
   useEffect(() => {
     const sync = () => setCompanion(loadCompanionState());
@@ -240,11 +240,12 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
         completedSets: session.sets.length,
         plannedSets,
         sessionStatus: session.status,
+        isRestDay,
         hasCheckedInToday,
         hasHydratedToday: companion.hasHydratedToday,
         locale,
       }),
-    [session.sets.length, plannedSets, session.status, hasCheckedInToday, companion.hasHydratedToday, locale]
+    [session.sets.length, plannedSets, session.status, isRestDay, hasCheckedInToday, companion.hasHydratedToday, locale]
   );
 
   const completedQuestsCount = quests.filter((q) => q.completed).length;

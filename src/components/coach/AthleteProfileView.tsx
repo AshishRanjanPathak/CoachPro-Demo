@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AthleteProfile, Program, ProgramDay, ExercisePrescription } from "@/types";
 import { useAuth } from "@/domains/auth/AuthContext";
+import { resolveActiveSessionContext, resolveHistorySets } from "@/lib/store";
 import { soundController } from "@/lib/audio";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -377,16 +378,20 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
             </CardHeader>
             <CardContent className="space-y-3">
               {(() => {
-                const athleteSets = state.activeSession.sets.filter(
+                const athleteSets = resolveHistorySets(state).filter(
                   (set) =>
                     set.athleteId === athlete.id ||
                     (!set.athleteId && state.activeSession.athleteId === athlete.id)
                 );
+                const athleteDayCtx = resolveActiveSessionContext({
+                  ...state,
+                  activeSession: { ...state.activeSession, athleteId: athlete.id },
+                });
                 return athleteSets.length > 0 ? (
                 <div className="border border-border rounded-lg overflow-hidden">
                   <div className="p-3 bg-secondary/60 border-b border-border flex justify-between items-center text-xs">
-                    <span className="font-semibold text-foreground">{state.activeSession.dayName}</span>
-                    <span className="text-muted-foreground">Recent Session</span>
+                    <span className="font-semibold text-foreground">{athleteDayCtx.session.dayName}</span>
+                    <span className="text-muted-foreground">Recorded Sets</span>
                   </div>
                   <div className="divide-y divide-border">
                     {athleteSets.map((set) => (

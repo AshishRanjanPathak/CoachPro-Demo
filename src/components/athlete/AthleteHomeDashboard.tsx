@@ -44,7 +44,7 @@ import {
 import {
   loadCoachNudges,
   dismissCoachNudgeForAthlete,
-  getTodayIsoDate,
+  getMadridTodayIsoDate,
   CoachNudgeRecord,
 } from "@/lib/coachSchedule";
 import { triggerOptimizedConfetti } from "@/lib/performance";
@@ -64,12 +64,12 @@ export function AthleteHomeDashboard({
 
   // Resolve active athlete and session/program safely
   const athlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, program, prescriptions, plannedSets } = resolveActiveSessionContext(state);
+  const { session, program, prescriptions, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
   // Workout set calculations (folds CoachBuddy workout progress into Today's Session)
   const completedSets = session.sets.length;
   const remainingSets = Math.max(0, plannedSets - completedSets);
-  const isCompleted = plannedSets > 0 && completedSets >= plannedSets;
+  const isCompleted = !isRestDay && (session.status === "completed" || (plannedSets > 0 && completedSets >= plannedSets));
   const isInProgress = completedSets > 0 && !isCompleted;
 
   // Modals & companion state
@@ -87,7 +87,7 @@ export function AthleteHomeDashboard({
   useEffect(() => {
     setDismissedReminders(loadDismissedReminderIds());
     const syncNudge = () => {
-      const todayIso = getTodayIsoDate();
+      const todayIso = getMadridTodayIsoDate();
       const match = loadCoachNudges().find(
         (n) =>
           (n.athleteId === (athlete?.id || currentUser?.id || "usr-athlete-1") ||
