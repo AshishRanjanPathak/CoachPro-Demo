@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { AthleteProfile, Program, ProgramDay, ExercisePrescription } from "@/types";
+import { AthleteProfile, Program, ProgramDay, ExercisePrescription, WeekdayKey } from "@/types";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext, resolveHistorySets } from "@/lib/store";
+import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel } from "@/lib/coachSchedule";
+import { getExerciseIndex } from "@/lib/exercises";
+import { useLanguage } from "@/lib/i18n";
 import { soundController } from "@/lib/audio";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -26,7 +29,8 @@ import {
   Copy,
   Dumbbell,
   Clock,
-  X
+  X,
+  Edit3
 } from "lucide-react";
 
 interface AthleteProfileViewProps {
@@ -35,14 +39,23 @@ interface AthleteProfileViewProps {
 }
 
 export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProfileViewProps) {
-  const { state, addProgram, addCoachNote, updateAthleteStatus, updateAthleteProfile, resolveInjury, currentUser } = useAuth();
+  const { state, addProgram, updateProgram, addCoachNote, updateAthleteStatus, updateAthleteProfile, resolveInjury, currentUser } = useAuth();
+  const { locale } = useLanguage();
   const athlete = state.athletes.find((a) => a.id === athleteProp.id) || athleteProp;
+  const fullExerciseOptions = React.useMemo(() => {
+    const repDb = getExerciseIndex();
+    return [
+      ...state.exercises,
+      ...repDb.filter((r) => !state.exercises.some((e) => e.id === r.id || e.name === r.name)),
+    ];
+  }, [state.exercises]);
   const [reportOpen, setReportOpen] = useState(false);
   const [noteContent, setNoteContent] = useState("");
   const [isPrivateNote, setIsPrivateNote] = useState(false);
 
   // Custom program builder modal state
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null);
   const [customTitle, setCustomTitle] = useState("");
   const [customDescription, setCustomDescription] = useState("");
   const [customWeeks, setCustomWeeks] = useState(4);
@@ -54,8 +67,25 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
   const program = state.programs.find(p => p.id === athlete.assignedProgramId);
   const notes = state.notes.filter(n => n.athleteId === athlete.id);
 
+  const handleOpenEditAssigned = (assignedProg: Program) => {
+    soundController.playPop();
+    setEditingProgramId(assignedProg.id);
+    setCustomTitle(assignedProg.title);
+    setCustomDescription(assignedProg.description);
+    setCustomWeeks(assignedProg.targetWeeks);
+    setCustomLevel(assignedProg.level);
+    const editableDays: ProgramDay[] = assignedProg.days.map((d) => ({
+      ...d,
+      prescriptions: d.prescriptions.map((rx) => ({ ...rx })),
+    }));
+    setCustomDays(editableDays);
+    if (editableDays.length > 0) setActiveCustomDayId(editableDays[0].id);
+    setIsCustomModalOpen(true);
+  };
+
   const handleOpenCustomBuilder = (baseProgram?: Program) => {
     soundController.playPop();
+    setEditingProgramId(null);
     if (baseProgram) {
       setCustomTitle(`${athlete.name} - ${baseProgram.title}`);
       setCustomDescription(`Tailored for ${athlete.trainingGoal}. Adapted from ${baseProgram.title}.`);
@@ -82,6 +112,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
           id: defaultDayId,
           name: "Day 1: Strength Focus",
           dayNumber: 1,
+          weekdays: ["mon", "thu"],
           prescriptions: [
             {
               id: `crx-${Date.now()}-1`,
@@ -105,10 +136,12 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     soundController.playPop();
     const nextNum = customDays.length + 1;
     const newDayId = `cday-${Date.now()}-${nextNum}`;
+    const defaultWd: WeekdayKey = ALL_WEEKDAYS[(nextNum - 1) % ALL_WEEKDAYS.length];
     const newDay: ProgramDay = {
       id: newDayId,
       name: `Day ${nextNum}: Power & Technique`,
       dayNumber: nextNum,
+      weekdays: [defaultWd],
       prescriptions: [
         {
           id: `crx-${Date.now()}`,
@@ -176,8 +209,8 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     e.preventDefault();
     if (!customTitle.trim()) return;
 
-    const newProg: Program = {
-      id: `prog-custom-${Date.now()}`,
+    const targetProg: Program = {
+      id: editingProgramId || `prog-custom-${Date.now()}`,
       title: customTitle.trim(),
       description: customDescription.trim() || `Tailored custom program for ${athlete.name}.`,
       coachId: currentUser.id,
@@ -186,16 +219,27 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
       level: customLevel,
       days: customDays
     };
+    const programWeekdays = extractProgramWeekdays(targetProg);
 
-    addProgram(newProg);
-    updateAthleteProfile(athlete.id, {
-      assignedProgramId: newProg.id,
-      assignedProgramTitle: newProg.title
-    });
+    if (editingProgramId) {
+      updateProgram(targetProg);
+    } else {
+      addProgram(targetProg);
+      updateAthleteProfile(athlete.id, {
+        assignedProgramId: targetProg.id,
+        assignedProgramTitle: targetProg.title,
+        ...(programWeekdays.length > 0 ? { scheduledWeekdays: programWeekdays } : {}),
+      });
+    }
 
     soundController.playLevelUp();
     setIsCustomModalOpen(false);
-    setCustomSuccessNotice(`Custom program "${newProg.title}" successfully created and assigned to ${athlete.name}!`);
+    setEditingProgramId(null);
+    setCustomSuccessNotice(
+      editingProgramId
+        ? `Updated "${targetProg.title}"! ${athlete.name}'s daily exercises now match the updated plan.`
+        : `Custom program "${targetProg.title}" successfully created and assigned to ${athlete.name}!`
+    );
     setTimeout(() => setCustomSuccessNotice(null), 4000);
   };
 
@@ -499,6 +543,18 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                       type="button"
                       variant="outline"
                       size="sm"
+                      onClick={() => handleOpenEditAssigned(program)}
+                      className="text-xs gap-1.5 h-8 font-semibold cursor-pointer"
+                      title="Edit exercises, loads, sets, or weekdays directly"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit Plan</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
                       onClick={() => handleOpenCustomBuilder(program)}
                       className="text-xs gap-1.5 h-8 font-semibold cursor-pointer border-brand/30 text-brand hover:bg-brand/10"
                       title="Clone this program into a tailored version for this athlete"
@@ -537,9 +593,57 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                 </div>
               </CardHeader>
               <CardContent className="space-y-4 pt-4">
+                {/* Per-Athlete Weekly Schedule Toggle (persisted to Postgres dias_sesion) */}
+                <div className="p-3 rounded-xl border border-border bg-secondary/20 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Athlete Training Weekdays:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ALL_WEEKDAYS.map((wd) => {
+                      const currentDaysList =
+                        athlete.scheduledWeekdays && athlete.scheduledWeekdays.length > 0
+                          ? athlete.scheduledWeekdays
+                          : [];
+                      const active = currentDaysList.includes(wd);
+                      return (
+                        <button
+                          key={wd}
+                          type="button"
+                          onClick={() => {
+                            soundController.playPop();
+                            const nextDays = active
+                              ? currentDaysList.filter((d) => d !== wd)
+                              : ALL_WEEKDAYS.filter(
+                                  (d) => d === wd || currentDaysList.includes(d)
+                                );
+                            if (nextDays.length === 0) return;
+                            void updateAthleteProfile(athlete.id, {
+                              scheduledWeekdays: nextDays,
+                            });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-card text-muted-foreground border-border hover:text-foreground"
+                          }`}
+                        >
+                          {getWeekdayLabel(wd, locale, "short")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {program.days.map((day) => (
                   <div key={day.id} className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">{day.name}</h4>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">{day.name}</h4>
+                      {day.weekdays && day.weekdays.length > 0 && (
+                        <span className="text-[10px] font-mono text-muted-foreground">
+                          {day.weekdays.map((wd) => getWeekdayLabel(wd, locale, "short")).join(" · ")}
+                        </span>
+                      )}
+                    </div>
                     <div className="space-y-1.5">
                       {day.prescriptions.map((rx) => (
                         <div key={rx.id} className="flex justify-between items-center text-xs p-2 rounded-lg bg-card border border-border">
@@ -584,9 +688,13 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                       onChange={(e) => {
                         const selProg = state.programs.find(p => p.id === e.target.value);
                         if (selProg) {
+                          const progDays = extractProgramWeekdays(selProg);
                           updateAthleteProfile(athlete.id, {
                             assignedProgramId: selProg.id,
-                            assignedProgramTitle: selProg.title
+                            assignedProgramTitle: selProg.title,
+                            ...(selProg.id !== "prog-1" && progDays.length > 0
+                              ? { scheduledWeekdays: progDays }
+                              : {}),
                           });
                           soundController.playLevelUp();
                         }
@@ -814,6 +922,41 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                       </div>
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mr-1">
+                        Runs on:
+                      </span>
+                      {ALL_WEEKDAYS.map((wd) => {
+                        const active = (currentCustomDay.weekdays || []).includes(wd);
+                        return (
+                          <button
+                            key={wd}
+                            type="button"
+                            onClick={() => {
+                              soundController.playPop();
+                              setCustomDays((prev) =>
+                                prev.map((d) => {
+                                  if (d.id !== currentCustomDay.id) return d;
+                                  const list = d.weekdays || [];
+                                  const next = list.includes(wd)
+                                    ? list.filter((w) => w !== wd)
+                                    : [...list, wd];
+                                  return { ...d, weekdays: next };
+                                })
+                              );
+                            }}
+                            className={`px-2 py-1 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
+                              active
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-card text-muted-foreground border-border hover:text-foreground"
+                            }`}
+                          >
+                            {getWeekdayLabel(wd, locale, "short")}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     {/* Prescriptions List */}
                     <div className="space-y-2">
                       {currentCustomDay.prescriptions.map((rx) => (
@@ -825,7 +968,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                             <select
                               value={rx.exerciseId}
                               onChange={(e) => {
-                                const ex = state.exercises.find(x => x.id === e.target.value);
+                                const ex = fullExerciseOptions.find(x => x.id === e.target.value);
                                 if (!ex) return;
                                 setCustomDays(days =>
                                   days.map(d =>
@@ -842,9 +985,12 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                               }}
                               className="text-xs font-semibold bg-secondary text-foreground border border-border rounded-md px-2 py-1 w-full truncate"
                             >
-                              {state.exercises.map(ex => (
+                              {fullExerciseOptions.slice(0, 120).map(ex => (
                                 <option key={ex.id} value={ex.id}>{ex.name}</option>
                               ))}
+                              {!fullExerciseOptions.slice(0, 120).some(ex => ex.id === rx.exerciseId) && (
+                                <option value={rx.exerciseId}>{rx.exerciseName}</option>
+                              )}
                             </select>
                           </div>
 

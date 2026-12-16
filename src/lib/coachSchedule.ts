@@ -201,19 +201,27 @@ export interface ScheduledAthleteSession {
   lastExerciseName?: string;
 }
 
-export function getAthleteActiveWeekdays(
-  athlete: AthleteProfile,
-  program?: Program
-): WeekdayKey[] {
-  if (Array.isArray(athlete.scheduledWeekdays) && athlete.scheduledWeekdays.length > 0) {
-    return athlete.scheduledWeekdays;
-  }
+export function extractProgramWeekdays(program?: Program): WeekdayKey[] {
   const dayTags = new Set<WeekdayKey>();
   program?.days?.forEach((d) => {
     d.weekdays?.forEach((w) => dayTags.add(w));
   });
-  if (dayTags.size > 0) {
-    return ALL_WEEKDAYS.filter((w) => dayTags.has(w));
+  return ALL_WEEKDAYS.filter((w) => dayTags.has(w));
+}
+
+export function getAthleteActiveWeekdays(
+  athlete: AthleteProfile,
+  program?: Program
+): WeekdayKey[] {
+  const programWeekdays = extractProgramWeekdays(program);
+  if (program?.id && program.id !== "prog-1" && programWeekdays.length > 0) {
+    return programWeekdays;
+  }
+  if (Array.isArray(athlete.scheduledWeekdays) && athlete.scheduledWeekdays.length > 0) {
+    return athlete.scheduledWeekdays;
+  }
+  if (programWeekdays.length > 0) {
+    return programWeekdays;
   }
   return ["mon", "wed", "fri"];
 }

@@ -37,6 +37,7 @@ import type {
   Message,
   Program,
   ProgramDay,
+  WeekdayKey,
   WorkoutSet,
 } from "@/types";
 import { ensureExtendedBackendSchema } from "./ensureSchema";
@@ -383,6 +384,7 @@ export async function persistAthleteProfileToPostgres(params: {
   squad: string;
   status: "active" | "needs_attention" | "inactive";
   assignedProgramId: string;
+  scheduledWeekdays?: WeekdayKey[];
 } | null> {
   await ensureExtendedBackendSchema();
   const resolved = await resolveAthleteUuidForPostgres(
@@ -399,6 +401,7 @@ export async function persistAthleteProfileToPostgres(params: {
     squad?: string;
     estatus?: string;
     assignedProgramId?: string;
+    diasSesion?: string;
   } = {};
 
   if (typeof params.updates.weightKg === "number" && Number.isFinite(params.updates.weightKg)) {
@@ -420,8 +423,12 @@ export async function persistAthleteProfileToPostgres(params: {
     if (params.updates.status) {
       patch.estatus = params.updates.status;
     }
-    if (params.updates.assignedProgramId) {
+    if (typeof params.updates.assignedProgramId === "string") {
       patch.assignedProgramId = params.updates.assignedProgramId.trim().slice(0, 80);
+    }
+    if (Array.isArray(params.updates.scheduledWeekdays)) {
+      const cleanDays = Array.from(new Set(params.updates.scheduledWeekdays));
+      patch.diasSesion = cleanDays.join(",");
     }
   }
 
@@ -444,6 +451,13 @@ export async function persistAthleteProfileToPostgres(params: {
     updated.estatus === "needs_attention" || updated.estatus === "inactive"
       ? updated.estatus
       : "active";
+  const validWeekdays = new Set<WeekdayKey>(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+  const parsedWeekdays = updated.diasSesion
+    ? updated.diasSesion
+        .split(",")
+        .map((d) => d.trim().toLowerCase() as WeekdayKey)
+        .filter((d) => validWeekdays.has(d))
+    : undefined;
 
   return {
     id: updated.id,
@@ -453,7 +467,8 @@ export async function persistAthleteProfileToPostgres(params: {
     trainingGoal: updated.trainingGoal || "",
     squad: updated.squad,
     status: safeStatus,
-    assignedProgramId: updated.assignedProgramId || "prog-1",
+    assignedProgramId: updated.assignedProgramId ?? "prog-1",
+    ...(parsedWeekdays && parsedWeekdays.length > 0 ? { scheduledWeekdays: parsedWeekdays } : {}),
   };
 }
 

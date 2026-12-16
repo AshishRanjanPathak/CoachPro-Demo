@@ -4,7 +4,7 @@ import React, { useState, useMemo } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey } from "@/types";
 import { getExerciseIndex, resolveExerciseThumbnail, ALL_MUSCLE_GROUPS } from "@/lib/exercises";
-import { ALL_WEEKDAYS, getWeekdayLabel } from "@/lib/coachSchedule";
+import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel } from "@/lib/coachSchedule";
 import { soundController } from "@/lib/audio";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,12 +35,13 @@ import {
   Filter,
   ArrowRight,
   Clock,
-  Copy
+  Copy,
+  Edit3
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 
 export function ProgramBuilder() {
-  const { state, addProgram, deleteProgram, updateAthleteProfile, currentUser } = useAuth();
+  const { state, addProgram, updateProgram, deleteProgram, updateAthleteProfile, currentUser } = useAuth();
   const { locale, tx } = useLanguage();
 
   // Top-level Navigation: "library" (browse & assign) vs "create" (focused builder)
@@ -78,6 +79,7 @@ export function ProgramBuilder() {
   const [weeks, setWeeks] = useState(4);
   const [level, setLevel] = useState<"beginner" | "intermediate" | "advanced">("intermediate");
   const [targetAthleteId, setTargetAthleteId] = useState<string>("");
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null);
 
   // Days State for builder
   const [days, setDays] = useState<ProgramDay[]>([
@@ -237,12 +239,16 @@ export function ProgramBuilder() {
   // Helper: Confirm program assignment
   const handleConfirmAssignment = () => {
     if (!assigningProgram) return;
+    const programWeekdays = extractProgramWeekdays(assigningProgram);
+    const shouldSyncWeekdays =
+      assigningProgram.id !== "prog-1" && programWeekdays.length > 0;
 
     // 1. Assign selected athletes to this program
     selectedAthleteIds.forEach(athId => {
       updateAthleteProfile(athId, {
         assignedProgramId: assigningProgram.id,
-        assignedProgramTitle: assigningProgram.title
+        assignedProgramTitle: assigningProgram.title,
+        ...(shouldSyncWeekdays ? { scheduledWeekdays: programWeekdays } : {}),
       });
     });
 
@@ -400,9 +406,30 @@ export function ProgramBuilder() {
     setTimeout(() => setDeleteNotice(null), 3500);
   };
 
+  // Helper: Open an existing program in the builder for in-place editing
+  const handleEditProgram = (prog: Program) => {
+    soundController.playPop();
+    setEditingProgramId(prog.id);
+    setTitle(prog.title);
+    setDescription(prog.description);
+    setWeeks(prog.targetWeeks);
+    setLevel(prog.level);
+    const editableDays: ProgramDay[] = prog.days.map((d) => ({
+      ...d,
+      prescriptions: d.prescriptions.map((rx) => ({ ...rx })),
+    }));
+    setDays(editableDays);
+    if (editableDays.length > 0) {
+      setActiveDayId(editableDays[0].id);
+    }
+    setTargetAthleteId("");
+    setActiveView("create");
+  };
+
   // Helper: Clone an existing program into the builder to customize for an athlete
   const handleCloneAndCustomize = (prog: Program, athleteId?: string) => {
     soundController.playPop();
+    setEditingProgramId(null);
     const targetAth = athleteId ? state.athletes.find(a => a.id === athleteId) : null;
     setTitle(targetAth ? `${targetAth.name} - ${prog.title}` : `${prog.title} (Customized)`);
     setDescription(
@@ -430,10 +457,36 @@ export function ProgramBuilder() {
     setActiveView("create");
   };
 
-  // Publish / Save New Program
+  // Publish / Save New Program OR Update Existing Program In Place
   const handlePublishProgram = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+
+    if (editingProgramId) {
+      const updatedProg: Program = {
+        id: editingProgramId,
+        title: title.trim(),
+        description: description.trim() || "Structured periodization block.",
+        coachId: currentUser.id,
+        coachName: currentUser.name,
+        targetWeeks: weeks,
+        level,
+        days,
+      };
+      updateProgram(updatedProg);
+      soundController.playLevelUp();
+      setSavedNotice(true);
+      setTimeout(() => {
+        setSavedNotice(false);
+        setEditingProgramId(null);
+        setActiveView("library");
+        setAssignSuccessNotice(
+          `Updated "${updatedProg.title}"! Assigned athletes now see the updated exercises and schedule.`
+        );
+        setTimeout(() => setAssignSuccessNotice(null), 4000);
+      }, 800);
+      return;
+    }
 
     const newProg: Program = {
       id: `prog-${Date.now()}`,
@@ -452,9 +505,11 @@ export function ProgramBuilder() {
 
     if (targetAthleteId) {
       const targetAth = state.athletes.find(a => a.id === targetAthleteId);
+      const programWeekdays = extractProgramWeekdays(newProg);
       updateAthleteProfile(targetAthleteId, {
         assignedProgramId: newProg.id,
-        assignedProgramTitle: newProg.title
+        assignedProgramTitle: newProg.title,
+        ...(programWeekdays.length > 0 ? { scheduledWeekdays: programWeekdays } : {}),
       });
       setTimeout(() => {
         setSavedNotice(false);
@@ -550,6 +605,7 @@ export function ProgramBuilder() {
             type="button"
             onClick={() => {
               soundController.playPop();
+              setEditingProgramId(null);
               setActiveView("create");
             }}
             className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer ${
@@ -559,7 +615,11 @@ export function ProgramBuilder() {
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{tx("+ Create Program", "+ Crear Programa")}</span>
+            <span>
+              {editingProgramId
+                ? tx("Editing Program", "Editando Programa")
+                : tx("+ Create Program", "+ Crear Programa")}
+            </span>
           </button>
         </div>
 
@@ -570,6 +630,10 @@ export function ProgramBuilder() {
             size="sm"
             onClick={() => {
               soundController.playPop();
+              setEditingProgramId(null);
+              setTitle("");
+              setDescription("");
+              setTargetAthleteId("");
               setActiveView("create");
             }}
             className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer border-brand/30 text-brand hover:bg-brand/10"
@@ -688,12 +752,24 @@ export function ProgramBuilder() {
                             type="button"
                             variant="outline"
                             size="sm"
+                            onClick={() => handleEditProgram(prog)}
+                            className="text-xs gap-1 h-9 px-2.5 cursor-pointer border-border hover:bg-secondary text-foreground"
+                            title={tx("Edit exercises, weights, or weekdays directly for assigned athletes", "Editar ejercicios, cargas o días directamente para atletas asignados")}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{tx("Edit", "Editar")}</span>
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
                             onClick={() => handleCloneAndCustomize(prog)}
                             className="text-xs gap-1 h-9 px-2.5 cursor-pointer border-border hover:bg-secondary text-muted-foreground hover:text-foreground"
                             title={tx("Clone this template into the builder to customize for an athlete", "Clonar esta plantilla en el constructor para personalizarla")}
                           >
                             <Copy className="w-3.5 h-3.5" />
-                            <span className="hidden lg:inline">{tx("Clone & Tweak", "Clonar y Editar")}</span>
+                            <span className="hidden lg:inline">{tx("Clone & Tweak", "Clonar")}</span>
                           </Button>
 
                           <Button
@@ -1334,7 +1410,10 @@ export function ProgramBuilder() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setActiveView("library")}
+                onClick={() => {
+                  setEditingProgramId(null);
+                  setActiveView("library");
+                }}
                 className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 Cancel
@@ -1348,11 +1427,13 @@ export function ProgramBuilder() {
               >
                 {savedNotice ? (
                   <span className="flex items-center gap-1.5" role="status" aria-live="polite">
-                    <CheckCircle2 className="w-4 h-4" /> Program Saved!
+                    <CheckCircle2 className="w-4 h-4" />{" "}
+                    {editingProgramId ? tx("Program Updated!", "¡Programa Actualizado!") : tx("Program Saved!", "¡Programa Guardado!")}
                   </span>
                 ) : (
                   <span className="flex items-center gap-1.5">
-                    <Plus className="w-4 h-4" /> Save &amp; Assign Program
+                    {editingProgramId ? <CheckCircle2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{" "}
+                    {editingProgramId ? tx("Save Changes to Program", "Guardar Cambios del Plan") : tx("Save & Assign Program", "Guardar y Asignar Programa")}
                   </span>
                 )}
               </Button>

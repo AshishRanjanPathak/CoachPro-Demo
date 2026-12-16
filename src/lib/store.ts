@@ -407,11 +407,13 @@ export function normalizeCoachProState(
             weekdays:
               Array.isArray(day.weekdays) && day.weekdays.length > 0
                 ? day.weekdays
-                : idx === 0
-                  ? (["mon", "thu"] as WeekdayKey[])
-                  : idx === 1
-                    ? (["tue", "fri"] as WeekdayKey[])
-                    : (["wed", "sat"] as WeekdayKey[]),
+                : prog.id === "prog-1"
+                  ? idx === 0
+                    ? (["mon", "thu"] as WeekdayKey[])
+                    : idx === 1
+                      ? (["tue", "fri"] as WeekdayKey[])
+                      : (["wed", "sat"] as WeekdayKey[])
+                  : undefined,
             prescriptions: Array.isArray(day.prescriptions) ? day.prescriptions : []
           }))
         : [];

@@ -129,7 +129,11 @@ export const athleteProfileUpdateSchema = z.object({
   trainingGoal: z.string().max(300).optional(),
   squad: z.string().max(60).optional(),
   status: z.enum(["active", "needs_attention", "inactive"]).optional(),
-  assignedProgramId: z.string().min(1).max(80).optional(),
+  assignedProgramId: z.string().max(80).optional(),
+  scheduledWeekdays: z
+    .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
+    .max(7)
+    .optional(),
 });
 
 export const deleteWorkoutSetsInputSchema = z.object({

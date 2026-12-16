@@ -31,6 +31,7 @@ import {
 } from "@/lib/injuryUtils";
 import { getSavedLocale } from "@/lib/i18n";
 import {
+  extractProgramWeekdays,
   getMadridTodayIsoDate,
   getTodayIsoDate,
   toCalendarDateIso,
@@ -90,6 +91,7 @@ interface AuthContextType {
   sendBulkFriendlyNudge: (athleteIds: string[]) => number;
   adjustPrescription: (programId: string, dayId: string, rxId: string, updates: Partial<{ exerciseId: string; exerciseName: string; targetLoadKg: number; repTarget: string; sets: number; notes: string }>) => void;
   addProgram: (program: Program) => void;
+  updateProgram: (program: Program) => void;
   deleteProgram: (programId: string) => void;
   updateAthleteStatus: (athleteId: string, status: 'active' | 'needs_attention' | 'inactive') => void;
   updateAthleteProfile: (athleteId: string, updates: Partial<AthleteProfile>) => Promise<boolean>;
@@ -431,6 +433,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  // Re-sync role-scoped plan & schedule when returning to foreground so coach edits appear promptly
+  useEffect(() => {
+    if (!isAuthenticated || !activeUserId) return;
+    let lastSyncAt = Date.now();
+    const resyncIfStale = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastSyncAt < 20_000) return;
+      lastSyncAt = Date.now();
+      const targetUser = state.users.find((u) => u.id === activeUserId);
+      if (targetUser) {
+        void hydrateScopedBootstrap({
+          id: targetUser.id,
+          name: targetUser.name,
+          email: targetUser.email,
+          role: targetUser.role,
+          organizationId: targetUser.organizationId,
+          organizationName: targetUser.organizationName,
+        });
+      }
+    };
+    window.addEventListener("focus", resyncIfStale);
+    document.addEventListener("visibilitychange", resyncIfStale);
+    return () => {
+      window.removeEventListener("focus", resyncIfStale);
+      document.removeEventListener("visibilitychange", resyncIfStale);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, activeUserId]);
 
   const currentRole = state.currentRole;
   const currentUser =
@@ -1581,6 +1612,73 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     syncProgramToServer(program, "POST");
   };
 
+  const updateProgram = (program: Program) => {
+    const programWeekdays = extractProgramWeekdays(program);
+    const shouldSyncWeekdays = program.id !== "prog-1" && programWeekdays.length > 0;
+    const affectedAthleteIds = shouldSyncWeekdays
+      ? state.athletes
+          .filter((ath) => ath.assignedProgramId === program.id)
+          .map((ath) => ath.id)
+      : [];
+
+    setState((prev) => {
+      const exists = prev.programs.some((p) => p.id === program.id);
+      const updatedPrograms = exists
+        ? prev.programs.map((p) => (p.id === program.id ? program : p))
+        : [program, ...prev.programs];
+
+      const updatedAthletes = prev.athletes.map((ath) =>
+        ath.assignedProgramId === program.id
+          ? {
+              ...ath,
+              assignedProgramTitle: program.title,
+              ...(shouldSyncWeekdays ? { scheduledWeekdays: programWeekdays } : {}),
+            }
+          : ath
+      );
+
+      const updatedSession =
+        prev.activeSession.programId === program.id
+          ? { ...prev.activeSession, programTitle: program.title }
+          : prev.activeSession;
+
+      const auditEvent: AuditEvent = {
+        id: `aud-upd-${Date.now()}`,
+        timestamp: new Date().toISOString().replace("T", " ").substring(0, 19),
+        actorName: `${currentUser.name} (Coach)`,
+        action: `Updated Program Plan: ${program.title}`,
+        target: `${program.days.length} days`,
+        status: "success",
+      };
+
+      return {
+        ...prev,
+        programs: updatedPrograms,
+        athletes: updatedAthletes,
+        activeSession: updatedSession,
+        auditLogs: [auditEvent, ...prev.auditLogs],
+      };
+    });
+
+    syncProgramToServer(program, "PATCH");
+
+    if (isAuthenticated && currentUser.role === "coach" && shouldSyncWeekdays) {
+      affectedAthleteIds.forEach((athId) => {
+        void fetch("/api/athlete/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            athleteId: athId,
+            scheduledWeekdays: programWeekdays,
+          }),
+        }).catch(() => {
+          // Retain local schedule offline
+        });
+      });
+    }
+  };
+
   const deleteProgram = (programId: string) => {
     setState(prev => {
       const remainingPrograms = prev.programs.filter(p => p.id !== programId);
@@ -1695,7 +1793,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updates.trainingGoal !== undefined ||
       updates.squad !== undefined ||
       updates.status !== undefined ||
-      updates.assignedProgramId !== undefined;
+      updates.assignedProgramId !== undefined ||
+      updates.scheduledWeekdays !== undefined;
 
     if (!isAuthenticated || !hasServerFields) return true;
 
@@ -1705,6 +1804,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         payload.athleteId = athleteId;
         if (updates.status !== undefined) payload.status = updates.status;
         if (updates.assignedProgramId !== undefined) payload.assignedProgramId = updates.assignedProgramId;
+        if (updates.scheduledWeekdays !== undefined) payload.scheduledWeekdays = updates.scheduledWeekdays;
       }
       if (updates.weightKg !== undefined) payload.weightKg = Number(updates.weightKg);
       if (updates.heightCm !== undefined) payload.heightCm = Math.round(Number(updates.heightCm));
@@ -1743,6 +1843,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 : {}),
               ...(typeof canonical.squad === "string" && canonical.squad
                 ? { squad: canonical.squad }
+                : {}),
+              ...(typeof canonical.assignedProgramId === "string"
+                ? { assignedProgramId: canonical.assignedProgramId }
+                : {}),
+              ...(Array.isArray(canonical.scheduledWeekdays) && canonical.scheduledWeekdays.length > 0
+                ? { scheduledWeekdays: canonical.scheduledWeekdays }
                 : {}),
             };
           }),
@@ -1855,6 +1961,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sendBulkFriendlyNudge,
         adjustPrescription,
         addProgram,
+        updateProgram,
         deleteProgram,
         updateAthleteStatus,
         updateAthleteProfile,

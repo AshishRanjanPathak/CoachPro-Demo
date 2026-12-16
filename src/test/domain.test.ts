@@ -2403,6 +2403,96 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "AI quota sync helper persists and reads back server-backed remaining bounds accurately"
   );
 
+  // 25. REGRESSION: Coach-authored custom program & weekday changes override stale SQL dias_sesion cleanly
+  const { extractProgramWeekdays } = await import("../lib/coachSchedule");
+  const coachCustomProgram: Program = {
+    id: "prog-custom-ashish-1",
+    title: "Ashish — Custom Readaptación",
+    description: "Tailored 2-day split",
+    coachId: "usr-coach-1",
+    coachName: "Emilio Pazos",
+    targetWeeks: 4,
+    level: "intermediate",
+    days: [
+      {
+        id: "cday-1",
+        name: "Day 1: Push & Core",
+        dayNumber: 1,
+        weekdays: ["mon", "thu"],
+        prescriptions: [
+          {
+            id: "crx-1",
+            exerciseId: "ex-2",
+            exerciseName: "Barbell Bench Press",
+            sets: 4,
+            repTarget: "6",
+            targetLoadKg: 90,
+            restSeconds: 150,
+          },
+        ],
+      },
+      {
+        id: "cday-2",
+        name: "Day 2: Posterior Chain",
+        dayNumber: 2,
+        weekdays: ["sat"],
+        prescriptions: [
+          {
+            id: "crx-2",
+            exerciseId: "ex-3",
+            exerciseName: "Conventional Deadlift",
+            sets: 3,
+            repTarget: "5",
+            targetLoadKg: 130,
+            restSeconds: 180,
+          },
+        ],
+      },
+    ],
+  };
+
+  // Even if Ashish still had legacy SQL scheduledWeekdays ["tue", "wed", "thu", "fri"],
+  // Coach's custom program weekdays (mon/thu -> Push, sat -> Posterior, tue -> Rest) apply cleanly.
+  const ashishCustomAth: AthleteProfile = {
+    ...ashishLikeAthlete,
+    assignedProgramId: coachCustomProgram.id,
+    assignedProgramTitle: coachCustomProgram.title,
+    scheduledWeekdays: ["tue", "wed", "thu", "fri"],
+  };
+  const customStateNormalized = normalizeCoachProState({
+    currentRole: "athlete",
+    athletes: [ashishCustomAth],
+    programs: [coachCustomProgram, ...INITIAL_PROGRAMS],
+    activeSession: {
+      ...INITIAL_WORKOUT_SESSION,
+      athleteId: ashishCustomAth.id,
+      programId: coachCustomProgram.id,
+      sets: [],
+    },
+  }).state;
+
+  const monCtx = resolveActiveSessionContext(customStateNormalized, { weekday: "mon", todayIso: realTodayIso });
+  const satCtx = resolveActiveSessionContext(customStateNormalized, { weekday: "sat", todayIso: realTodayIso });
+  const tueCtx = resolveActiveSessionContext(customStateNormalized, { weekday: "tue", todayIso: realTodayIso });
+  const profileSchedulePatch = athleteProfileUpdateSchema.safeParse({
+    athleteId: ashishCustomAth.id,
+    assignedProgramId: "",
+    scheduledWeekdays: extractProgramWeekdays(coachCustomProgram),
+  });
+
+  assert(
+    monCtx.isRestDay === false &&
+      monCtx.prescriptions[0]?.exerciseName === "Barbell Bench Press" &&
+      monCtx.prescriptions[0]?.targetLoadKg === 90 &&
+      satCtx.isRestDay === false &&
+      satCtx.prescriptions[0]?.exerciseName === "Conventional Deadlift" &&
+      tueCtx.isRestDay === true &&
+      tueCtx.prescriptions.length === 0 &&
+      profileSchedulePatch.success &&
+      profileSchedulePatch.data.scheduledWeekdays?.join(",") === "mon,thu,sat",
+    "Coach custom program exercises and weekdays control each athlete's daily workout accurately and persist scheduledWeekdays"
+  );
+
   return { passed, failed, results };
 }
 
