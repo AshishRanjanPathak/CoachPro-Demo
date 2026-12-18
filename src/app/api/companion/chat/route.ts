@@ -218,50 +218,105 @@ export const POST = withApiHandler(
     let aiReply = "";
     let source: "gemini_api" | "local_nlp" = "local_nlp";
 
-    if (serverGeminiKey && serverGeminiKey.length > 10) {
+    // GDPR minimization: profile updates contain athlete identity/biometrics (name, age, weight, height),
+    // so keep extraction & confirmation 100% deterministic server-side without calling external LLMs.
+    const shouldCallExternalLlm =
+      structuredNlp.intent !== "profile_update" &&
+      Boolean(serverGeminiKey && serverGeminiKey.length > 10);
+
+    if (shouldCallExternalLlm && serverGeminiKey) {
       try {
         const ai = new GoogleGenAI({ apiKey: serverGeminiKey });
-        const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+        const recentHistory = Array.isArray(history)
+          ? history
+              .slice(-4)
+              .filter((item) => item.text && item.text.trim().length > 0)
+              .map((item) => {
+                const speaker = item.role === "assistant" || item.role === "model" ? "Bonobo" : "User";
+                return `${speaker}: ${item.text.trim().slice(0, 350)}`;
+              })
+          : [];
 
-        if (history && Array.isArray(history)) {
-          for (const item of history.slice(-6)) {
-            const role = item.role === "assistant" || item.role === "model" ? "model" : "user";
-            contents.push({
-              role,
-              parts: [{ text: item.text }],
-            });
-          }
-        }
-
-        // GDPR minimization: NEVER forward full athlete names, emails, or clinical identity to external LLM APIs
+        // GDPR minimization: NEVER forward athlete names, emails, or clinical identity to external LLM APIs
         const portalRoleTag = session.role === "coach" ? "HeadCoach" : "Athlete";
-        contents.push({
-          role: "user",
-          parts: [{ text: `[Role: ${portalRoleTag} | Lang: ${activeLocale}] ${message}` }],
-        });
+        const actionHint =
+          structuredNlp.intent === "workout_log"
+            ? "Intent=WorkoutLog (Confirmation card ready; remind athlete to tap Confirm Log)"
+            : structuredNlp.intent === "injury_report"
+            ? "Intent=RecoveryTriage (Confirmation card ready; prioritize safety and remind user to tap Confirm)"
+            : "Intent=GeneralHelpOrCoaching (If asking for help, clearly list: log sets, update profile age/weight/height, or report sleep/soreness)";
 
-        const candidateModels = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+        const promptText = [
+          recentHistory.length > 0 ? `Recent chat:\n${recentHistory.join("\n")}` : "",
+          `[Role: ${portalRoleTag} | Lang: ${activeLocale} | ${actionHint}]\nUser: ${message}`,
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+
+        const interactionModels = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
         let lastErr: Error | null = null;
 
-        for (const model of candidateModels) {
+        for (const model of interactionModels) {
           try {
-            const response = await ai.models.generateContent({
+            const interaction = await ai.interactions.create({
               model,
-              contents,
-              config: {
-                systemInstruction: BONOBO_SYSTEM_INSTRUCTION,
-                temperature: 0.5,
-                maxOutputTokens: 250,
+              input: promptText,
+              system_instruction: BONOBO_SYSTEM_INSTRUCTION,
+              store: false,
+              generation_config: {
+                max_output_tokens: 1024,
+                thinking_level: "low",
               },
             });
 
-            if (response.text) {
-              aiReply = response.text.trim();
+            const candidateText = interaction.output_text?.trim();
+            if (candidateText && candidateText.length >= 12) {
+              aiReply = candidateText;
               source = "gemini_api";
               break;
             }
           } catch (mErr: unknown) {
             lastErr = mErr instanceof Error ? mErr : new Error(String(mErr));
+          }
+        }
+
+        if (!aiReply) {
+          const fallbackContents = [
+            ...(Array.isArray(history)
+              ? history.slice(-4).map((item) => ({
+                  role: (item.role === "assistant" || item.role === "model" ? "model" : "user") as
+                    | "user"
+                    | "model",
+                  parts: [{ text: item.text.slice(0, 350) }],
+                }))
+              : []),
+            {
+              role: "user" as const,
+              parts: [{ text: `[Role: ${portalRoleTag} | Lang: ${activeLocale} | ${actionHint}] ${message}` }],
+            },
+          ];
+
+          for (const model of ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]) {
+            try {
+              const response = await ai.models.generateContent({
+                model,
+                contents: fallbackContents,
+                config: {
+                  systemInstruction: BONOBO_SYSTEM_INSTRUCTION,
+                  maxOutputTokens: 512,
+                  thinkingConfig: { thinkingBudget: 0 },
+                },
+              });
+
+              const candidateText = response.text?.trim();
+              if (candidateText && candidateText.length >= 12) {
+                aiReply = candidateText;
+                source = "gemini_api";
+                break;
+              }
+            } catch (mErr: unknown) {
+              lastErr = mErr instanceof Error ? mErr : new Error(String(mErr));
+            }
           }
         }
 
@@ -281,7 +336,11 @@ export const POST = withApiHandler(
       source = "local_nlp";
     }
 
-    aiReply = sanitizeAiOutput(aiReply) || "Let's stay focused on your training and recovery!";
+    aiReply =
+      sanitizeAiOutput(aiReply) ||
+      (activeLocale === "es"
+        ? "Sigamos enfocados en tu entrenamiento, perfil o recuperación."
+        : "Let's stay focused on your training, profile, or recovery!");
 
     let persisted: { userMessageId: string; replyMessageId: string } | null = null;
     if (isDatabaseConfigured()) {

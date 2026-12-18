@@ -2,7 +2,15 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { parseBonoboNaturalLanguage, BonoboNlpResult, ParsedWorkoutExercise, ParsedInjuryTriage } from "@/lib/bonoboNlp";
+import {
+  parseBonoboNaturalLanguage,
+  BonoboNlpResult,
+  ParsedWorkoutExercise,
+  ParsedInjuryTriage,
+  ParsedProfileUpdate,
+} from "@/lib/bonoboNlp";
+import { mergeExerciseCatalog } from "@/lib/exercises";
+import { AthleteProfile } from "@/types";
 import { loadCompanionState, saveCompanionState, addCompanionXp, resolveDisplayStage, CompanionState, CompanionMode } from "@/lib/companion";
 import { useLanguage } from "@/lib/i18n";
 import { soundController } from "@/lib/audio";
@@ -32,7 +40,8 @@ import {
   Info,
   ShieldCheck,
   Sparkles,
-  Loader2
+  Loader2,
+  UserCheck
 } from "lucide-react";
 
 interface MessageItem {
@@ -72,7 +81,15 @@ function saveLocalBonoboChat(userId: string | undefined, items: MessageItem[]): 
 }
 
 export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
-  const { state, isAuthenticated, addWorkoutSets, addCheckIn, currentUser } = useAuth();
+  const {
+    state,
+    isAuthenticated,
+    addWorkoutSets,
+    addCheckIn,
+    updateAthleteProfile,
+    updateUserProfile,
+    currentUser,
+  } = useAuth();
   const { locale, tx } = useLanguage();
   const [companion, setCompanion] = useState<CompanionState>(loadCompanionState);
   const [inputText, setInputText] = useState("");
@@ -80,6 +97,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isVoiceMuted, setIsVoiceMuted] = useState<boolean>(() => speechController.isMuted());
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmingMsgId, setConfirmingMsgId] = useState<string | null>(null);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [aiUsage, setAiUsage] = useState<DailyAiUsage>(() => getDailyAiUsage(currentUser?.id));
   const [prevUsageUserId, setPrevUsageUserId] = useState(currentUser?.id);
@@ -93,8 +111,8 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     sender: "bonobo",
     text:
       locale === "es"
-        ? "¡Buenas! Soy Bonobo 🦍 Cuéntame qué levantaste después de entrenar, si algo duele, o saluda."
-        : "Yo! I'm Bonobo 🦍 Drop what you lifted after your workout, report anything sore, or just say hey.",
+        ? "¡Buenas! Soy Bonobo 🦍 Cuéntame tus series tras entrenar, actualiza tu perfil ('tengo 30 años, peso 78kg, mido 180cm'), reporta molestias o pídeme ayuda."
+        : "Yo! I'm Bonobo 🦍 Tell me what you lifted, update your profile ('I am 30 years old, weight 78kg, height 180cm'), report soreness, or ask for help anytime.",
     timestamp: locale === "es" ? "Ahora" : "Just now",
   });
 
@@ -248,8 +266,9 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     setIsSubmitting(true);
 
     try {
-      // Local fallback parser ready for immediate resilience
-      const localNlp = parseBonoboNaturalLanguage(text, state.exercises, locale);
+      // Local fallback parser ready for immediate resilience (uses merged 708-exercise catalog)
+      const fullCatalog = mergeExerciseCatalog(state.exercises);
+      const localNlp = parseBonoboNaturalLanguage(text, fullCatalog, locale);
 
       // Check daily rate limit before dispatching
       const currentQuota = getDailyAiUsage(currentUser?.id);
@@ -374,7 +393,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
       }
     } catch {
       // Offline / Network error fallback (visibly labeled as local offline)
-      const fallbackNlp = parseBonoboNaturalLanguage(text, state.exercises, locale);
+      const fallbackNlp = parseBonoboNaturalLanguage(text, mergeExerciseCatalog(state.exercises), locale);
       const offlinePrefix =
         locale === "es"
           ? "[Sin conexión · No guardado en servidor] "
@@ -435,9 +454,11 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
       addCompanionXp(setsToCreate.length * 10, "Completed workout sets");
     }
 
-    setMessages(prev =>
-      prev.map(m => (m.id === msgId ? { ...m, confirmed: true } : m))
-    );
+    setMessages((prev) => {
+      const next = prev.map((m) => (m.id === msgId ? { ...m, confirmed: true } : m));
+      saveLocalBonoboChat(currentUser?.id, next);
+      return next;
+    });
     syncAiCardStatus(msgId, { confirmed: true });
   };
 
@@ -445,30 +466,106 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
   const handleConfirmInjury = (msgId: string, triage: ParsedInjuryTriage) => {
     soundController.playPop();
 
+    const isActualInjury = triage.hasInjury !== false;
     addCheckIn({
       readinessScore: triage.readinessScore,
       sorenessScore: triage.sorenessScore,
       fatigueLevel: triage.fatigueLevel,
       sleepHours: triage.sleepHours || 7,
-      hasInjury: true,
-      injuryLocation: triage.location,
-      injurySeverity: triage.severity,
-      injuryNotes: triage.details,
+      hasInjury: isActualInjury,
+      ...(isActualInjury
+        ? {
+            injuryLocation: triage.location,
+            injurySeverity: triage.severity,
+            injuryNotes: triage.details,
+          }
+        : {}),
       notes: `Reported via Bonobo AI: ${triage.details}`
     });
 
-    setMessages(prev =>
-      prev.map(m => (m.id === msgId ? { ...m, confirmed: true } : m))
-    );
+    setMessages((prev) => {
+      const next = prev.map((m) => (m.id === msgId ? { ...m, confirmed: true } : m));
+      saveLocalBonoboChat(currentUser?.id, next);
+      return next;
+    });
     syncAiCardStatus(msgId, { confirmed: true });
+  };
+
+  // Athlete Confirms Natural-Language Profile & Biometric Update
+  const handleConfirmProfileUpdate = async (msgId: string, profile: ParsedProfileUpdate) => {
+    if (!currentUser?.id || confirmingMsgId === msgId) return;
+    setConfirmingMsgId(msgId);
+    soundController.playLevelUp();
+
+    try {
+      const athleteUpdates: Partial<AthleteProfile> = {};
+      if (profile.age !== undefined) athleteUpdates.age = profile.age;
+      if (profile.weightKg !== undefined) athleteUpdates.weightKg = profile.weightKg;
+      if (profile.heightCm !== undefined) athleteUpdates.heightCm = profile.heightCm;
+      if (profile.trainingGoal) athleteUpdates.trainingGoal = profile.trainingGoal;
+
+      const matchedAthlete = state.athletes.find(
+        (ath) =>
+          ath.id === currentUser.id ||
+          ath.email.toLowerCase() === currentUser.email.toLowerCase()
+      );
+
+      let savedOk = true;
+      if (Object.keys(athleteUpdates).length > 0 && (matchedAthlete || currentUser.role === "athlete")) {
+        savedOk = await updateAthleteProfile(matchedAthlete?.id || currentUser.id, athleteUpdates);
+      }
+
+      if (profile.name) {
+        updateUserProfile(currentUser.id, { name: profile.name });
+      }
+
+      if (savedOk) {
+        setMessages((prev) => {
+          const updated = [
+            ...prev.map((m) => (m.id === msgId ? { ...m, confirmed: true } : m)),
+            {
+              id: `bnb-prof-ok-${Date.now()}`,
+              sender: "bonobo" as const,
+              text: tx(
+                "Profile details saved & synced with CoachPRO! ✅",
+                "¡Datos del perfil guardados y sincronizados con CoachPRO! ✅"
+              ),
+              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              source: "local_nlp" as const,
+            },
+          ];
+          saveLocalBonoboChat(currentUser?.id, updated);
+          return updated;
+        });
+        syncAiCardStatus(msgId, { confirmed: true });
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bnb-prof-err-${Date.now()}`,
+            sender: "bonobo",
+            text: tx(
+              "Could not save profile changes to the server right now. Check your connection and try confirming again.",
+              "No se pudieron guardar los cambios de perfil ahora. Revisa tu conexión e inténtalo de nuevo."
+            ),
+            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            source: "guardrail_intercept",
+          },
+        ]);
+      }
+    } finally {
+      setConfirmingMsgId(null);
+    }
   };
 
   // Discard parsed card
   const handleRejectCard = (msgId: string) => {
     soundController.playPop();
-    setMessages(prev =>
-      prev.map(m => (m.id === msgId ? { ...m, rejected: true } : m))
-    );
+    setMessages((prev) => {
+      const next = prev.map((m) => (m.id === msgId ? { ...m, rejected: true } : m));
+      saveLocalBonoboChat(currentUser?.id, next);
+      return next;
+    });
     syncAiCardStatus(msgId, { rejected: true });
   };
 
@@ -732,54 +829,74 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
               </div>
             )}
 
-            {/* INTERACTIVE INJURY & RECOVERY TRIAGE CARD */}
-            {msg.nlpResult?.intent === "injury_report" && msg.nlpResult.injuryData && !msg.rejected && (
+            {/* INTERACTIVE PROFILE & BIOMETRICS CONFIRMATION CARD */}
+            {msg.nlpResult?.intent === "profile_update" && msg.nlpResult.profileData && !msg.rejected && (
               <div className="w-full max-w-[92%] sm:max-w-[85%] mt-2 animate-in fade-in zoom-in-95 duration-150">
-                <Card className="border-destructive/30 bg-card shadow-md rounded-2xl overflow-hidden">
-                  <CardHeader className="p-3 bg-destructive/10 border-b border-destructive/20">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-destructive">
-                        <AlertTriangle className="w-4 h-4 text-destructive" />
-                        <span>Recovery Alert</span>
+                <Card className="border-brand/40 bg-card shadow-md rounded-2xl overflow-hidden">
+                  <CardHeader className="p-3 bg-brand/10 border-b border-brand/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                        <UserCheck className="w-4 h-4 text-brand shrink-0" />
+                        <span>{tx("Profile Update Ready", "Actualización de Perfil Lista")}</span>
                       </div>
-                      <Badge variant="destructive" className="capitalize text-[10px]">
-                        {msg.nlpResult.injuryData.severity} Severity
+                      <Badge variant="outline" className="text-[10px]">
+                        {tx("Confirm to save", "Confirma para guardar")}
                       </Badge>
                     </div>
                   </CardHeader>
 
-                  <CardContent className="p-3 space-y-2">
-                    <div className="p-2.5 rounded-xl bg-destructive/5 border border-destructive/20 space-y-1 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Location:</span>
-                        <strong className="text-foreground">{msg.nlpResult.injuryData.location}</strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Fatigue:</span>
-                        <strong className="text-foreground capitalize">
-                          {msg.nlpResult.injuryData.fatigueLevel}
-                        </strong>
-                      </div>
-                      {msg.nlpResult.injuryData.sleepHours && (
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">Sleep Reported:</span>
+                  <CardContent className="p-3 space-y-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-secondary/30 border border-border/60 space-y-1.5">
+                      {msg.nlpResult.profileData.name && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">{tx("Name:", "Nombre:")}</span>
+                          <strong className="text-foreground text-right">{msg.nlpResult.profileData.name}</strong>
+                        </div>
+                      )}
+                      {msg.nlpResult.profileData.age !== undefined && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">{tx("Age:", "Edad:")}</span>
                           <strong className="text-foreground">
-                            {msg.nlpResult.injuryData.sleepHours} hrs
+                            {msg.nlpResult.profileData.age} {tx("yrs", "años")}
                           </strong>
+                        </div>
+                      )}
+                      {msg.nlpResult.profileData.weightKg !== undefined && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">{tx("Weight:", "Peso:")}</span>
+                          <strong className="text-foreground">{msg.nlpResult.profileData.weightKg} kg</strong>
+                        </div>
+                      )}
+                      {msg.nlpResult.profileData.heightCm !== undefined && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">{tx("Height:", "Altura:")}</span>
+                          <strong className="text-foreground">{msg.nlpResult.profileData.heightCm} cm</strong>
+                        </div>
+                      )}
+                      {msg.nlpResult.profileData.trainingGoal && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-muted-foreground shrink-0">{tx("Goal:", "Objetivo:")}</span>
+                          <strong className="text-foreground text-right">{msg.nlpResult.profileData.trainingGoal}</strong>
                         </div>
                       )}
                     </div>
 
-                    <p className="text-[11px] text-destructive/90 font-medium">
-                      {msg.nlpResult.injuryData.clinicalAlert}
+                    <p className="text-[11px] text-muted-foreground flex items-center gap-1 pt-0.5">
+                      <Info className="w-3 h-3 text-brand shrink-0" />
+                      <span>
+                        {tx(
+                          "Verify the extracted values above before updating your profile.",
+                          "Verifica los valores detectados antes de actualizar tu perfil."
+                        )}
+                      </span>
                     </p>
                   </CardContent>
 
                   <CardFooter className="p-3 bg-secondary/30 border-t border-border/70 flex items-center justify-between">
                     {msg.confirmed ? (
-                      <div className="flex items-center gap-1.5 text-xs text-destructive font-bold">
+                      <div className="flex items-center gap-1.5 text-xs text-success font-bold">
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Escalated to Coach Review</span>
+                        <span>{tx("Profile Updated & Saved!", "¡Perfil Actualizado!")}</span>
                       </div>
                     ) : (
                       <>
@@ -788,22 +905,141 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleRejectCard(msg.id)}
-                          className="text-xs text-muted-foreground hover:text-foreground"
+                          disabled={confirmingMsgId === msg.id}
+                          className="text-xs text-muted-foreground hover:text-foreground min-h-[38px]"
                         >
-                          Cancel
+                          {tx("Discard", "Descartar")}
                         </Button>
 
                         <Button
                           type="button"
-                          variant="destructive"
+                          variant="default"
+                          size="sm"
+                          onClick={() =>
+                            handleConfirmProfileUpdate(msg.id, msg.nlpResult!.profileData!)
+                          }
+                          disabled={confirmingMsgId === msg.id}
+                          className="text-xs font-bold gap-1.5 min-h-[38px] px-4 cursor-pointer shadow-xs"
+                        >
+                          {confirmingMsgId === msg.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>{tx("Confirm & Save Profile", "Confirmar y Guardar")}</span>
+                        </Button>
+                      </>
+                    )}
+                  </CardFooter>
+                </Card>
+              </div>
+            )}
+
+            {/* INTERACTIVE INJURY & RECOVERY TRIAGE CARD */}
+            {msg.nlpResult?.intent === "injury_report" && msg.nlpResult.injuryData && !msg.rejected && (
+              <div className="w-full max-w-[92%] sm:max-w-[85%] mt-2 animate-in fade-in zoom-in-95 duration-150">
+                <Card
+                  className={`bg-card shadow-md rounded-2xl overflow-hidden ${
+                    msg.nlpResult.injuryData.hasInjury === false
+                      ? "border-amber-500/35"
+                      : "border-destructive/30"
+                  }`}
+                >
+                  <CardHeader
+                    className={`p-3 border-b ${
+                      msg.nlpResult.injuryData.hasInjury === false
+                        ? "bg-amber-500/10 border-amber-500/20"
+                        : "bg-destructive/10 border-destructive/20"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div
+                        className={`flex items-center gap-1.5 text-xs font-bold ${
+                          msg.nlpResult.injuryData.hasInjury === false
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-destructive"
+                        }`}
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>
+                          {msg.nlpResult.injuryData.hasInjury === false
+                            ? tx("Recovery Check-In", "Chequeo de Recuperación")
+                            : tx("Recovery Alert", "Alerta de Lesión / Molestia")}
+                        </span>
+                      </div>
+                      <Badge
+                        variant={msg.nlpResult.injuryData.hasInjury === false ? "outline" : "destructive"}
+                        className="capitalize text-[10px]"
+                      >
+                        {msg.nlpResult.injuryData.severity}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="p-3 space-y-2">
+                    <div className="p-2.5 rounded-xl bg-destructive/5 border border-destructive/20 space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">{tx("Focus:", "Zona / Estado:")}</span>
+                        <strong className="text-foreground">{msg.nlpResult.injuryData.location}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">{tx("Fatigue:", "Fatiga:")}</span>
+                        <strong className="text-foreground capitalize">
+                          {msg.nlpResult.injuryData.fatigueLevel}
+                        </strong>
+                      </div>
+                      {msg.nlpResult.injuryData.sleepHours && (
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">{tx("Sleep Reported:", "Sueño:")}</span>
+                          <strong className="text-foreground">
+                            {msg.nlpResult.injuryData.sleepHours} hrs
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground font-medium">
+                      {msg.nlpResult.injuryData.clinicalAlert}
+                    </p>
+                  </CardContent>
+
+                  <CardFooter className="p-3 bg-secondary/30 border-t border-border/70 flex items-center justify-between">
+                    {msg.confirmed ? (
+                      <div className="flex items-center gap-1.5 text-xs text-success font-bold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>
+                          {msg.nlpResult.injuryData.hasInjury === false
+                            ? tx("Recovery Check-In Saved!", "¡Chequeo Guardado!")
+                            : tx("Escalated to Coach Review", "Enviado a Revisión del Coach")}
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRejectCard(msg.id)}
+                          className="text-xs text-muted-foreground hover:text-foreground min-h-[38px]"
+                        >
+                          {tx("Cancel", "Cancelar")}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant={msg.nlpResult.injuryData.hasInjury === false ? "default" : "destructive"}
                           size="sm"
                           onClick={() =>
                             handleConfirmInjury(msg.id, msg.nlpResult!.injuryData!)
                           }
                           className="text-xs font-bold gap-1.5 min-h-[38px] px-4 cursor-pointer shadow-xs"
                         >
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>Confirm &amp; Alert Coach</span>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {msg.nlpResult.injuryData.hasInjury === false
+                              ? tx("Confirm & Save Check-In", "Confirmar Chequeo")
+                              : tx("Confirm & Alert Coach", "Confirmar y Avisar Coach")}
+                          </span>
                         </Button>
                       </>
                     )}
@@ -819,6 +1055,27 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
 
       {/* 1-Tap Quick Action Prompt Chips */}
       <div className="px-3 pt-2 pb-1 border-t border-border/60 bg-secondary/20 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        <button
+          type="button"
+          onClick={() => handleSendMessage(tx("I need help", "Necesito ayuda"))}
+          className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-secondary whitespace-nowrap cursor-pointer transition-colors"
+        >
+          {tx("❓ Help", "❓ Ayuda")}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            handleSendMessage(
+              tx(
+                "I am 28 years old, weight 75kg, height 178cm",
+                "Tengo 28 años, peso 75kg, mido 178cm"
+              )
+            )
+          }
+          className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-brand/35 text-brand bg-brand/5 hover:bg-brand/10 whitespace-nowrap cursor-pointer transition-colors"
+        >
+          {tx("🪪 Update profile", "🪪 Editar perfil")}
+        </button>
         <button
           type="button"
           onClick={() => handleSendMessage(tx("Did 4 sets of barbell squats 140kg for 5 reps", "Hice 4 series sentadillas 140kg x 5 reps"))}
