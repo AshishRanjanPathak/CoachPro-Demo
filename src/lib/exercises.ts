@@ -1,5 +1,13 @@
 import exercisesIndexData from "@/data/exercises-index.json";
-import { Exercise, ExerciseIndexItem, ExerciseDetailItem, ExerciseCategory, MuscleGroup } from "@/types";
+import {
+  Exercise,
+  ExerciseIndexItem,
+  ExerciseDetailItem,
+  ExerciseCategory,
+  ExercisePrescription,
+  MuscleGroup,
+  TrackingMethod,
+} from "@/types";
 
 export const REPDB_ATTRIBUTION = {
   name: "RepDB",
@@ -286,4 +294,231 @@ export function searchExerciseCatalog(
   });
 
   return scored.slice(0, limit).map((s) => s.item);
+}
+
+export interface ResolvedExerciseMeta {
+  id: string;
+  name: string;
+  category: ExerciseCategory;
+  trackingMethod: TrackingMethod;
+  isBodyweight: boolean;
+  thumbUrl?: string;
+}
+
+/**
+ * Resolves tracking & equipment metadata across BOTH Coach seed/custom exercises
+ * and the 708-item RepDB catalog (`ex-repdb-*`) so planks, stretches, cardio,
+ * and bodyweight movements keep accurate timed/no-weight tracking everywhere.
+ */
+export function resolveExerciseMeta(
+  idOrName?: string,
+  baseExercises: Exercise[] = [],
+  fallbackName?: string
+): ResolvedExerciseMeta | undefined {
+  const rawQuery = (idOrName || "").trim();
+  const qLower = rawQuery.toLowerCase();
+  const fallbackLower = (fallbackName || "").trim().toLowerCase();
+
+  const fromBase =
+    baseExercises.find((e) => e.id === rawQuery) ||
+    (qLower ? baseExercises.find((e) => e.name.toLowerCase() === qLower) : undefined) ||
+    (fallbackLower ? baseExercises.find((e) => e.name.toLowerCase() === fallbackLower) : undefined);
+
+  const mappedId = rawQuery && SEED_EXERCISE_MAP[rawQuery];
+  const fromRepDb =
+    (mappedId ? indexItems.find((e) => e.id === mappedId) : undefined) ||
+    (rawQuery
+      ? indexItems.find((e) => e.id === rawQuery || e.sourceId === rawQuery)
+      : undefined) ||
+    (qLower ? indexItems.find((e) => e.name.toLowerCase() === qLower) : undefined) ||
+    (fallbackLower
+      ? indexItems.find((e) => e.name.toLowerCase() === fallbackLower)
+      : undefined);
+
+  if (fromBase) {
+    return {
+      id: fromBase.id,
+      name: fromBase.name,
+      category: fromBase.category,
+      trackingMethod: fromBase.trackingMethod,
+      isBodyweight:
+        fromBase.category === "bodyweight" && fromBase.trackingMethod !== "weight_reps",
+      thumbUrl: fromRepDb?.thumbUrl,
+    };
+  }
+
+  if (fromRepDb) {
+    return {
+      id: fromRepDb.id,
+      name: fromRepDb.name,
+      category: fromRepDb.category,
+      trackingMethod: fromRepDb.trackingMethod,
+      isBodyweight: fromRepDb.isBodyweight,
+      thumbUrl: fromRepDb.thumbUrl,
+    };
+  }
+
+  return undefined;
+}
+
+/**
+ * Returns false for cardio (`distance_duration`), pure bodyweight drills (`bodyweight_reps`),
+ * and bodyweight/mobility holds (`isometric` planks, stretches, wall sits, hangs).
+ * Returns true for loaded lifts and external-load carries/holds (`barbell`, `dumbbell`, `machine`, `cable`).
+ */
+export function exerciseUsesLoad(
+  meta?: {
+    category?: ExerciseCategory | string;
+    trackingMethod?: TrackingMethod;
+    name?: string;
+  }
+): boolean {
+  if (!meta) return true;
+  if (meta.trackingMethod === "distance_duration") return false;
+  if (meta.trackingMethod === "bodyweight_reps") return false;
+  if (meta.trackingMethod === "isometric") {
+    return (
+      meta.category === "barbell" ||
+      meta.category === "dumbbell" ||
+      meta.category === "cable" ||
+      meta.category === "machine"
+    );
+  }
+  return true;
+}
+
+/**
+ * Extracts target hold duration in seconds from targets like "45s", "60 sec", "1.5 min", or defaults to 45s.
+ */
+export function parseHoldSecondsFromTarget(
+  repTarget?: string,
+  targetDurationMinutes?: number
+): number {
+  const raw = String(repTarget || "").trim().toLowerCase();
+  if (raw) {
+    const minMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*(?:min|m\b)/i);
+    if (minMatch) {
+      const mins = parseFloat(minMatch[1].replace(",", "."));
+      if (Number.isFinite(mins) && mins > 0) return Math.round(mins * 60);
+    }
+    const secMatch = raw.match(/(\d+)/);
+    if (secMatch) {
+      const secs = parseInt(secMatch[1], 10);
+      if (Number.isFinite(secs) && secs > 0) return secs;
+    }
+  }
+  if (targetDurationMinutes && targetDurationMinutes > 0) {
+    return Math.round(targetDurationMinutes * 60);
+  }
+  return 45;
+}
+
+/**
+ * Generates clean initial prescription targets matched to the exercise's real trackingMethod
+ * so Planks start at 3x45s (no weight), Cardio starts at 1x15 min (no weight), and Push-ups start bodyweight.
+ */
+export function buildDefaultPrescriptionForExercise(meta: {
+  id: string;
+  name: string;
+  category?: ExerciseCategory | string;
+  trackingMethod?: TrackingMethod;
+}): Omit<ExercisePrescription, "id"> {
+  const tm = meta.trackingMethod || "weight_reps";
+  const usesLoad = exerciseUsesLoad(meta);
+
+  if (tm === "isometric") {
+    return {
+      exerciseId: meta.id,
+      exerciseName: meta.name,
+      sets: 3,
+      repTarget: usesLoad ? "30s" : "45s",
+      targetLoadKg: usesLoad ? 20 : undefined,
+      targetRpe: usesLoad ? 8 : 7,
+      restSeconds: usesLoad ? 90 : 60,
+    };
+  }
+
+  if (tm === "distance_duration") {
+    return {
+      exerciseId: meta.id,
+      exerciseName: meta.name,
+      sets: 1,
+      repTarget: "15 min",
+      targetLoadKg: undefined,
+      targetDurationMinutes: 15,
+      targetRpe: 7,
+      restSeconds: 60,
+    };
+  }
+
+  if (tm === "bodyweight_reps") {
+    return {
+      exerciseId: meta.id,
+      exerciseName: meta.name,
+      sets: 3,
+      repTarget: "12",
+      targetLoadKg: 0,
+      targetRpe: 8,
+      restSeconds: 90,
+    };
+  }
+
+  const defaultLoadKg =
+    meta.category === "bodyweight"
+      ? 10
+      : meta.category === "dumbbell"
+        ? 16
+        : meta.category === "machine" || meta.category === "cable"
+          ? 40
+          : 60;
+
+  return {
+    exerciseId: meta.id,
+    exerciseName: meta.name,
+    sets: 3,
+    repTarget: "8-10",
+    targetLoadKg: defaultLoadKg,
+    targetRpe: 8,
+    restSeconds: 120,
+  };
+}
+
+/**
+ * Formats prescription goal text cleanly without printing `reps` or `0 kg` on planks/cardio.
+ */
+export function formatPrescriptionTarget(
+  rx: ExercisePrescription,
+  meta?: {
+    category?: ExerciseCategory | string;
+    trackingMethod?: TrackingMethod;
+    name?: string;
+  },
+  locale: "en" | "es" = "en"
+): string {
+  const tm = meta?.trackingMethod || "weight_reps";
+  const usesLoad = exerciseUsesLoad(meta);
+  const setsSuffix = locale === "es" ? "series" : "sets";
+
+  if (tm === "isometric") {
+    const base = `${rx.sets} ${setsSuffix} × ${rx.repTarget || "45s"}`;
+    return usesLoad && rx.targetLoadKg && rx.targetLoadKg > 0
+      ? `${base} · ${rx.targetLoadKg} kg`
+      : base;
+  }
+
+  if (tm === "distance_duration") {
+    const dur = rx.repTarget || `${rx.targetDurationMinutes || 15} min`;
+    return `${rx.sets} × ${dur}`;
+  }
+
+  const repsLabel = `${rx.sets} × ${rx.repTarget} ${locale === "es" ? "reps" : "reps"}`;
+  if (tm === "bodyweight_reps") {
+    return rx.targetLoadKg && rx.targetLoadKg > 0
+      ? `${repsLabel} · +${rx.targetLoadKg} kg`
+      : repsLabel;
+  }
+
+  return rx.targetLoadKg && rx.targetLoadKg > 0
+    ? `${repsLabel} · ${rx.targetLoadKg} kg`
+    : repsLabel;
 }

@@ -21,6 +21,7 @@ import {
   loadCoachNudges,
 } from "@/lib/coachSchedule";
 import { buildTrainingPathNodes } from "@/lib/athleteQuests";
+import { formatPrescriptionTarget, resolveExerciseMeta } from "@/lib/exercises";
 import { soundController } from "@/lib/audio";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { useLanguage } from "@/lib/i18n";
@@ -686,8 +687,11 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   </span>
                 </div>
                 <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
-                  {rx.sets} × {rx.repTarget}
-                  {rx.targetLoadKg ? ` · ${rx.targetLoadKg}kg` : ""}
+                  {formatPrescriptionTarget(
+                    rx,
+                    resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                    locale
+                  )}
                 </span>
               </button>
             );

@@ -31,6 +31,11 @@ import {
 } from "@/lib/injuryUtils";
 import { getSavedLocale } from "@/lib/i18n";
 import {
+  exerciseUsesLoad,
+  parseHoldSecondsFromTarget,
+  resolveExerciseMeta,
+} from "@/lib/exercises";
+import {
   extractProgramWeekdays,
   getMadridTodayIsoDate,
   getTodayIsoDate,
@@ -846,8 +851,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ctx.prescriptions.forEach((rx) => {
       const doneCount = existingSets.filter((s) => s.exerciseId === rx.exerciseId).length;
       const missingCount = Math.max(0, (rx.sets || 1) - doneCount);
+      const exMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
+      const tm = exMeta?.trackingMethod || "weight_reps";
+      const usesLoad = exerciseUsesLoad(exMeta);
       const parsedReps = parseInt(String(rx.repTarget || "8"), 10);
-      const targetReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
+      const targetReps =
+        tm === "isometric"
+          ? parseHoldSecondsFromTarget(rx.repTarget, rx.targetDurationMinutes)
+          : tm === "distance_duration"
+            ? rx.targetDurationMinutes || Math.max(1, Math.round(parseHoldSecondsFromTarget(rx.repTarget, 15) / 60))
+            : Number.isFinite(parsedReps) && parsedReps > 0
+              ? parsedReps
+              : 8;
+      const resolvedLoad = usesLoad
+        ? rx.targetLoadKg ?? 0
+        : tm === "bodyweight_reps"
+          ? rx.targetLoadKg ?? 0
+          : 0;
 
       for (let i = 0; i < missingCount; i++) {
         generatedSets.push({
@@ -856,12 +876,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           exerciseId: rx.exerciseId,
           exerciseName: rx.exerciseName,
           setNumber: doneCount + i + 1,
-          prescribedWeightKg: rx.targetLoadKg,
+          prescribedWeightKg: usesLoad ? rx.targetLoadKg : undefined,
           prescribedReps: rx.repTarget,
-          completedWeightKg: rx.targetLoadKg ?? 0,
+          prescribedMinutes: rx.targetDurationMinutes,
+          completedWeightKg: resolvedLoad,
           completedReps: targetReps,
+          completedMinutes:
+            tm === "distance_duration"
+              ? targetReps
+              : tm === "isometric"
+                ? Math.round((targetReps / 60) * 100) / 100
+                : undefined,
           rpe: rx.targetRpe,
-          isBodyweightOnly: !rx.targetLoadKg,
+          isBodyweightOnly: !usesLoad && resolvedLoad === 0,
           weightUnit: "kg",
           completedAt: new Date(now + generatedSets.length * 250).toISOString(),
         });

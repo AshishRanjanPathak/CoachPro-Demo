@@ -9,7 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
-import { resolveExerciseThumbnail } from "@/lib/exercises";
+import {
+  resolveExerciseThumbnail,
+  resolveExerciseMeta,
+  formatPrescriptionTarget,
+} from "@/lib/exercises";
 import { Dumbbell, Play, CheckCircle2, RotateCcw, Calendar, Plus, Eye } from "lucide-react";
 
 interface TodayWorkoutCardProps {
@@ -190,9 +194,13 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
                       </div>
 
                       <div className="text-xs sm:text-sm text-muted-foreground mt-1 flex flex-wrap items-center gap-2 tabular-nums">
-                        <span className="font-medium text-foreground">{rx.sets}&nbsp;sets × {rx.repTarget}&nbsp;reps</span>
-                        <span>•</span>
-                        <span className="font-medium text-foreground">{rx.targetLoadKg}&nbsp;kg</span>
+                        <span className="font-medium text-foreground">
+                          {formatPrescriptionTarget(
+                            rx,
+                            resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                            "en"
+                          )}
+                        </span>
                         {rx.targetRpe && (
                           <>
                             <span>•</span>

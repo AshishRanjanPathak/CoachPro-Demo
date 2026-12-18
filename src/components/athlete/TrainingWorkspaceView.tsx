@@ -5,7 +5,11 @@ import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
 import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
-import { resolveExerciseThumbnail } from "@/lib/exercises";
+import {
+  resolveExerciseThumbnail,
+  resolveExerciseMeta,
+  formatPrescriptionTarget,
+} from "@/lib/exercises";
 import { useLanguage } from "@/lib/i18n";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -198,9 +202,13 @@ export function TrainingWorkspaceView() {
                       </div>
 
                       <div className="text-xs sm:text-sm text-muted-foreground mt-1 flex flex-wrap items-center gap-2 tabular-nums">
-                        <span className="font-medium text-foreground">{rx.sets}&nbsp;{tx("sets", "series")} × {rx.repTarget}&nbsp;reps</span>
-                        <span>•</span>
-                        <span className="font-medium text-foreground">{rx.targetLoadKg}&nbsp;kg</span>
+                        <span className="font-medium text-foreground">
+                          {formatPrescriptionTarget(
+                            rx,
+                            resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                            locale
+                          )}
+                        </span>
                         {rx.targetRpe && (
                           <>
                             <span>•</span>

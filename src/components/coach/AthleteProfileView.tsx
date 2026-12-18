@@ -5,7 +5,13 @@ import { AthleteProfile, Program, ProgramDay, ExercisePrescription, WeekdayKey }
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext, resolveHistorySets } from "@/lib/store";
 import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel } from "@/lib/coachSchedule";
-import { getExerciseIndex } from "@/lib/exercises";
+import {
+  getExerciseIndex,
+  resolveExerciseMeta,
+  buildDefaultPrescriptionForExercise,
+  exerciseUsesLoad,
+  formatPrescriptionTarget,
+} from "@/lib/exercises";
 import { useLanguage } from "@/lib/i18n";
 import { soundController } from "@/lib/audio";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -173,18 +179,13 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
   const handleAddRxToCustomDay = (dayId: string) => {
     soundController.playPop();
     const defEx = state.exercises[0];
+    const defaults = buildDefaultPrescriptionForExercise(defEx);
     setCustomDays(prev =>
       prev.map(d => {
         if (d.id === dayId) {
           const newRx: ExercisePrescription = {
             id: `crx-${Date.now()}`,
-            exerciseId: defEx.id,
-            exerciseName: defEx.name,
-            sets: 3,
-            repTarget: "8-10",
-            targetLoadKg: 60,
-            targetRpe: 8,
-            restSeconds: 120
+            ...defaults,
           };
           return { ...d, prescriptions: [...d.prescriptions, newRx] };
         }
@@ -648,7 +649,13 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                       {day.prescriptions.map((rx) => (
                         <div key={rx.id} className="flex justify-between items-center text-xs p-2 rounded-lg bg-card border border-border">
                           <span className="font-medium text-foreground">{rx.exerciseName}</span>
-                          <span className="text-muted-foreground font-mono">{rx.sets} sets × {rx.repTarget} reps @ {rx.targetLoadKg}kg</span>
+                          <span className="text-muted-foreground font-mono">
+                            {formatPrescriptionTarget(
+                              rx,
+                              resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                              locale
+                            )}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -959,7 +966,12 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
 
                     {/* Prescriptions List */}
                     <div className="space-y-2">
-                      {currentCustomDay.prescriptions.map((rx) => (
+                      {currentCustomDay.prescriptions.map((rx) => {
+                        const rxMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
+                        const rxTm = rxMeta?.trackingMethod || "weight_reps";
+                        const rxUsesLoad = exerciseUsesLoad(rxMeta);
+
+                        return (
                         <div
                           key={rx.id}
                           className="p-2.5 rounded-lg border border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
@@ -970,13 +982,14 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                               onChange={(e) => {
                                 const ex = fullExerciseOptions.find(x => x.id === e.target.value);
                                 if (!ex) return;
+                                const defaults = buildDefaultPrescriptionForExercise(ex);
                                 setCustomDays(days =>
                                   days.map(d =>
                                     d.id === currentCustomDay.id
                                       ? {
                                           ...d,
                                           prescriptions: d.prescriptions.map(p =>
-                                            p.id === rx.id ? { ...p, exerciseId: ex.id, exerciseName: ex.name } : p
+                                            p.id === rx.id ? { ...p, ...defaults } : p
                                           )
                                         }
                                       : d
@@ -994,7 +1007,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                             </select>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-center">
                             <span className="text-[10px] text-muted-foreground uppercase font-bold">Sets</span>
                             <NumericField
                               value={rx.sets}
@@ -1020,10 +1033,13 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                               className="w-10 h-7 px-1 py-0 text-center bg-secondary rounded font-bold text-xs md:text-xs tabular-nums border border-border"
                             />
 
-                            <span className="text-[10px] text-muted-foreground uppercase font-bold ml-1">Reps</span>
+                            <span className="text-[10px] text-muted-foreground uppercase font-bold ml-1">
+                              {rxTm === "isometric" ? "Hold" : rxTm === "distance_duration" ? "Time" : "Reps"}
+                            </span>
                             <input
                               type="text"
                               value={rx.repTarget}
+                              placeholder={rxTm === "isometric" ? "45s" : rxTm === "distance_duration" ? "15 min" : "8-10"}
                               onChange={(e) => {
                                 const r = e.target.value;
                                 setCustomDays(days =>
@@ -1039,32 +1055,42 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                                   )
                                 );
                               }}
-                              className="w-12 h-7 text-center bg-secondary rounded font-bold text-xs tabular-nums border border-border"
+                              className="w-14 h-7 text-center bg-secondary rounded font-bold text-xs tabular-nums border border-border"
                             />
 
-                            <span className="text-[10px] text-muted-foreground uppercase font-bold ml-1">Load</span>
-                            <NumericField
-                              value={rx.targetLoadKg || 0}
-                              min={0}
-                              max={1000}
-                              allowDecimal
-                              aria-label={`${rx.exerciseName || "Exercise"} load kg`}
-                              onValueChange={(l) => {
-                                setCustomDays(days =>
-                                  days.map(d =>
-                                    d.id === currentCustomDay.id
-                                      ? {
-                                          ...d,
-                                          prescriptions: d.prescriptions.map(p =>
-                                            p.id === rx.id ? { ...p, targetLoadKg: l } : p
-                                          )
-                                        }
-                                      : d
-                                  )
-                                );
-                              }}
-                              className="w-14 h-7 px-1 py-0 text-center bg-secondary rounded font-bold text-xs md:text-xs tabular-nums border border-border"
-                            />
+                            {rxUsesLoad || rxTm === "bodyweight_reps" ? (
+                              <>
+                                <span className="text-[10px] text-muted-foreground uppercase font-bold ml-1">
+                                  {rxTm === "bodyweight_reps" ? "+kg" : "Load"}
+                                </span>
+                                <NumericField
+                                  value={rx.targetLoadKg || 0}
+                                  min={0}
+                                  max={1000}
+                                  allowDecimal
+                                  aria-label={`${rx.exerciseName || "Exercise"} load kg`}
+                                  onValueChange={(l) => {
+                                    setCustomDays(days =>
+                                      days.map(d =>
+                                        d.id === currentCustomDay.id
+                                          ? {
+                                              ...d,
+                                              prescriptions: d.prescriptions.map(p =>
+                                                p.id === rx.id ? { ...p, targetLoadKg: l } : p
+                                              )
+                                            }
+                                          : d
+                                      )
+                                    );
+                                  }}
+                                  className="w-14 h-7 px-1 py-0 text-center bg-secondary rounded font-bold text-xs md:text-xs tabular-nums border border-border"
+                                />
+                              </>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-secondary/70 border border-border text-[10px] font-mono text-muted-foreground">
+                                Timed
+                              </span>
+                            )}
 
                             <button
                               type="button"
@@ -1076,7 +1102,8 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                             </button>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -47,6 +47,11 @@ import {
   filterExercises,
   mergeExerciseCatalog,
   searchExerciseCatalog,
+  resolveExerciseMeta,
+  exerciseUsesLoad,
+  parseHoldSecondsFromTarget,
+  buildDefaultPrescriptionForExercise,
+  formatPrescriptionTarget,
   REPDB_ATTRIBUTION,
 } from "../lib/exercises";
 import { validateEnv } from "../lib/env";
@@ -2491,6 +2496,41 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       profileSchedulePatch.success &&
       profileSchedulePatch.data.scheduledWeekdays?.join(",") === "mon,thu,sat",
     "Coach custom program exercises and weekdays control each athlete's daily workout accurately and persist scheduledWeekdays"
+  );
+
+  // 51. RepDB timed, bodyweight & zero-load classification end-to-end
+  const repDbPlank = resolveExerciseMeta("ex-repdb-balance-dome-plank", INITIAL_EXERCISES);
+  const repDbSuperman = resolveExerciseMeta("ex-repdb-superman", INITIAL_EXERCISES);
+  const repDbAbWheel = resolveExerciseMeta("ex-repdb-ab-wheel-rollout", INITIAL_EXERCISES);
+  const repDbAirBike = resolveExerciseMeta("ex-repdb-air-bike", INITIAL_EXERCISES);
+  const repDbCarry = resolveExerciseMeta("ex-repdb-dumbbell-farmers-walk", INITIAL_EXERCISES);
+
+  const plankDefaultRx = repDbPlank ? buildDefaultPrescriptionForExercise(repDbPlank) : null;
+  const bikeDefaultRx = repDbAirBike ? buildDefaultPrescriptionForExercise(repDbAirBike) : null;
+  const abWheelDefaultRx = repDbAbWheel ? buildDefaultPrescriptionForExercise(repDbAbWheel) : null;
+
+  assert(
+    repDbPlank?.trackingMethod === "isometric" &&
+      repDbSuperman?.trackingMethod === "isometric" &&
+      repDbAbWheel?.trackingMethod === "bodyweight_reps" &&
+      repDbAirBike?.trackingMethod === "distance_duration" &&
+      exerciseUsesLoad(repDbPlank) === false &&
+      exerciseUsesLoad(repDbAirBike) === false &&
+      exerciseUsesLoad(repDbAbWheel) === false &&
+      exerciseUsesLoad(repDbCarry) === true &&
+      plankDefaultRx?.repTarget === "45s" &&
+      plankDefaultRx?.targetLoadKg === undefined &&
+      bikeDefaultRx?.repTarget === "15 min" &&
+      bikeDefaultRx?.targetLoadKg === undefined &&
+      abWheelDefaultRx?.targetLoadKg === 0 &&
+      parseHoldSecondsFromTarget("45s") === 45 &&
+      parseHoldSecondsFromTarget("1.5 min") === 90 &&
+      formatPrescriptionTarget(
+        { id: "t-plank", exerciseId: "ex-repdb-balance-dome-plank", exerciseName: "Balance Dome Plank", sets: 3, repTarget: "45s", restSeconds: 60 },
+        repDbPlank,
+        "en"
+      ) === "3 sets × 45s",
+    "RepDB timed planks/stretches/cardio and bodyweight drills strip unnecessary kg loads and default to seconds/duration"
   );
 
   return { passed, failed, results };

@@ -20,6 +20,7 @@ import {
 } from "recharts";
 import { Trophy, TrendingUp, Calendar, Filter, Dumbbell, Award, ArrowUpRight, Search, X } from "lucide-react";
 import { buildExerciseHistoryFromSets } from "@/lib/workoutAnalytics";
+import { getExerciseIndex, resolveExerciseMeta } from "@/lib/exercises";
 
 interface IndividualProgressAnalyticsProps {
   athlete: AthleteProfile;
@@ -32,16 +33,28 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
   const [dateRange, setDateRange] = useState<"1M" | "3M" | "6M" | "ALL">("3M");
   const [exerciseSearch, setExerciseSearch] = useState("");
 
+  const allKnownExercises = useMemo(() => {
+    const repDb = getExerciseIndex();
+    return [
+      ...state.exercises,
+      ...repDb.filter(
+        (r) => !state.exercises.some((e) => e.id === r.id || e.name === r.name)
+      ),
+    ];
+  }, [state.exercises]);
+
   const filteredExerciseList = useMemo(() => {
     const q = exerciseSearch.trim().toLowerCase();
-    if (!q) return state.exercises;
-    return state.exercises.filter(
+    if (!q) return allKnownExercises;
+    return allKnownExercises.filter(
       (e) => e.name.toLowerCase().includes(q) || e.category.toLowerCase().includes(q)
     );
-  }, [state.exercises, exerciseSearch]);
+  }, [allKnownExercises, exerciseSearch]);
 
   const selectedExercise = useMemo(() => {
-    return state.exercises.find((e) => e.id === selectedExerciseId) || state.exercises[0];
+    return (
+      resolveExerciseMeta(selectedExerciseId, state.exercises) || state.exercises[0]
+    );
   }, [state.exercises, selectedExerciseId]);
 
   // KPI card animation refs
@@ -122,7 +135,7 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
               onChange={(e) => {
                 const val = e.target.value;
                 setExerciseSearch(val);
-                const match = state.exercises.find((ex) =>
+                const match = allKnownExercises.find((ex) =>
                   ex.name.toLowerCase().includes(val.toLowerCase())
                 );
                 if (match) setSelectedExerciseId(match.id);

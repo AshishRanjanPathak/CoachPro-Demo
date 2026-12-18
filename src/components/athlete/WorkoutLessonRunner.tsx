@@ -3,7 +3,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
-import { resolveExerciseThumbnail } from "@/lib/exercises";
+import {
+  resolveExerciseThumbnail,
+  resolveExerciseMeta,
+  exerciseUsesLoad,
+  parseHoldSecondsFromTarget,
+  formatPrescriptionTarget,
+} from "@/lib/exercises";
 import {
   addCompanionXp,
   loadCompanionState,
@@ -179,8 +185,10 @@ export function WorkoutLessonRunner({
   const [exerciseIdx, setExerciseIdx] = useState<number>(defaultIdx);
   const [weightKg, setWeightKg] = useState<number>(100);
   const [reps, setReps] = useState<number>(5);
-  const [minutes, setMinutes] = useState<number>(20);
+  const [holdSeconds, setHoldSeconds] = useState<number>(45);
+  const [minutes, setMinutes] = useState<number>(15);
   const [distanceKm, setDistanceKm] = useState<number>(2.0);
+  const [showBwExtraLoad, setShowBwExtraLoad] = useState<boolean>(false);
   const [rpe, setRpe] = useState<number>(8);
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restSeconds, setRestSeconds] = useState<number>(0);
@@ -211,14 +219,15 @@ export function WorkoutLessonRunner({
   const currentRx = prescriptions[exerciseIdx] || prescriptions[0];
   const currentExercise = useMemo(() => {
     if (!currentRx) return undefined;
-    return state.exercises.find(
-      (e) =>
-        e.id === currentRx.exerciseId ||
-        e.name.toLowerCase() === currentRx.exerciseName.toLowerCase()
+    return resolveExerciseMeta(
+      currentRx.exerciseId,
+      state.exercises,
+      currentRx.exerciseName
     );
   }, [state.exercises, currentRx]);
 
   const trackingMethod = currentExercise?.trackingMethod || "weight_reps";
+  const usesLoad = exerciseUsesLoad(currentExercise);
   const currentExerciseSets = useMemo(
     () => (currentRx ? session.sets.filter((s) => s.exerciseId === currentRx.exerciseId) : []),
     [currentRx, session.sets]
@@ -264,28 +273,45 @@ export function WorkoutLessonRunner({
       .filter((s) => s.exerciseId === currentRx.exerciseId)
       .slice(-1)[0];
 
-    setWeightKg(
-      latestSet && trackingMethod !== "distance_duration"
+    const initialLoad = usesLoad
+      ? latestSet
         ? latestSet.completedWeightKg
         : currentRx.targetLoadKg ?? 0
-    );
+      : trackingMethod === "bodyweight_reps"
+        ? latestSet
+          ? latestSet.completedWeightKg
+          : currentRx.targetLoadKg ?? 0
+        : 0;
+
+    setWeightKg(initialLoad);
+    setShowBwExtraLoad(trackingMethod === "bodyweight_reps" && initialLoad > 0);
     setReps(
       latestSet && trackingMethod !== "distance_duration" && trackingMethod !== "isometric"
         ? Math.max(1, latestSet.completedReps)
         : defaultReps
     );
+    setHoldSeconds(
+      latestSet && trackingMethod === "isometric"
+        ? Math.max(
+            5,
+            latestSet.completedReps ||
+              Math.round((latestSet.completedMinutes || 0.75) * 60)
+          )
+        : parseHoldSecondsFromTarget(currentRx.repTarget, currentRx.targetDurationMinutes)
+    );
     setRpe(latestSet?.rpe || currentRx.targetRpe || 8);
     setMinutes(
-      latestSet && (trackingMethod === "distance_duration" || trackingMethod === "isometric")
-        ? Math.max(1, latestSet.completedReps)
-        : currentRx.targetDurationMinutes || 20
+      latestSet && trackingMethod === "distance_duration"
+        ? Math.max(1, latestSet.completedMinutes || latestSet.completedReps || 15)
+        : currentRx.targetDurationMinutes ||
+            Math.max(1, Math.round(parseHoldSecondsFromTarget(currentRx.repTarget, 15) / 60))
     );
     setDistanceKm(
       latestSet && trackingMethod === "distance_duration"
-        ? latestSet.completedWeightKg
+        ? latestSet.completedDistanceKm ?? latestSet.completedWeightKg ?? 2.0
         : 2.0
     );
-  }, [currentRx?.id]);
+  }, [currentRx?.id, trackingMethod, usesLoad]);
 
   // Timestamp-based rest countdown so phone lock / app switching never drifts
   useEffect(() => {
@@ -321,20 +347,30 @@ export function WorkoutLessonRunner({
 
   const isCardio = trackingMethod === "distance_duration";
   const isIso = trackingMethod === "isometric";
-  const isBw = trackingMethod === "bodyweight_reps" || isIso;
+  const isBw = trackingMethod === "bodyweight_reps";
 
   const buildSetRecord = (setNumber: number) => ({
     exerciseId: currentRx!.exerciseId,
     exerciseName: currentRx!.exerciseName,
     setNumber,
-    prescribedWeightKg: currentRx!.targetLoadKg,
+    prescribedWeightKg: usesLoad ? currentRx!.targetLoadKg : undefined,
     prescribedReps: currentRx!.repTarget,
-    completedWeightKg: isCardio ? distanceKm : isBw && weightKg === 0 ? 0 : weightKg,
-    completedReps: isCardio || isIso ? minutes : reps,
+    prescribedMinutes: isCardio ? currentRx!.targetDurationMinutes : isIso ? Math.round((holdSeconds / 60) * 100) / 100 : undefined,
+    completedWeightKg: isCardio ? 0 : usesLoad || (isBw && showBwExtraLoad) ? weightKg : 0,
+    completedReps: isIso ? holdSeconds : isCardio ? minutes : reps,
+    completedMinutes: isCardio ? minutes : isIso ? Math.round((holdSeconds / 60) * 100) / 100 : undefined,
+    completedDistanceKm: isCardio ? distanceKm : undefined,
     rpe,
-    isBodyweightOnly: isBw && weightKg === 0,
+    isBodyweightOnly: !usesLoad && !(isBw && weightKg > 0),
     weightUnit: "kg" as const,
   });
+
+  const formatLiveSummary = () => {
+    if (isCardio) return distanceKm > 0 ? `${distanceKm}km · ${minutes}m` : `${minutes} min`;
+    if (isIso) return usesLoad && weightKg > 0 ? `${weightKg}kg · ${holdSeconds}s` : `${holdSeconds}s`;
+    if (isBw && weightKg === 0) return `${reps} reps`;
+    return `${weightKg > 0 ? `${weightKg}kg` : tx("BW", "PC")} × ${reps}`;
+  };
 
   const handleLogCurrentSet = () => {
     if (!currentRx || actionBusy) return;
@@ -365,11 +401,7 @@ export function WorkoutLessonRunner({
         return;
       }
 
-      const summary = isCardio
-        ? `${distanceKm}km · ${minutes}m`
-        : isIso
-          ? `${minutes} min`
-          : `${weightKg > 0 ? `${weightKg}kg` : tx("BW", "PC")} × ${reps}`;
+      const summary = formatLiveSummary();
 
       setPraiseMessage(
         isExerciseFinishedNow
@@ -801,8 +833,8 @@ export function WorkoutLessonRunner({
                           variant="outline"
                           className="text-[10px] font-mono text-warning border-warning/40 bg-warning/10"
                         >
-                          {tx("Target", "Plan")}: {currentRx.sets}×{currentRx.repTarget}
-                          {currentRx.targetLoadKg ? ` @ ${currentRx.targetLoadKg}kg` : ""}
+                          {tx("Target", "Plan")}:{" "}
+                          {formatPrescriptionTarget(currentRx, currentExercise, locale)}
                         </Badge>
                         {currentRx.targetRpe && (
                           <Badge variant="secondary" className="text-[10px] font-mono">
@@ -843,11 +875,13 @@ export function WorkoutLessonRunner({
                               <>
                                 <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
                                 <span>
-                                  {trackingMethod === "distance_duration"
-                                    ? `${loggedSet.completedWeightKg}km`
-                                    : loggedSet.completedWeightKg > 0
-                                      ? `${loggedSet.completedWeightKg}×${loggedSet.completedReps}`
-                                      : `${loggedSet.completedReps}`}
+                                  {isCardio
+                                    ? `${loggedSet.completedMinutes || loggedSet.completedReps}m`
+                                    : isIso
+                                      ? `${loggedSet.completedReps}s`
+                                      : loggedSet.completedWeightKg > 0
+                                        ? `${loggedSet.completedWeightKg}×${loggedSet.completedReps}`
+                                        : `${loggedSet.completedReps}`}
                                 </span>
                               </>
                             ) : (
@@ -873,8 +907,8 @@ export function WorkoutLessonRunner({
                   </div>
                 </div>
 
-                {/* Compact Side-by-Side Steppers with Tap-to-Type 16px Inputs */}
-                {trackingMethod === "distance_duration" ? (
+                {/* Compact Adaptive Steppers with Tap-to-Type 16px Inputs */}
+                {isCardio ? (
                   <div className="grid grid-cols-2 gap-2.5 min-w-0">
                     <CompactMetricStepper
                       label={tx("Distance (km)", "Distancia (km)")}
@@ -900,9 +934,9 @@ export function WorkoutLessonRunner({
                       onEnter={handleLogCurrentSet}
                     />
                   </div>
-                ) : (
+                ) : isIso ? (
                   <div className="grid grid-cols-2 gap-2.5 min-w-0">
-                    {trackingMethod !== "isometric" && (
+                    {usesLoad && (
                       <CompactMetricStepper
                         label={tx("Load (kg)", "Carga (kg)")}
                         value={weightKg}
@@ -915,11 +949,53 @@ export function WorkoutLessonRunner({
                         plusText="+2.5"
                         minusLabel={tx("Decrease weight by 2.5 kg", "Restar 2.5 kg")}
                         plusLabel={tx("Increase weight by 2.5 kg", "Sumar 2.5 kg")}
+                        onEnter={handleLogCurrentSet}
+                      />
+                    )}
+                    <CompactMetricStepper
+                      label={tx("Hold (sec)", "Tiempo (seg)")}
+                      value={holdSeconds}
+                      onChange={setHoldSeconds}
+                      step={5}
+                      min={5}
+                      emptyFallbackValue={30}
+                      minusText="-5s"
+                      plusText="+5s"
+                      minusLabel={tx("Decrease hold seconds", "Reducir segundos")}
+                      plusLabel={tx("Increase hold seconds", "Aumentar segundos")}
+                      hint={currentRx.repTarget || "45s"}
+                      quickChip={
+                        holdSeconds !== 45
+                          ? { label: "45s", onClick: () => setHoldSeconds(45) }
+                          : { label: "60s", onClick: () => setHoldSeconds(60) }
+                      }
+                      className={usesLoad ? "" : "col-span-2"}
+                      onEnter={handleLogCurrentSet}
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 min-w-0">
+                    {(!isBw || showBwExtraLoad) && (
+                      <CompactMetricStepper
+                        label={isBw ? tx("Extra (kg)", "Extra (kg)") : tx("Load (kg)", "Carga (kg)")}
+                        value={weightKg}
+                        onChange={setWeightKg}
+                        step={2.5}
+                        min={0}
+                        allowDecimal
+                        emptyFallbackValue={0}
+                        minusText="-2.5"
+                        plusText="+2.5"
+                        minusLabel={tx("Decrease weight by 2.5 kg", "Restar 2.5 kg")}
+                        plusLabel={tx("Increase weight by 2.5 kg", "Sumar 2.5 kg")}
                         quickChip={
-                          trackingMethod === "bodyweight_reps"
+                          isBw
                             ? {
-                                label: weightKg === 0 ? tx("BW", "PC") : tx("Set BW", "PC"),
-                                onClick: () => setWeightKg(0),
+                                label: tx("No Weight", "Sin Peso"),
+                                onClick: () => {
+                                  setWeightKg(0);
+                                  setShowBwExtraLoad(false);
+                                },
                               }
                             : currentRx.targetLoadKg && weightKg !== currentRx.targetLoadKg
                               ? {
@@ -933,28 +1009,24 @@ export function WorkoutLessonRunner({
                     )}
 
                     <CompactMetricStepper
-                      label={
-                        trackingMethod === "isometric"
-                          ? tx("Hold (min)", "Tiempo (min)")
-                          : tx("Reps", "Reps")
-                      }
-                      value={trackingMethod === "isometric" ? minutes : reps}
-                      onChange={trackingMethod === "isometric" ? setMinutes : setReps}
+                      label={tx("Reps", "Reps")}
+                      value={reps}
+                      onChange={setReps}
                       step={1}
                       min={1}
                       emptyFallbackValue={1}
-                      minusLabel={
-                        trackingMethod === "isometric"
-                          ? tx("Decrease hold minutes", "Reducir tiempo")
-                          : tx("Decrease reps", "Reducir reps")
+                      minusLabel={tx("Decrease reps", "Reducir reps")}
+                      plusLabel={tx("Increase reps", "Aumentar reps")}
+                      hint={isBw ? undefined : `${currentRx.repTarget}`}
+                      quickChip={
+                        isBw && !showBwExtraLoad
+                          ? {
+                              label: tx("+ Add Weight", "+ Añadir Peso"),
+                              onClick: () => setShowBwExtraLoad(true),
+                            }
+                          : undefined
                       }
-                      plusLabel={
-                        trackingMethod === "isometric"
-                          ? tx("Increase hold minutes", "Aumentar tiempo")
-                          : tx("Increase reps", "Aumentar reps")
-                      }
-                      hint={trackingMethod === "isometric" ? undefined : `${currentRx.repTarget}`}
-                      className={trackingMethod === "isometric" ? "col-span-2" : ""}
+                      className={isBw && !showBwExtraLoad ? "col-span-2" : ""}
                       onEnter={handleLogCurrentSet}
                     />
                   </div>
@@ -1022,11 +1094,7 @@ export function WorkoutLessonRunner({
                       <Check className="w-4 h-4 stroke-[3] shrink-0" aria-hidden="true" />
                       <span className="truncate">
                         {tx("LOG SET", "SERIE")} {loggedSetsForCurrent + 1}/{currentRx.sets} ·{" "}
-                        {trackingMethod === "distance_duration"
-                          ? `${distanceKm}km × ${minutes}m`
-                          : trackingMethod === "isometric"
-                            ? `${minutes}m`
-                            : `${weightKg > 0 ? `${weightKg}kg` : tx("BW", "PC")} × ${reps}`}
+                        {formatLiveSummary()}
                       </span>
                     </button>
 

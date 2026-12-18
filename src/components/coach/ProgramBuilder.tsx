@@ -3,7 +3,15 @@
 import React, { useState, useMemo, useRef } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey } from "@/types";
-import { getExerciseIndex, resolveExerciseThumbnail, ALL_MUSCLE_GROUPS } from "@/lib/exercises";
+import {
+  getExerciseIndex,
+  resolveExerciseThumbnail,
+  ALL_MUSCLE_GROUPS,
+  resolveExerciseMeta,
+  buildDefaultPrescriptionForExercise,
+  exerciseUsesLoad,
+  formatPrescriptionTarget,
+} from "@/lib/exercises";
 import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel } from "@/lib/coachSchedule";
 import { soundController } from "@/lib/audio";
 import { useVisualViewportModalBox } from "@/lib/useVisualViewportModalBox";
@@ -326,18 +334,13 @@ export function ProgramBuilder() {
   const handleAddExerciseToDay = (dayId: string) => {
     soundController.playPop();
     const defaultEx = state.exercises[1] || state.exercises[0];
+    const defaults = buildDefaultPrescriptionForExercise(defaultEx);
     setDays(prevDays =>
       prevDays.map(d => {
         if (d.id === dayId) {
           const newRx: ExercisePrescription = {
             id: `rx-${Date.now()}`,
-            exerciseId: defaultEx.id,
-            exerciseName: defaultEx.name,
-            sets: 3,
-            repTarget: "8-10",
-            targetLoadKg: 80,
-            targetRpe: 8,
-            restSeconds: 120
+            ...defaults,
           };
           return { ...d, prescriptions: [...d.prescriptions, newRx] };
         }
@@ -346,9 +349,18 @@ export function ProgramBuilder() {
     );
   };
 
-  // Builder: Replace or append selected exercise from visual picker
+  // Builder: Replace or append selected exercise from visual picker (with timed/bodyweight-aware defaults)
   const handleSelectSpecificExercise = (dayId: string, ex: { id: string; name: string }) => {
     soundController.playPop();
+    const meta =
+      resolveExerciseMeta(ex.id, state.exercises, ex.name) || {
+        id: ex.id,
+        name: ex.name,
+        category: "barbell",
+        trackingMethod: "weight_reps" as const,
+      };
+    const defaults = buildDefaultPrescriptionForExercise(meta);
+
     if (pickerTargetRxId) {
       setDays(prevDays =>
         prevDays.map(d => {
@@ -357,7 +369,10 @@ export function ProgramBuilder() {
               ...d,
               prescriptions: d.prescriptions.map(rx =>
                 rx.id === pickerTargetRxId
-                  ? { ...rx, exerciseId: ex.id, exerciseName: ex.name }
+                  ? {
+                      ...rx,
+                      ...defaults,
+                    }
                   : rx
               )
             };
@@ -370,13 +385,7 @@ export function ProgramBuilder() {
     } else {
       const newRx: ExercisePrescription = {
         id: `rx-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        exerciseId: ex.id,
-        exerciseName: ex.name,
-        sets: 3,
-        repTarget: "8-10",
-        targetLoadKg: 60,
-        targetRpe: 8,
-        restSeconds: 120
+        ...defaults,
       };
       setDays(prevDays =>
         prevDays.map(d => {
@@ -826,7 +835,11 @@ export function ProgramBuilder() {
                                         {rx.exerciseName}
                                       </span>
                                       <span className="font-mono text-muted-foreground shrink-0">
-                                        {rx.sets}s × {rx.repTarget}r {rx.targetLoadKg ? `@ ${rx.targetLoadKg}kg` : ""}
+                                        {formatPrescriptionTarget(
+                                          rx,
+                                          resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                                          locale
+                                        )}
                                       </span>
                                     </div>
                                   ))}
@@ -1181,6 +1194,9 @@ export function ProgramBuilder() {
                     ) : (
                       currentDay.prescriptions.map(rx => {
                         const rxThumb = resolveExerciseThumbnail(rx.exerciseId, rx.exerciseName);
+                        const rxMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
+                        const rxTm = rxMeta?.trackingMethod || "weight_reps";
+                        const rxUsesLoad = exerciseUsesLoad(rxMeta);
 
                         return (
                           <div
@@ -1234,6 +1250,7 @@ export function ProgramBuilder() {
                                     onChange={e => {
                                       const ex = fullExerciseCatalog.find(x => x.id === e.target.value);
                                       if (!ex) return;
+                                      const defaults = buildDefaultPrescriptionForExercise(ex);
                                       setDays(d =>
                                         d.map(item =>
                                           item.id === currentDay.id
@@ -1241,7 +1258,7 @@ export function ProgramBuilder() {
                                                 ...item,
                                                 prescriptions: item.prescriptions.map(p =>
                                                   p.id === rx.id
-                                                    ? { ...p, exerciseId: ex.id, exerciseName: ex.name }
+                                                    ? { ...p, ...defaults }
                                                     : p
                                                 )
                                               }
@@ -1256,6 +1273,9 @@ export function ProgramBuilder() {
                                         {ex.name}
                                       </option>
                                     ))}
+                                    {!fullExerciseCatalog.slice(0, 50).some(ex => ex.id === rx.exerciseId) && (
+                                      <option value={rx.exerciseId}>{rx.exerciseName}</option>
+                                    )}
                                   </select>
 
                                   <button
@@ -1274,7 +1294,7 @@ export function ProgramBuilder() {
                               </div>
                             </div>
 
-                            {/* Stepper Inputs: Sets, Reps, Weight */}
+                            {/* Stepper Inputs: Sets, Reps/Hold/Time, and conditional Load */}
                             <div className="flex flex-wrap items-center gap-2 shrink-0 self-stretch md:self-center">
                               <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
                                 <span className="text-[10px] font-bold text-muted-foreground uppercase">Sets</span>
@@ -1304,10 +1324,23 @@ export function ProgramBuilder() {
                               </div>
 
                               <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
-                                <span className="text-[10px] font-bold text-muted-foreground uppercase">Reps</span>
+                                <span className="text-[10px] font-bold text-muted-foreground uppercase">
+                                  {rxTm === "isometric"
+                                    ? tx("Hold", "Tiempo")
+                                    : rxTm === "distance_duration"
+                                      ? tx("Time", "Dur.")
+                                      : "Reps"}
+                                </span>
                                 <input
                                   type="text"
                                   value={rx.repTarget}
+                                  placeholder={
+                                    rxTm === "isometric"
+                                      ? "45s"
+                                      : rxTm === "distance_duration"
+                                        ? "15 min"
+                                        : "8-10"
+                                  }
                                   onChange={e => {
                                     const r = e.target.value;
                                     setDays(d =>
@@ -1323,35 +1356,48 @@ export function ProgramBuilder() {
                                       )
                                     );
                                   }}
-                                  className="w-12 h-8 text-center bg-card rounded font-bold text-xs tabular-nums border border-border focus:outline-brand"
+                                  className="w-14 h-8 text-center bg-card rounded font-bold text-xs tabular-nums border border-border focus:outline-brand"
                                 />
                               </div>
 
-                              <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
-                                <span className="text-[10px] font-bold text-muted-foreground uppercase">Load (kg)</span>
-                                <NumericField
-                                  value={rx.targetLoadKg || 0}
-                                  min={0}
-                                  max={1000}
-                                  allowDecimal
-                                  aria-label={`${rx.exerciseName || "Exercise"} load kg`}
-                                  onValueChange={l => {
-                                    setDays(d =>
-                                      d.map(item =>
-                                        item.id === currentDay.id
-                                          ? {
-                                              ...item,
-                                              prescriptions: item.prescriptions.map(p =>
-                                                p.id === rx.id ? { ...p, targetLoadKg: l } : p
-                                              )
-                                            }
-                                          : item
-                                      )
-                                    );
-                                  }}
-                                  className="w-14 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
-                                />
-                              </div>
+                              {rxUsesLoad || rxTm === "bodyweight_reps" ? (
+                                <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
+                                  <span className="text-[10px] font-bold text-muted-foreground uppercase">
+                                    {rxTm === "bodyweight_reps" ? "+kg" : "Load (kg)"}
+                                  </span>
+                                  <NumericField
+                                    value={rx.targetLoadKg || 0}
+                                    min={0}
+                                    max={1000}
+                                    allowDecimal
+                                    aria-label={`${rx.exerciseName || "Exercise"} load kg`}
+                                    onValueChange={l => {
+                                      setDays(d =>
+                                        d.map(item =>
+                                          item.id === currentDay.id
+                                            ? {
+                                                ...item,
+                                                prescriptions: item.prescriptions.map(p =>
+                                                  p.id === rx.id ? { ...p, targetLoadKg: l } : p
+                                                )
+                                              }
+                                            : item
+                                        )
+                                      );
+                                    }}
+                                    className="w-14 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
+                                  />
+                                </div>
+                              ) : (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-8 px-2.5 text-[10px] font-mono text-muted-foreground"
+                                >
+                                  {rxTm === "isometric"
+                                    ? tx("Timed • No Load", "Tiempo • Sin Carga")
+                                    : tx("Cardio • Timed", "Cardio • Tiempo")}
+                                </Badge>
+                              )}
 
                               <button
                                 type="button"
@@ -1850,7 +1896,14 @@ export function ProgramBuilder() {
                     <div className="min-w-0 flex-1">
                       <h4 className="font-bold text-xs sm:text-sm text-foreground truncate">{ex.name}</h4>
                       <span className="text-[11px] text-muted-foreground capitalize block truncate mt-0.5">
-                        {ex.category} • {ex.primaryMuscle} • {ex.equipment}
+                        {ex.category} • {ex.primaryMuscle} •{" "}
+                        {ex.trackingMethod === "isometric"
+                          ? tx("Timed Hold (sec)", "Tiempo (seg)")
+                          : ex.trackingMethod === "distance_duration"
+                            ? tx("Timed / Distance", "Cardio / Tiempo")
+                            : ex.trackingMethod === "bodyweight_reps"
+                              ? tx("Bodyweight Reps", "Peso Corporal")
+                              : ex.equipment}
                       </span>
                     </div>
                   </div>

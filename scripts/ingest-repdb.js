@@ -27,24 +27,27 @@ function mapCategory(eq, cat) {
   if (e.includes('barbell') || e.includes('ez_bar') || e.includes('trap_bar')) return 'barbell';
   if (e.includes('dumbbell') || e.includes('kettlebell')) return 'dumbbell';
   if (e.includes('cable')) return 'cable';
-  if (e.includes('machine') || e.includes('sled') || e.includes('hack') || e.includes('press') || e.includes('extension') || e.includes('curl')) return 'machine';
+  if (e.includes('machine') || e.includes('sled') || e.includes('hack') || e.includes('press') || e.includes('extension') || e.includes('curl') || e.includes('pec')) return 'machine';
   if (e.includes('bike') || e.includes('treadmill') || e.includes('rower') || e.includes('elliptical') || e.includes('rope')) return 'cardio';
   return 'bodyweight';
 }
 
 function mapTrackingMethod(e, category) {
   const name = String(e.name_en || '').toLowerCase();
-  if (category === 'cardio' || ['treadmill', 'bicycle', 'stationary_bike', 'air_bike', 'rower', 'elliptical'].includes(e.equipment)) {
+  const equip = String(e.equipment || '').replace(/_/g, ' ').toLowerCase();
+  if (category === 'cardio' || ['treadmill', 'bicycle', 'stationary bike', 'air bike', 'rower', 'elliptical', 'battle rope', 'jump rope'].includes(equip)) {
     return 'distance_duration';
   }
-  if (e.force_type === 'static' || category === 'mobility' || name.includes('plank') || name.includes('hold') || name.includes('stretch') || name.includes('wall sit')) {
+  if (e.force_type === 'static' || category === 'mobility' || /\b(plank|hold|stretch|wall.?sit|dead.?hang|l-sit|v-sit|hollow|superman|boat pose)\b/i.test(name)) {
     return 'isometric';
   }
-  if (e.is_bodyweight) {
-    if (name.includes('pull-up') || name.includes('chin-up') || name.includes('dip')) {
-      return 'weight_reps';
+  if (category === 'bodyweight' || e.is_bodyweight) {
+    const weightedEquip = ['plates', 'medicine ball', 'slam ball', 'wall ball', 'pec deck', 'wrist roller'].includes(equip);
+    const explicitlyWeighted = /\bweighted\b/i.test(name) || ((name.includes('pull-up') || name.includes('pull up') || name.includes('chin-up') || name.includes('chin up') || name.includes('dip')) && !/\b(band|assisted|negative|scapular|archer|bench|crab|ring)\b/i.test(name));
+    if (!weightedEquip && !explicitlyWeighted) {
+      return 'bodyweight_reps';
     }
-    return 'bodyweight_reps';
+    return 'weight_reps';
   }
   return 'weight_reps';
 }

@@ -33,7 +33,14 @@ import {
 } from "lucide-react";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { Exercise, ExercisePrescription, WorkoutSet } from "@/types";
-import { getExerciseIndex, resolveExerciseThumbnail } from "@/lib/exercises";
+import {
+  getExerciseIndex,
+  resolveExerciseThumbnail,
+  resolveExerciseMeta,
+  exerciseUsesLoad,
+  parseHoldSecondsFromTarget,
+  formatPrescriptionTarget,
+} from "@/lib/exercises";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import { addCompanionXp } from "@/lib/companion";
 import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
@@ -84,7 +91,7 @@ export function WorkoutLoggerModal({
   initialMode = "batch"
 }: WorkoutLoggerModalProps) {
   const { state, addWorkoutSets, removeWorkoutSets, completeWorkoutSession } = useAuth();
-  const { isEs, tx } = useLanguage();
+  const { locale, isEs, tx } = useLanguage();
   const { session, prescriptions } = resolveActiveSessionContext(state);
   const exercises = state.exercises || [];
   const repDbIndex = React.useMemo(() => getExerciseIndex(), []);
@@ -147,48 +154,51 @@ export function WorkoutLoggerModal({
   const setsInputId = useId();
   const durationInputId = useId();
 
-  // Find active prescription and exercise object
+  // Find active prescription and exercise object (across seed + 708 RepDB exercises)
   const activeRx: ExercisePrescription | undefined = prescriptions.find(p => p.exerciseId === selectedExId);
+  const resolvedMeta = resolveExerciseMeta(
+    selectedExId,
+    exercises,
+    activeRx?.exerciseName || customExerciseName
+  );
   const activeExercise =
     exercises.find(e => e.id === selectedExId) ||
     repDbIndex.find(e => e.id === selectedExId);
 
   // Determine exercise characteristics
-  const exerciseName = activeRx?.exerciseName || activeExercise?.name || customExerciseName || "Exercise";
-  const category = activeExercise?.category || "barbell";
-  const trackingMethod = activeExercise?.trackingMethod || "weight_reps";
-  const currentExerciseThumb = resolveExerciseThumbnail(selectedExId, exerciseName);
+  const exerciseName = activeRx?.exerciseName || resolvedMeta?.name || activeExercise?.name || customExerciseName || "Exercise";
+  const category = resolvedMeta?.category || activeExercise?.category || "barbell";
+  const trackingMethod = resolvedMeta?.trackingMethod || activeExercise?.trackingMethod || "weight_reps";
+  const usesLoad = exerciseUsesLoad(resolvedMeta || activeExercise);
+  const currentExerciseThumb = resolvedMeta?.thumbUrl || resolveExerciseThumbnail(selectedExId, exerciseName);
+
+  const isCardio = Boolean(
+    trackingMethod === "distance_duration" ||
+    category === "cardio" ||
+    exerciseName.toLowerCase().includes("treadmill") ||
+    exerciseName.toLowerCase().includes("cycling") ||
+    exerciseName.toLowerCase().includes("air bike") ||
+    exerciseName.toLowerCase().includes("walking")
+  );
 
   const isTimedExercise = Boolean(
+    isCardio ||
     trackingMethod === "isometric" ||
-    category === "cardio" ||
-    trackingMethod === "distance_duration" ||
     exerciseName.toLowerCase().includes("plank") ||
-    exerciseName.toLowerCase().includes("run") ||
-    exerciseName.toLowerCase().includes("treadmill") ||
-    exerciseName.toLowerCase().includes("cycle") ||
+    exerciseName.toLowerCase().includes("wall sit") ||
     (activeRx?.repTarget && activeRx.repTarget.toLowerCase().includes("min"))
   );
 
-  const isPureBodyweight =
-    category === "bodyweight" &&
-    trackingMethod === "bodyweight_reps" &&
-    !exerciseName.toLowerCase().includes("weighted") &&
-    !exerciseName.toLowerCase().includes("dip") &&
-    !exerciseName.toLowerCase().includes("pull-up");
+  const isIsoHold = isTimedExercise && !isCardio;
+
+  const isPureBodyweight = Boolean(
+    !usesLoad ||
+    (trackingMethod === "bodyweight_reps" && !activeRx?.targetLoadKg)
+  );
 
   const isWeightedBodyweight =
     category === "bodyweight" &&
-    (exerciseName.toLowerCase().includes("weighted") ||
-      exerciseName.toLowerCase().includes("dip") ||
-      exerciseName.toLowerCase().includes("pull-up"));
-
-  const isCardio =
-    category === "cardio" ||
-    trackingMethod === "distance_duration" ||
-    exerciseName.toLowerCase().includes("treadmill") ||
-    exerciseName.toLowerCase().includes("cycling") ||
-    exerciseName.toLowerCase().includes("walking");
+    trackingMethod === "weight_reps";
 
   const isDumbbell = category === "dumbbell" || exerciseName.toLowerCase().includes("dumbbell");
 
@@ -258,12 +268,8 @@ export function WorkoutLoggerModal({
       loadSmartDefaults(targetExId);
       // If batch mode was explicitly asked, jump to Step 2 (or 3 for bodyweight)
       if (initialMode === "batch") {
-        const ex = exercises.find(e => e.id === targetExId);
-        const skipWeight =
-          ex?.category === "bodyweight" &&
-          !ex.name.toLowerCase().includes("weighted") &&
-          !ex.name.toLowerCase().includes("pull") &&
-          !ex.name.toLowerCase().includes("dip");
+        const meta = resolveExerciseMeta(targetExId, exercises);
+        const skipWeight = !exerciseUsesLoad(meta);
         setStep(skipWeight ? 3 : 2);
       } else {
         setStep(1);
@@ -323,7 +329,10 @@ export function WorkoutLoggerModal({
   // Smart defaults and memory resolver
   const loadSmartDefaults = (exerciseId: string) => {
     const rx = prescriptions.find(p => p.exerciseId === exerciseId);
+    const meta = resolveExerciseMeta(exerciseId, exercises, rx?.exerciseName);
     const ex = exercises.find(e => e.id === exerciseId) || repDbIndex.find(e => e.id === exerciseId);
+    const tm = meta?.trackingMethod || ex?.trackingMethod || "weight_reps";
+    const usesExLoad = exerciseUsesLoad(meta || ex);
     const exerciseLogs = session.sets.filter(s => s.exerciseId === exerciseId);
     const lastLog = exerciseLogs[exerciseLogs.length - 1];
 
@@ -333,7 +342,8 @@ export function WorkoutLoggerModal({
     let defWeight = 0;
     let defReps = 10;
     let defSets = 3;
-    let defMins = 1;
+    let defMins = 15;
+    let defSecs = 0;
     let defDist = 1.0;
     let defRpe = rx?.targetRpe || 8;
 
@@ -348,28 +358,51 @@ export function WorkoutLoggerModal({
       }
     }
 
-    if (rx) {
-      defWeight = rx.targetLoadKg ?? 0;
+    if (tm === "isometric") {
+      const holdSec =
+        lastLog && (lastLog.completedReps > 0 || lastLog.completedMinutes)
+          ? lastLog.completedReps > 0
+            ? lastLog.completedReps
+            : Math.round((lastLog.completedMinutes || 0.75) * 60)
+          : parseHoldSecondsFromTarget(rx?.repTarget, rx?.targetDurationMinutes);
+      defMins = Math.floor(holdSec / 60);
+      defSecs = holdSec % 60;
+      defReps = holdSec;
+      defWeight = usesExLoad ? (rx?.targetLoadKg ?? lastLog?.completedWeightKg ?? 20) : 0;
+      defSets = rx ? Math.max(1, rx.sets - exerciseLogs.length) : 3;
+    } else if (tm === "distance_duration") {
+      defWeight = 0;
+      defMins =
+        rx?.targetDurationMinutes ||
+        lastLog?.completedMinutes ||
+        memoryData?.minutes ||
+        15;
+      defDist = lastLog?.completedDistanceKm || memoryData?.distanceKm || 2.0;
+      defSets = rx ? Math.max(1, rx.sets - exerciseLogs.length) : 1;
+      defReps = defMins;
+    } else if (rx) {
+      defWeight = usesExLoad || rx.targetLoadKg ? rx.targetLoadKg ?? 0 : 0;
       const parsedReps = parseInt(String(rx.repTarget).split("-")[0]);
       defReps = isNaN(parsedReps) ? 10 : parsedReps;
       defSets = Math.max(1, rx.sets - exerciseLogs.length);
       defMins = rx.targetDurationMinutes || 10;
     } else if (lastLog) {
-      defWeight = lastLog.completedWeightKg || 0;
+      defWeight = usesExLoad ? lastLog.completedWeightKg || 0 : 0;
       defReps = lastLog.completedReps || 10;
       defSets = 3;
       defMins = lastLog.completedMinutes || 10;
       defDist = lastLog.completedDistanceKm || 1.0;
       defRpe = lastLog.rpe || 8;
     } else if (memoryData) {
-      defWeight = memoryData.weight || 0;
+      defWeight = usesExLoad ? memoryData.weight || 0 : 0;
       defReps = memoryData.reps || 10;
       defSets = memoryData.sets || 3;
       defMins = memoryData.minutes || 10;
       defDist = memoryData.distanceKm || 1.0;
     } else {
       // Sensible default by category
-      if (ex?.category === "barbell") defWeight = 40;
+      if (!usesExLoad) defWeight = 0;
+      else if (ex?.category === "barbell") defWeight = 40;
       else if (ex?.category === "dumbbell") defWeight = 12;
       else if (ex?.category === "machine") defWeight = 30;
       else defWeight = 0;
@@ -379,10 +412,10 @@ export function WorkoutLoggerModal({
     setReps(defReps);
     setSetsCount(defSets);
     setMinutes(defMins);
-    setSeconds(0);
+    setSeconds(defSecs);
     setDistanceKm(defDist);
     setRpe(defRpe);
-    setIsWeightSkipped(ex?.category === "bodyweight" && !isWeightedBodyweight);
+    setIsWeightSkipped(!usesExLoad && defWeight === 0);
   };
 
   // When setsCount changes, sync the customSets preview
@@ -404,15 +437,18 @@ export function WorkoutLoggerModal({
     setIsCustomMode(false);
     loadSmartDefaults(exId);
 
-    const ex = exercises.find(e => e.id === exId) || repDbIndex.find(e => e.id === exId);
-    const skipWeight =
-      ex?.category === "bodyweight" &&
-      !ex.name.toLowerCase().includes("weighted") &&
-      !ex.name.toLowerCase().includes("pull") &&
-      !ex.name.toLowerCase().includes("dip");
+    const meta = resolveExerciseMeta(exId, exercises);
+    const skipWeight = !exerciseUsesLoad(meta);
 
-    // Automatically navigate to weight or reps
+    // Skip Weight step automatically for bodyweight, isometric planks/holds, and cardio
     setStep(skipWeight ? 3 : 2);
+  };
+
+  const totalHoldSeconds = Math.max(0, minutes * 60 + seconds);
+  const setHoldSecondsTotal = (totalSec: number) => {
+    const safeSec = Math.max(0, Math.round(totalSec));
+    setMinutes(Math.floor(safeSec / 60));
+    setSeconds(safeSec % 60);
   };
 
   const handleSelectCustomExercise = () => {
@@ -488,17 +524,22 @@ export function WorkoutLoggerModal({
         });
       } else {
         // Standard uniform batch or single set
+        const resolvedCompletedReps = isIsoHold
+          ? totalHoldSeconds
+          : isCardio
+            ? Math.max(1, Math.round(minutes))
+            : Math.max(0, reps);
         for (let i = 0; i < countToLog; i++) {
           setsToRecord.push({
             exerciseId: selectedExId,
             exerciseName: exerciseName,
             setNumber: currentNextSet + i,
-            prescribedWeightKg: activeRx?.targetLoadKg,
+            prescribedWeightKg: usesLoad ? activeRx?.targetLoadKg : undefined,
             prescribedReps: activeRx?.repTarget,
             prescribedMinutes: activeRx?.targetDurationMinutes,
-            completedWeightKg: isWeightSkipped ? 0 : Math.max(0, weight),
-            completedReps: Math.max(0, reps),
-            completedMinutes: isTimedExercise ? minutes + seconds / 60 : undefined,
+            completedWeightKg: isWeightSkipped || !usesLoad ? 0 : Math.max(0, weight),
+            completedReps: resolvedCompletedReps,
+            completedMinutes: isTimedExercise ? Math.round((minutes + seconds / 60) * 100) / 100 : undefined,
             completedDistanceKm: isCardio ? distanceKm : undefined,
             isBodyweightOnly: isWeightSkipped || isPureBodyweight,
             rpe,
@@ -534,10 +575,10 @@ export function WorkoutLoggerModal({
       }
       setLastLoggedSummary({
         exerciseName,
-        weight: isWeightSkipped ? 0 : weight,
-        reps,
+        weight: isWeightSkipped || !usesLoad ? 0 : weight,
+        reps: isIsoHold ? totalHoldSeconds : reps,
         sets: countToLog,
-        minutes: isTimedExercise ? minutes : undefined,
+        minutes: isTimedExercise ? Math.round((minutes + seconds / 60) * 100) / 100 : undefined,
         isBodyweight: isWeightSkipped || isPureBodyweight,
         isTimed: isTimedExercise
       });
@@ -791,7 +832,9 @@ export function WorkoutLoggerModal({
                 <span>×</span>
                 {lastLoggedSummary?.isTimed ? (
                   <span className="font-bold text-foreground">
-                    {lastLoggedSummary?.minutes} min
+                    {lastLoggedSummary?.minutes && lastLoggedSummary.minutes >= 2
+                      ? `${lastLoggedSummary.minutes} min`
+                      : `${lastLoggedSummary?.reps || Math.round((lastLoggedSummary?.minutes || 0.75) * 60)}s`}
                   </span>
                 ) : (
                   <span className="font-bold text-foreground">
@@ -1055,39 +1098,74 @@ export function WorkoutLoggerModal({
               </div>
             )}
 
-            {/* Duration Stepper if timed */}
+            {/* Duration / Hold Stepper if timed */}
             {isTimedExercise && (
-              <div className="space-y-2 text-center">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
-                  Duration (Minutes):
-                </span>
-                <div className="flex items-center justify-center gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setMinutes(m => Math.max(0.5, m - 0.5))}
-                    className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
-                  >
-                    -0.5
-                  </Button>
-                  <NumericField
-                    id={durationInputId}
-                    allowDecimal
-                    value={minutes}
-                    onValueChange={(val) => setMinutes(Math.max(0, val))}
-                    className="text-center font-extrabold text-3xl tabular-nums h-16 w-32 bg-card rounded-xl border-border"
-                    aria-label="Minutes"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setMinutes(m => m + 0.5)}
-                    className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
-                  >
-                    +0.5
-                  </Button>
+              isIsoHold ? (
+                <div className="space-y-2 text-center">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    {tx("Hold Duration (Seconds):", "Tiempo de Retención (Segundos):")}
+                  </span>
+                  <div className="flex items-center justify-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setHoldSecondsTotal(Math.max(5, totalHoldSeconds - 5))}
+                      className="h-13 w-13 font-bold text-xs rounded-xl min-h-[52px] min-w-[52px]"
+                    >
+                      -5s
+                    </Button>
+                    <NumericField
+                      id={durationInputId}
+                      min={5}
+                      emptyFallbackValue={30}
+                      value={totalHoldSeconds}
+                      onValueChange={(val) => setHoldSecondsTotal(val)}
+                      className="text-center font-extrabold text-3xl tabular-nums h-16 w-32 bg-card rounded-xl border-border"
+                      aria-label={tx("Hold seconds", "Segundos")}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setHoldSecondsTotal(totalHoldSeconds + 5)}
+                      className="h-13 w-13 font-bold text-xs rounded-xl min-h-[52px] min-w-[52px]"
+                    >
+                      +5s
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-2 text-center">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    {tx("Duration (Minutes):", "Duración (Minutos):")}
+                  </span>
+                  <div className="flex items-center justify-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setMinutes(m => Math.max(0.5, m - 0.5))}
+                      className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
+                    >
+                      -0.5
+                    </Button>
+                    <NumericField
+                      id={durationInputId}
+                      allowDecimal
+                      value={minutes}
+                      onValueChange={(val) => setMinutes(Math.max(0, val))}
+                      className="text-center font-extrabold text-3xl tabular-nums h-16 w-32 bg-card rounded-xl border-border"
+                      aria-label="Minutes"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setMinutes(m => m + 0.5)}
+                      className="h-13 w-13 font-bold text-sm rounded-xl min-h-[52px] min-w-[52px]"
+                    >
+                      +0.5
+                    </Button>
+                  </div>
+                </div>
+              )
             )}
 
             {/* Giant Instant Confirm Button */}
@@ -1191,7 +1269,12 @@ export function WorkoutLoggerModal({
                                 <Badge variant="outline" className="text-[10px] uppercase shrink-0">{tx("Prescribed", "Prescrito")}</Badge>
                               </div>
                               <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
-                                {tx("Goal:", "Objetivo:")} {rx.sets} {tx("sets", "series")} × {rx.repTarget} reps @ {rx.targetLoadKg || 0} kg
+                                {tx("Goal:", "Objetivo:")}{" "}
+                                {formatPrescriptionTarget(
+                                  rx,
+                                  resolveExerciseMeta(rx.exerciseId, exercises, rx.exerciseName),
+                                  locale
+                                )}
                               </p>
                             </div>
 
@@ -1682,25 +1765,24 @@ export function WorkoutLoggerModal({
                 {isTimedExercise && !isCardio && (
                   <div className="space-y-3">
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
-                      Hold Duration (Seconds):
+                      {tx("Hold Duration (Seconds):", "Tiempo de Retención (Segundos):")}
                     </span>
 
                     <div className="flex items-center justify-center gap-3">
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => setSeconds(s => Math.max(0, s - 15))}
+                        onClick={() => setHoldSecondsTotal(Math.max(5, totalHoldSeconds - 15))}
                         className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
                       >
                         -15s
                       </Button>
                       <div className="relative">
                         <NumericField
-                          value={seconds || minutes * 60}
-                          onValueChange={(totalSec) => {
-                            setSeconds(totalSec % 60);
-                            setMinutes(Math.floor(totalSec / 60));
-                          }}
+                          min={5}
+                          emptyFallbackValue={30}
+                          value={totalHoldSeconds}
+                          onValueChange={(totalSec) => setHoldSecondsTotal(totalSec)}
                           onEnter={() => setStep(4)}
                           className="text-center font-extrabold text-3xl sm:text-4xl tabular-nums h-18 w-36 sm:w-40 bg-card rounded-xl border-border"
                           aria-label="Hold duration in seconds"
@@ -1712,7 +1794,7 @@ export function WorkoutLoggerModal({
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => setSeconds(s => s + 15)}
+                        onClick={() => setHoldSecondsTotal(totalHoldSeconds + 15)}
                         className="h-13 w-13 font-bold text-xs min-h-[52px] min-w-[52px] rounded-xl"
                       >
                         +15s
@@ -1724,11 +1806,12 @@ export function WorkoutLoggerModal({
                         <button
                           key={sec}
                           type="button"
-                          onClick={() => {
-                            setSeconds(sec % 60);
-                            setMinutes(Math.floor(sec / 60));
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-mono min-h-[44px]"
+                          onClick={() => setHoldSecondsTotal(sec)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-mono min-h-[44px] cursor-pointer ${
+                            totalHoldSeconds === sec
+                              ? "border-primary bg-primary text-primary-foreground font-bold"
+                              : "border-border bg-card text-muted-foreground hover:bg-secondary"
+                          }`}
                         >
                           {sec}s
                         </button>
@@ -2025,22 +2108,32 @@ export function WorkoutLoggerModal({
                     </div>
 
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">{tx("Weight:", "Peso:")}</span>
+                      <span className="text-muted-foreground">
+                        {isCardio ? tx("Mode:", "Modo:") : tx("Weight:", "Peso:")}
+                      </span>
                       <strong className="text-foreground">
-                        {isWeightSkipped ? tx("Bodyweight (No added weight)", "Peso Corporal (Sin carga extra)") : `${weight} kg (${Math.round(weight * 2.20462)} lbs)`}
+                        {isCardio
+                          ? tx("Cardio / Timed (No Load)", "Cardio / Tiempo (Sin Carga)")
+                          : isIsoHold && !usesLoad
+                            ? tx("Timed Hold (No Load)", "Retención por Tiempo (Sin Carga)")
+                            : isWeightSkipped || (isPureBodyweight && weight === 0)
+                              ? tx("Bodyweight (No added weight)", "Peso Corporal (Sin carga extra)")
+                              : `${weight} kg (${Math.round(weight * 2.20462)} lbs)`}
                       </strong>
                     </div>
 
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
                       <span className="text-muted-foreground">
-                        {isTimedExercise ? tx("Duration:", "Duración:") : isCardio ? tx("Distance & Time:", "Distancia y Tiempo:") : tx("Reps per Set:", "Reps por Serie:")}
+                        {isIsoHold ? tx("Hold Duration:", "Tiempo:") : isCardio ? tx("Distance & Time:", "Distancia y Tiempo:") : tx("Reps per Set:", "Reps por Serie:")}
                       </span>
                       <strong className="text-foreground">
-                        {isTimedExercise
-                          ? `${minutes} min ${seconds > 0 ? `${seconds} seg` : ""}`
+                        {isIsoHold
+                          ? totalHoldSeconds >= 120
+                            ? `${minutes} min ${seconds > 0 ? `${seconds}s` : ""}`
+                            : `${totalHoldSeconds}s`
                           : isCardio
-                          ? `${distanceKm} km / ${minutes} min`
-                          : `${reps} reps`}
+                            ? `${distanceKm} km / ${minutes} min`
+                            : `${reps} reps`}
                       </strong>
                     </div>
 
