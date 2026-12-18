@@ -25,7 +25,7 @@ const SESSION_COOKIE_NAME =
 function buildCspHeader(nonce: string, isDev: boolean, isHttps: boolean): string {
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-inline' https: http:${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://cdn.jsdelivr.net https://images.unsplash.com https://lh3.googleusercontent.com",
     "font-src 'self' data:",
@@ -34,13 +34,12 @@ function buildCspHeader(nonce: string, isDev: boolean, isHttps: boolean): string
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    "trusted-types nextjs nextjs#bundler default",
+    "require-trusted-types-for 'script'",
     ...(isHttps ? ["upgrade-insecure-requests"] : []),
   ];
   return directives.join("; ");
 }
-
-const TRUSTED_TYPES_REPORT_ONLY =
-  "require-trusted-types-for 'script'; trusted-types nextjs nextjs#bundler default bonobo-default";
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -87,7 +86,6 @@ export function proxy(request: NextRequest) {
     },
   });
   response.headers.set("Content-Security-Policy", cspHeader);
-  response.headers.set("Content-Security-Policy-Report-Only", TRUSTED_TYPES_REPORT_ONLY);
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin");
 
   return response;

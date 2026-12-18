@@ -2720,7 +2720,6 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   const homeProxyRes = securityProxy(new NextRequest("https://coachpro-demo.vercel.app/"));
   const proxyCsp = homeProxyRes.headers.get("Content-Security-Policy") || "";
   const proxyCoop = homeProxyRes.headers.get("Cross-Origin-Opener-Policy") || "";
-  const proxyReportOnly = homeProxyRes.headers.get("Content-Security-Policy-Report-Only") || "";
   const proxyApiUnauth = securityProxy(
     new NextRequest("https://coachpro-demo.vercel.app/api/bootstrap")
   );
@@ -2735,12 +2734,13 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       proxyCoop === "same-origin" &&
       scriptSrcSegment.includes("'nonce-") &&
       scriptSrcSegment.includes("'strict-dynamic'") &&
-      !scriptSrcSegment.includes("'unsafe-inline'") &&
+      scriptSrcSegment.includes("https:") &&
+      proxyCsp.includes("require-trusted-types-for 'script'") &&
+      proxyCsp.includes("trusted-types nextjs nextjs#bundler default") &&
       proxyCsp.includes("upgrade-insecure-requests") &&
-      proxyReportOnly.includes("require-trusted-types-for 'script'") &&
       proxyApiUnauth.status === 401 &&
       fs.existsSync(path.join(process.cwd(), "public", "login-hero.jpg")),
-    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, strict nonce CSP & COOP headers apply cleanly, and local LCP hero asset exists"
+    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, enforced nonce CSP + Trusted Types & COOP headers apply cleanly, and local LCP hero asset exists"
   );
 
   return { passed, failed, results };
