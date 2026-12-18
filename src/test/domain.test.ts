@@ -2735,6 +2735,11 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     new NextRequest("https://coachpro-demo.vercel.app/_vercel/speed-insights/script.js")
   );
 
+  const layoutSrc = fs.readFileSync(
+    path.join(process.cwd(), "src", "app", "layout.tsx"),
+    "utf8"
+  );
+
   assert(
     strictUnauthMeRes.status === 401 &&
       optUnauthMeRes.status === 200 &&
@@ -2752,8 +2757,10 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       proxyApiUnauth.status === 401 &&
       scrubbedEvent.url === "https://coachpro-demo.vercel.app/?tab=quests" &&
       vercelProxyPass.status === 200 &&
+      layoutSrc.includes("if(parsed.origin===window.location.origin)return raw;") &&
+      !layoutSrc.includes("return parsed.href;") &&
       fs.existsSync(path.join(process.cwd(), "public", "login-hero.jpg")),
-    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, enforced nonce CSP + Trusted Types & COOP headers apply cleanly, Speed Insights scrubs PII query params, and local LCP hero asset exists"
+    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, enforced nonce CSP + Trusted Types preserve relative dynamic chunk URLs, Speed Insights scrubs PII query params, and local LCP hero asset exists"
   );
 
   return { passed, failed, results };
