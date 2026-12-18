@@ -16,6 +16,17 @@ export const metadata: Metadata = {
   metadataBase: new URL(APP_BASE_URL),
   title: "BONOBO — High-Performance Athletic Coaching Platform",
   description: "Production-grade, mobile-web-first athletic coaching platform for strength coaches and athletes.",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+      "max-snippet": 0,
+    },
+  },
   openGraph: {
     type: "website",
     locale: "en_US",
