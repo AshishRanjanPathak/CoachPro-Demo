@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey } from "@/types";
 import { getExerciseIndex, resolveExerciseThumbnail, ALL_MUSCLE_GROUPS } from "@/lib/exercises";
 import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel } from "@/lib/coachSchedule";
 import { soundController } from "@/lib/audio";
+import { useVisualViewportModalBox } from "@/lib/useVisualViewportModalBox";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,6 +73,10 @@ export function ProgramBuilder() {
   const [pickerTargetRxId, setPickerTargetRxId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerMuscle, setPickerMuscle] = useState<string>("all");
+  const muscleStripRef = useRef<HTMLDivElement | null>(null);
+  const modalViewportBox = useVisualViewportModalBox(
+    Boolean(visualPickerDayId || assigningProgram)
+  );
 
   // New Program Form State
   const [title, setTitle] = useState("");
@@ -1019,7 +1024,7 @@ export function ProgramBuilder() {
               </div>
 
               {/* Horizontal Day Tabs: Clean & uncluttered */}
-              <div className="flex items-center gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar">
+              <div className="flex items-center gap-2 w-full min-w-0 overflow-x-auto touch-pan-x overscroll-x-contain pt-3 pb-1 no-scrollbar">
                 {days.map((day, idx) => (
                   <button
                     key={day.id}
@@ -1028,7 +1033,7 @@ export function ProgramBuilder() {
                       soundController.playPop();
                       setActiveDayId(day.id);
                     }}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] cursor-pointer flex items-center gap-1.5 ${
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] cursor-pointer flex items-center gap-1.5 touch-manipulation select-none ${
                       activeDayId === day.id
                         ? "bg-primary text-primary-foreground border-primary"
                         : "bg-secondary/60 text-muted-foreground border-border hover:bg-secondary"
@@ -1451,9 +1456,23 @@ export function ProgramBuilder() {
           if (!open) setAssigningProgram(null);
         }}
       >
-        <DialogContent className="sm:max-w-xl p-0 overflow-hidden rounded-2xl border-border bg-card shadow-xl">
+        <DialogContent
+          style={
+            modalViewportBox.maxHeightPx
+              ? modalViewportBox.keyboardOpen
+                ? {
+                    maxHeight: `${modalViewportBox.maxHeightPx}px`,
+                    top: `${modalViewportBox.topOffsetPx}px`,
+                  }
+                : { maxHeight: `${modalViewportBox.maxHeightPx}px` }
+              : undefined
+          }
+          className={`w-[calc(100vw-0.75rem)] sm:w-full sm:max-w-xl max-h-[90dvh] !flex flex-col min-w-0 p-0 overflow-hidden rounded-2xl border-border bg-card shadow-xl gap-0 ${
+            modalViewportBox.keyboardOpen ? "translate-y-0 sm:-translate-y-1/2" : ""
+          }`}
+        >
           {/* Modal Header */}
-          <DialogHeader className="p-5 border-b border-border/80 bg-secondary/30">
+          <DialogHeader className="p-4 sm:p-5 pr-11 border-b border-border/80 bg-secondary/30 min-w-0 text-left shrink-0">
             <div className="flex items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
@@ -1479,7 +1498,7 @@ export function ProgramBuilder() {
             </div>
 
             {/* Search and Filter Row */}
-            <div className="space-y-2 pt-3">
+            <div className="space-y-2 pt-3 min-w-0">
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -1487,7 +1506,7 @@ export function ProgramBuilder() {
                   placeholder="Search athletes by name or squad…"
                   value={athleteSearchQuery}
                   onChange={e => setAthleteSearchQuery(e.target.value)}
-                  className="pl-9 pr-8 h-10 text-xs rounded-xl bg-card border-border"
+                  className="pl-9 pr-8 h-10 text-base sm:text-xs rounded-xl bg-card border-border"
                 />
                 {athleteSearchQuery && (
                   <button
@@ -1501,14 +1520,14 @@ export function ProgramBuilder() {
               </div>
 
               {/* Squad Filter Chips */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <div className="flex items-center gap-1.5 w-full min-w-0 overflow-x-auto touch-pan-x overscroll-x-contain pb-1 no-scrollbar">
                 <button
                   type="button"
                   onClick={() => {
                     soundController.playPop();
                     setSquadFilter("all");
                   }}
-                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation select-none ${
                     squadFilter === "all"
                       ? "bg-primary text-primary-foreground border-primary shadow-xs"
                       : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80"
@@ -1524,7 +1543,7 @@ export function ProgramBuilder() {
                       soundController.playPop();
                       setSquadFilter(sq);
                     }}
-                    className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation select-none ${
                       squadFilter === sq
                         ? "bg-primary text-primary-foreground border-primary shadow-xs"
                         : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80"
@@ -1562,7 +1581,7 @@ export function ProgramBuilder() {
           </DialogHeader>
 
           {/* Athlete Checklist */}
-          <div className="p-3 max-h-[50vh] overflow-y-auto space-y-2 divide-y divide-border/40">
+          <div className="p-3 flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain space-y-2 divide-y divide-border/40">
             {modalFilteredAthletes.length === 0 ? (
               <div className="text-center py-8 text-xs text-muted-foreground">
                 No athletes matching “{athleteSearchQuery}”.
@@ -1626,7 +1645,7 @@ export function ProgramBuilder() {
           </div>
 
           {/* Modal Footer */}
-          <DialogFooter className="mx-0 mb-0 p-4 border-t border-border/80 bg-secondary/30 flex items-center justify-between sm:justify-between">
+          <DialogFooter className="mx-0 mb-0 p-3 sm:p-4 border-t border-border/80 bg-secondary/30 flex items-center justify-between sm:justify-between shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <span className="text-xs font-semibold text-muted-foreground">
               <strong className="text-foreground">{selectedAthleteIds.size}</strong> athletes selected
             </span>
@@ -1661,7 +1680,7 @@ export function ProgramBuilder() {
       {/* MODAL: DELETE PROGRAM CONFIRMATION                                       */}
       {/* ========================================================================= */}
       <Dialog open={!!confirmDeleteProg} onOpenChange={open => !open && setConfirmDeleteProg(null)}>
-        <DialogContent className="sm:max-w-md p-6 rounded-2xl">
+        <DialogContent className="w-[calc(100vw-1rem)] sm:w-full sm:max-w-md p-5 sm:p-6 rounded-2xl min-w-0">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-destructive flex items-center gap-2">
               <Trash2 className="w-5 h-5" />
@@ -1701,17 +1720,31 @@ export function ProgramBuilder() {
       {/* MODAL: VISUAL EXERCISE PICKER (RepDB 708 catalog)                        */}
       {/* ========================================================================= */}
       <Dialog open={!!visualPickerDayId} onOpenChange={open => !open && setVisualPickerDayId(null)}>
-        <DialogContent className="sm:max-w-2xl p-0 overflow-hidden rounded-2xl border-border bg-card">
-          <DialogHeader className="p-4 border-b border-border/80 bg-secondary/30">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-brand" />
-                <DialogTitle className="text-base font-bold">
+        <DialogContent
+          style={
+            modalViewportBox.maxHeightPx
+              ? modalViewportBox.keyboardOpen
+                ? {
+                    maxHeight: `${modalViewportBox.maxHeightPx}px`,
+                    top: `${modalViewportBox.topOffsetPx}px`,
+                  }
+                : { maxHeight: `${modalViewportBox.maxHeightPx}px` }
+              : undefined
+          }
+          className={`w-[calc(100vw-0.75rem)] sm:w-full sm:max-w-2xl max-h-[90dvh] !flex flex-col min-w-0 p-0 overflow-hidden rounded-2xl border-border bg-card gap-0 ${
+            modalViewportBox.keyboardOpen ? "translate-y-0 sm:-translate-y-1/2" : ""
+          }`}
+        >
+          <DialogHeader className="p-3.5 sm:p-4 pr-11 border-b border-border/80 bg-secondary/30 min-w-0 text-left shrink-0 gap-1.5">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className="w-4 h-4 text-brand shrink-0" />
+                <DialogTitle className="text-base font-bold truncate">
                   {pickerTargetRxId ? "Search & Replace Exercise" : "Search & Add Exercise"}
                 </DialogTitle>
               </div>
-              <Badge variant="secondary" className="text-xs font-mono">
-                708 RepDB Catalog
+              <Badge variant="secondary" className="text-[11px] font-mono shrink-0">
+                708 Catalog
               </Badge>
             </div>
             <DialogDescription className="text-xs text-muted-foreground mt-0.5">
@@ -1724,16 +1757,16 @@ export function ProgramBuilder() {
             </DialogDescription>
 
             {/* Search Box */}
-            <div className="flex gap-2 items-center mt-2">
-              <div className="relative flex-1">
+            <div className="flex gap-2 items-center mt-1.5 min-w-0">
+              <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="program-builder-picker-search"
                   type="text"
-                  placeholder="Search by name, muscle, equipment (e.g. Squat, Dumbbell)…"
+                  placeholder="Search by name, muscle, equipment (e.g. Squat)…"
                   value={pickerSearch}
                   onChange={e => setPickerSearch(e.target.value)}
-                  className="pl-10 pr-8 h-10 text-xs rounded-xl bg-card border-border"
+                  className="pl-9 pr-8 h-10 text-base sm:text-xs rounded-xl bg-card border-border"
                 />
                 {pickerSearch && (
                   <button
@@ -1747,26 +1780,52 @@ export function ProgramBuilder() {
               </div>
             </div>
 
-            {/* Muscle Filter Horizontal Scroll */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-2 no-scrollbar">
-              {ALL_MUSCLE_GROUPS.slice(0, 8).map(m => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPickerMuscle(m.id)}
-                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap transition-colors cursor-pointer ${
-                    pickerMuscle === m.id
-                      ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                      : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+            {/* Muscle Filter Horizontal Scroll Strip (touch-pan-x + 1-tap scroll advance) */}
+            <div className="flex items-center gap-1.5 w-full min-w-0 pt-1.5">
+              <div
+                ref={muscleStripRef}
+                role="tablist"
+                aria-label={tx("Filter by muscle group", "Filtrar por grupo muscular")}
+                className="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain pb-1 no-scrollbar"
+              >
+                {ALL_MUSCLE_GROUPS.map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={pickerMuscle === m.id}
+                    onClick={e => {
+                      setPickerMuscle(m.id);
+                      e.currentTarget.scrollIntoView({
+                        behavior: "smooth",
+                        inline: "center",
+                        block: "nearest",
+                      });
+                    }}
+                    className={`min-h-[34px] text-[11px] font-semibold px-3 py-1 rounded-full border whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation select-none ${
+                      pickerMuscle === m.id
+                        ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                        : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80 hover:text-foreground"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  muscleStripRef.current?.scrollBy({ left: 160, behavior: "smooth" })
+                }
+                aria-label={tx("Scroll more muscle groups", "Ver más grupos musculares")}
+                className="w-8 h-8 rounded-full bg-secondary border border-border text-muted-foreground hover:text-foreground flex items-center justify-center shrink-0 cursor-pointer touch-manipulation select-none mb-1"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
           </DialogHeader>
 
-          <div className="p-3 max-h-[50vh] overflow-y-auto space-y-2">
+          <div className="p-3 flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain space-y-2">
             {pickerFilteredExercises.length === 0 ? (
               <div className="text-center py-10 text-muted-foreground text-xs">
                 <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-40" />
@@ -1776,10 +1835,10 @@ export function ProgramBuilder() {
               pickerFilteredExercises.map(ex => (
                 <div
                   key={ex.id}
-                  className="p-3 rounded-xl border border-border bg-card hover:border-brand/40 transition-colors flex items-center justify-between gap-3 text-xs shadow-xs"
+                  className="p-2.5 sm:p-3 rounded-xl border border-border bg-card hover:border-brand/40 transition-colors flex items-center justify-between gap-2 sm:gap-3 text-xs shadow-xs min-w-0"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-lg bg-secondary/80 border border-border overflow-hidden shrink-0 p-0.5">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg bg-secondary/80 border border-border overflow-hidden shrink-0 p-0.5">
                       {ex.thumbUrl ? (
                         <img src={ex.thumbUrl} alt="" loading="lazy" className="w-full h-full object-contain" />
                       ) : (
@@ -1788,21 +1847,22 @@ export function ProgramBuilder() {
                         </div>
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-sm text-foreground truncate">{ex.name}</h4>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-bold text-xs sm:text-sm text-foreground truncate">{ex.name}</h4>
                       <span className="text-[11px] text-muted-foreground capitalize block truncate mt-0.5">
                         {ex.category} • {ex.primaryMuscle} • {ex.equipment}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => setPreviewExercise({ id: ex.id, name: ex.name })}
-                      className="h-8 px-2.5 text-xs gap-1 font-semibold cursor-pointer"
+                      aria-label={`Preview ${ex.name}`}
+                      className="h-9 px-2.5 text-xs gap-1 font-semibold cursor-pointer touch-manipulation"
                     >
                       <Eye className="w-3.5 h-3.5 text-brand" />
                       <span className="hidden sm:inline">Preview Poses</span>
@@ -1822,18 +1882,23 @@ export function ProgramBuilder() {
                           handleSelectSpecificExercise(visualPickerDayId, { id: ex.id, name: ex.name });
                         }
                       }}
-                      className="h-8 px-3 text-xs gap-1 font-bold cursor-pointer shadow-xs"
+                      className="h-9 px-2.5 sm:px-3 text-xs gap-1 font-bold cursor-pointer shadow-xs touch-manipulation"
                     >
                       {!pickerTargetRxId &&
                       days.find(d => d.id === visualPickerDayId)?.prescriptions.some(rx => rx.exerciseId === ex.id) ? (
                         <>
                           <Check className="w-3.5 h-3.5 text-success" />
-                          <span>{tx("Added (+1)", "Añadido (+1)")}</span>
+                          <span>{tx("Added", "Listo")}</span>
                         </>
                       ) : (
                         <>
                           <Plus className="w-3.5 h-3.5" />
-                          <span>{pickerTargetRxId ? tx("Replace", "Cambiar") : tx("Add to Day", "Añadir")}</span>
+                          <span className="sm:hidden">
+                            {pickerTargetRxId ? tx("Swap", "Camb.") : tx("Add", "Añadir")}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {pickerTargetRxId ? tx("Replace", "Cambiar") : tx("Add to Day", "Añadir")}
+                          </span>
                         </>
                       )}
                     </Button>
@@ -1843,7 +1908,7 @@ export function ProgramBuilder() {
             )}
           </div>
 
-          <DialogFooter className="mx-0 mb-0 p-3 border-t border-border/80 bg-secondary/30 flex items-center justify-between gap-2">
+          <DialogFooter className="mx-0 mb-0 p-3 border-t border-border/80 bg-secondary/30 flex items-center justify-between sm:justify-between gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <span className="text-xs font-semibold text-muted-foreground">
               {visualPickerDayId
                 ? tx(

@@ -719,9 +719,9 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
       {/* MODAL: BUILD CUSTOM PROGRAM FOR THIS ATHLETE                             */}
       {/* ========================================================================= */}
       <Dialog open={isCustomModalOpen} onOpenChange={setIsCustomModalOpen}>
-        <DialogContent className="sm:max-w-2xl p-0 overflow-hidden rounded-2xl border-border bg-card shadow-xl">
-          <form onSubmit={handleSaveAndAssignCustom}>
-            <DialogHeader className="p-5 border-b border-border/80 bg-secondary/30">
+        <DialogContent className="w-[calc(100vw-0.75rem)] sm:w-full sm:max-w-2xl max-h-[90dvh] !flex flex-col min-w-0 p-0 overflow-hidden rounded-2xl border-border bg-card shadow-xl gap-0">
+          <form onSubmit={handleSaveAndAssignCustom} className="flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden">
+            <DialogHeader className="p-4 sm:p-5 pr-11 border-b border-border/80 bg-secondary/30 min-w-0 text-left shrink-0">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
@@ -758,7 +758,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
               )}
             </DialogHeader>
 
-            <div className="p-5 max-h-[60vh] overflow-y-auto space-y-4">
+            <div className="p-4 sm:p-5 flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain space-y-4">
               {/* Program Name & Duration */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
@@ -860,7 +860,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                   </Button>
                 </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                <div className="flex items-center gap-1.5 w-full min-w-0 overflow-x-auto touch-pan-x overscroll-x-contain pb-1 no-scrollbar">
                   {customDays.map((d, idx) => (
                     <button
                       key={d.id}
@@ -869,7 +869,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                         soundController.playPop();
                         setActiveCustomDayId(d.id);
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border cursor-pointer transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border cursor-pointer transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] touch-manipulation select-none ${
                         activeCustomDayId === d.id
                           ? "bg-primary text-primary-foreground border-primary"
                           : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80"
@@ -1083,7 +1083,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
               </div>
             </div>
 
-            <DialogFooter className="mx-0 mb-0 p-4 border-t border-border/80 bg-secondary/30 flex items-center justify-between sm:justify-between">
+            <DialogFooter className="mx-0 mb-0 p-3.5 sm:p-4 border-t border-border/80 bg-secondary/30 flex items-center justify-between sm:justify-between gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <Button
                 type="button"
                 variant="outline"
