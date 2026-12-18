@@ -75,7 +75,7 @@ export function ExerciseDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto p-5 sm:p-6 rounded-2xl">
+      <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-2xl max-h-[88dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 rounded-2xl">
         <DialogHeader className="border-b border-border/80 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
             <div className="flex flex-wrap items-center gap-2">

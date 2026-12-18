@@ -6,8 +6,10 @@ import { AthleteProfile } from "@/types";
 import { CoachTriageQueue } from "@/components/coach/stitch/CoachTriageQueue";
 import { CoachSleepTable } from "@/components/coach/stitch/CoachSleepTable";
 import { CoachActivityFeed } from "@/components/coach/stitch/CoachActivityFeed";
+import { CoachTelemetryCharts } from "@/components/coach/CoachTelemetryCharts";
 import { DailyCoachSummaryDialog } from "@/components/coach/DailyCoachSummaryDialog";
 import { SundayRpeComplianceCard } from "@/components/coach/SundayRpeComplianceCard";
+import { CountUp, SpotlightCard } from "@/components/reactbits/ReactBitsPrimitives";
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowDown,
@@ -176,12 +178,15 @@ export function CoachDashboard({
       {/* Section: Top Telemetry KPI Cards (4 Cards) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Active Roster Load */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-3 border border-border">
+        <SpotlightCard
+          className="bg-card rounded-xl p-4 sm:p-5 border border-border"
+          innerClassName="flex flex-col justify-between space-y-3"
+        >
           <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
             {tx("Active Roster", "Plantilla Activa")}
           </span>
           <div className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight tabular-nums flex items-baseline gap-1.5">
-            <span>{athletes.length}</span>
+            <CountUp to={athletes.length} />
             <span className="text-sm font-normal text-muted-foreground">{tx("Athletes", "Atletas")}</span>
           </div>
           <div className="flex -space-x-2 pt-1">
@@ -196,10 +201,14 @@ export function CoachDashboard({
               </div>
             )}
           </div>
-        </div>
+        </SpotlightCard>
 
         {/* KPI 2: Attention */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-3 border border-border border-l-2 border-l-destructive">
+        <SpotlightCard
+          spotlightColor="rgba(239, 68, 68, 0.14)"
+          className="bg-card rounded-xl p-4 sm:p-5 border border-border border-l-2 border-l-destructive"
+          innerClassName="flex flex-col justify-between space-y-3"
+        >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
               {tx("Attention", "Atención")}
@@ -208,8 +217,12 @@ export function CoachDashboard({
           </div>
           <div>
             <div className="text-2xl sm:text-3xl font-bold font-mono text-destructive tracking-tight flex items-baseline gap-2 tabular-nums">
-              <span>{injuredCount} {tx("Urgent", "Urgentes")}</span>
-              <span className="text-sm font-normal text-muted-foreground">/ {highFatigueCount} {tx("Fatigue", "Fatiga")}</span>
+              <span>
+                <CountUp to={injuredCount} /> {tx("Urgent", "Urgentes")}
+              </span>
+              <span className="text-sm font-normal text-muted-foreground">
+                / <CountUp to={highFatigueCount} /> {tx("Fatigue", "Fatiga")}
+              </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5 truncate">
               {leadAttention
@@ -217,16 +230,24 @@ export function CoachDashboard({
                 : tx("No urgent injury alerts", "Sin alertas de lesión urgentes")}
             </p>
           </div>
-        </div>
+        </SpotlightCard>
 
         {/* KPI 3: Sleep */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-3 border border-border">
+        <SpotlightCard
+          spotlightColor="rgba(245, 158, 11, 0.14)"
+          className="bg-card rounded-xl p-4 sm:p-5 border border-border"
+          innerClassName="flex flex-col justify-between space-y-3"
+        >
           <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
             {tx("Avg Sleep", "Sueño Medio")}
           </span>
           <div>
             <div className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight tabular-nums flex items-baseline gap-1">
-              <span>{avgSleep}</span>
+              {sleepCheckIns.length > 0 ? (
+                <CountUp to={Number(avgSleep)} decimals={1} />
+              ) : (
+                <span>{avgSleep}</span>
+              )}
               <span className="text-sm font-normal text-muted-foreground">hrs</span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 tabular-nums">
@@ -239,15 +260,22 @@ export function CoachDashboard({
             <div className="bg-warning h-full" style={{ width: `${midSleepPct}%` }}></div>
             <div className="bg-success h-full" style={{ width: `${goodSleepPct}%` }}></div>
           </div>
-        </div>
+        </SpotlightCard>
 
         {/* KPI 4: Readiness */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-3 border border-border">
+        <SpotlightCard
+          className="bg-card rounded-xl p-4 sm:p-5 border border-border"
+          innerClassName="flex flex-col justify-between space-y-3"
+        >
           <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
             {tx("Readiness", "Energía")}
           </span>
           <div className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight flex items-baseline gap-1 tabular-nums">
-            <span>{avgReadiness}</span>
+            {readinessCheckIns.length > 0 ? (
+              <CountUp to={Number(avgReadiness)} decimals={1} />
+            ) : (
+              <span>{avgReadiness}</span>
+            )}
             <span className="text-sm text-muted-foreground">/ 10</span>
           </div>
           <div className="grid grid-cols-5 gap-1 h-1.5">
@@ -257,11 +285,12 @@ export function CoachDashboard({
             <div className="bg-success rounded-full"></div>
             <div className="bg-secondary rounded-full"></div>
           </div>
-        </div>
+        </SpotlightCard>
       </section>
 
       {/* Coach Overview Sections */}
       <div className="space-y-6">
+        <CoachTelemetryCharts />
         <SundayRpeComplianceCard />
         <CoachTriageQueue
           onSelectAthlete={onSelectAthlete}

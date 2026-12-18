@@ -521,6 +521,114 @@ button, a, input, select, textarea {
   }
 }
 
+/* React Bits-inspired motion utilities (composite-only + reduced-motion safe) */
+.rb-reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out);
+}
+
+.rb-reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.rb-spotlight-glow {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rb-spotlight-glow {
+    display: block;
+  }
+}
+
+@keyframes rb-shiny-sweep {
+  0% {
+    background-position: 150% center;
+  }
+  100% {
+    background-position: -50% center;
+  }
+}
+
+.rb-shiny-text {
+  background-image: linear-gradient(
+    110deg,
+    currentColor 34%,
+    rgba(255, 255, 255, 0.96) 50%,
+    currentColor 66%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: rb-shiny-sweep 3.4s linear infinite;
+}
+
+@keyframes rb-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0);
+  }
+}
+
+.rb-blur-text {
+  animation: rb-blur-in 260ms var(--ease-out) both;
+}
+
+@keyframes rb-star-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rb-star-border-ring {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(74, 225, 118, 0.65) 55deg,
+    transparent 125deg,
+    rgba(245, 158, 11, 0.55) 235deg,
+    transparent 305deg
+  );
+  animation: rb-star-spin 8s linear infinite;
+}
+
+@keyframes rb-line-draw {
+  from {
+    stroke-dashoffset: 640;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.rb-line-draw {
+  stroke-dasharray: 640;
+  stroke-dashoffset: 0;
+  animation: rb-line-draw 560ms var(--ease-out) both;
+}
+
+.rb-scale-bar-x {
+  transform-origin: left center;
+  transition: transform 360ms var(--ease-out);
+}
+
+.rb-scale-bar-y {
+  transform-origin: bottom center;
+  transition: transform 360ms var(--ease-out);
+}
+
 .animate-float {
   animation: floatSlow 3.6s ease-in-out infinite;
 }
@@ -565,8 +673,25 @@ button, a, input, select, textarea {
   .animate-aura,
   .bonobo-breathe,
   .bonobo-aura-pulse,
-  .bonobo-halo-spin {
+  .bonobo-halo-spin,
+  .rb-shiny-text,
+  .rb-blur-text,
+  .rb-star-border-ring,
+  .rb-line-draw {
     animation: none !important;
+  }
+
+  .rb-shiny-text {
+    background-image: none !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+
+  .rb-reveal,
+  .rb-reveal-visible,
+  .rb-scale-bar-x,
+  .rb-scale-bar-y {
+    transform: none !important;
+    transition: opacity 150ms ease !important;
   }
 }
 

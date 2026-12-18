@@ -8,7 +8,32 @@ import {
   buildPersonalRecordsFromSets,
 } from "@/lib/workoutAnalytics";
 import { useLanguage } from "@/lib/i18n";
-import { ChevronDown, Dumbbell, TrendingUp, Trophy } from "lucide-react";
+import { BarChart3, ChevronDown, Dumbbell, TrendingUp, Trophy } from "lucide-react";
+import {
+  AnimatedContent,
+  CountUp,
+  SpotlightCard,
+} from "@/components/reactbits/ReactBitsPrimitives";
+import { getExerciseIndex } from "@/lib/exercises";
+import {
+  ALL_WEEKDAYS,
+  getCurrentWeekDates,
+  getWeekdayLabel,
+  toCalendarDateIso,
+} from "@/lib/coachSchedule";
+import type { MuscleGroup } from "@/types";
+
+const MUSCLE_LABELS: Record<MuscleGroup, { en: string; es: string; barClass: string }> = {
+  chest: { en: "Chest", es: "Pecho", barClass: "bg-emerald-500" },
+  back: { en: "Back", es: "Espalda", barClass: "bg-sky-400" },
+  quadriceps: { en: "Quads", es: "Cuádriceps", barClass: "bg-[#4ae176]" },
+  hamstrings: { en: "Hamstrings", es: "Isquios", barClass: "bg-amber-400" },
+  glutes: { en: "Glutes", es: "Glúteos", barClass: "bg-teal-400" },
+  shoulders: { en: "Shoulders", es: "Hombros", barClass: "bg-indigo-400" },
+  arms: { en: "Arms", es: "Brazos", barClass: "bg-violet-400" },
+  core: { en: "Core", es: "Core", barClass: "bg-orange-400" },
+  full_body: { en: "Full Body", es: "Cuerpo Completo", barClass: "bg-primary/70" },
+};
 
 function generateBezierPath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
@@ -33,7 +58,7 @@ function generateBezierPath(points: { x: number; y: number }[]): string {
 
 export function AthleteProgressView() {
   const { state, currentUser } = useAuth();
-  const { tx } = useLanguage();
+  const { tx, locale } = useLanguage();
   const athlete = resolveActiveAthlete(state, currentUser?.id);
   const { prescriptions } = resolveActiveSessionContext(state);
 
@@ -61,6 +86,91 @@ export function AthleteProgressView() {
   );
   const [timeRange, setTimeRange] = useState<"1M" | "3M">("1M");
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
+  const [selectedVolumeDay, setSelectedVolumeDay] = useState<string | null>(null);
+
+  const exerciseMuscleMap = useMemo(() => {
+    const map = new Map<string, MuscleGroup>();
+    for (const item of getExerciseIndex()) {
+      map.set(item.id.toLowerCase(), item.primaryMuscle);
+      map.set(item.name.toLowerCase(), item.primaryMuscle);
+    }
+    return map;
+  }, []);
+
+  const { weeklyBars, maxDaySets, thisWeekTotalSets, thisWeekTonnageKg, activeVolumeDay } =
+    useMemo(() => {
+      const weekDates = getCurrentWeekDates(new Date(), locale);
+      const isoToDay = new Map<string, (typeof ALL_WEEKDAYS)[number]>();
+      for (const day of ALL_WEEKDAYS) {
+        isoToDay.set(weekDates[day].isoDate, day);
+      }
+
+      const counts = new Map<
+        (typeof ALL_WEEKDAYS)[number],
+        { sets: number; tonnageKg: number }
+      >();
+      for (const day of ALL_WEEKDAYS) {
+        counts.set(day, { sets: 0, tonnageKg: 0 });
+      }
+
+      for (const set of athleteSets) {
+        if (!set.completedAt) continue;
+        const iso = toCalendarDateIso(set.completedAt);
+        const dayKey = isoToDay.get(iso);
+        if (!dayKey) continue;
+        const entry = counts.get(dayKey);
+        if (!entry) continue;
+        entry.sets += 1;
+        entry.tonnageKg += Math.round((set.completedWeightKg || 0) * (set.completedReps || 0));
+      }
+
+      const todayIso = toCalendarDateIso(new Date());
+      const bars = ALL_WEEKDAYS.map((day) => {
+        const entry = counts.get(day)!;
+        return {
+          day,
+          shortLabel: getWeekdayLabel(day, locale, "short"),
+          isoDate: weekDates[day].isoDate,
+          isToday: weekDates[day].isoDate === todayIso,
+          sets: entry.sets,
+          tonnageKg: entry.tonnageKg,
+        };
+      });
+
+      const peak = Math.max(1, ...bars.map((b) => b.sets));
+      const totalSets = bars.reduce((acc, b) => acc + b.sets, 0);
+      const totalTonnage = bars.reduce((acc, b) => acc + b.tonnageKg, 0);
+      const selected =
+        (selectedVolumeDay ? bars.find((b) => b.day === selectedVolumeDay) : null) || null;
+
+      return {
+        weeklyBars: bars,
+        maxDaySets: peak,
+        thisWeekTotalSets: totalSets,
+        thisWeekTonnageKg: totalTonnage,
+        activeVolumeDay: selected,
+      };
+    }, [athleteSets, locale, selectedVolumeDay]);
+
+  const muscleSplitStats = useMemo(() => {
+    if (athleteSets.length === 0) return [];
+    const tally = new Map<MuscleGroup, number>();
+    for (const set of athleteSets) {
+      const byId = exerciseMuscleMap.get(set.exerciseId.toLowerCase());
+      const byName = exerciseMuscleMap.get(set.exerciseName.toLowerCase());
+      const muscle: MuscleGroup = byId || byName || "full_body";
+      tally.set(muscle, (tally.get(muscle) || 0) + 1);
+    }
+    const total = athleteSets.length;
+    return Array.from(tally.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([muscle, count]) => ({
+        muscle,
+        count,
+        pct: Math.round((count / total) * 100),
+      }));
+  }, [athleteSets, exerciseMuscleMap]);
 
   const activeExerciseName = selectableExercises.includes(selectedExercise)
     ? selectedExercise
@@ -154,44 +264,58 @@ export function AthleteProgressView() {
 
   return (
     <section className="space-y-3">
-      {/* 3 Stitch KPI Tiles */}
+      {/* 3 Stitch KPI Tiles with React Bits Spotlight & CountUp */}
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="bg-card/80 border border-border rounded-2xl p-3 flex flex-col justify-between">
+        <SpotlightCard
+          className="bg-card/80 border border-border rounded-2xl p-3"
+          innerClassName="flex flex-col justify-between"
+        >
           <span className="text-[11px] font-semibold text-muted-foreground leading-tight">
             {tx("Recent All-Time PRs", "Récords")}
           </span>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-xl font-extrabold text-foreground tabular-nums">
-              {Math.max(athlete?.recentPrCount ?? 0, personalRecords.length)}
+              <CountUp to={Math.max(athlete?.recentPrCount ?? 0, personalRecords.length)} />
             </span>
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-card/80 border border-border rounded-2xl p-3 flex flex-col justify-between">
+        <SpotlightCard
+          className="bg-card/80 border border-border rounded-2xl p-3"
+          innerClassName="flex flex-col justify-between"
+        >
           <span className="text-[11px] font-semibold text-muted-foreground leading-tight">
             {tx("Workout Adherence", "Constancia")}
           </span>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-xl font-extrabold text-emerald-700 dark:text-[#4ae176] tabular-nums">
-              {athlete?.adherencePercentage ?? 0}%
+              <CountUp to={athlete?.adherencePercentage ?? 0} suffix="%" />
             </span>
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="bg-card/80 border border-border rounded-2xl p-3 flex flex-col justify-between">
+        <SpotlightCard
+          className="bg-card/80 border border-border rounded-2xl p-3"
+          innerClassName="flex flex-col justify-between"
+          spotlightColor="rgba(245, 158, 11, 0.14)"
+        >
           <span className="text-[11px] font-semibold text-muted-foreground leading-tight">
             {tx("Current Streak", "Racha")}
           </span>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-xl font-extrabold text-warning tabular-nums">
-              {athlete?.currentStreakDays ?? 0} {tx("Days", "Días")}
+              <CountUp
+                to={athlete?.currentStreakDays ?? 0}
+                suffix={` ${tx("Days", "Días")}`}
+              />
             </span>
           </div>
-        </div>
+        </SpotlightCard>
       </div>
 
       {/* Interactive Smooth Emerald Area Progression Chart */}
-      <div className="bg-card/80 border border-border rounded-2xl p-4 space-y-3">
+      <AnimatedContent delayMs={40}>
+        <div className="bg-card/80 border border-border rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="relative flex-1 min-w-0">
             <select
@@ -248,7 +372,12 @@ export function AthleteProgressView() {
                   : tx("Est. 1RM Progression", "Progreso 1RM Est.")}
             </span>
             <div className="text-2xl sm:text-3xl font-extrabold text-foreground tabular-nums">
-              {activePoint ? activePoint.data.est1rm : latestEst1Rm} kg
+              <CountUp
+                to={activePoint ? activePoint.data.est1rm : latestEst1Rm}
+                decimals={1}
+                durationMs={340}
+                suffix=" kg"
+              />
             </div>
           </div>
 
@@ -312,10 +441,23 @@ export function AthleteProgressView() {
                 )}
 
                 <path d={areaPathD} fill="url(#emeraldAreaGrad)" />
+                {activePoint && (
+                  <line
+                    x1={activePoint.x}
+                    x2={activePoint.x}
+                    y1={plotBounds.topPad}
+                    y2={plotBounds.bottomY}
+                    stroke="#4ae176"
+                    strokeDasharray="2 3"
+                    strokeOpacity="0.45"
+                  />
+                )}
                 <path
+                  key={`${activeExerciseName}-${timeRange}`}
                   d={pathD}
                   fill="none"
                   stroke="#4ae176"
+                  className={!isSingleSession ? "rb-line-draw" : undefined}
                   strokeDasharray={isSingleSession ? "5 4" : undefined}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -418,10 +560,137 @@ export function AthleteProgressView() {
             </p>
           </div>
         )}
-      </div>
+        </div>
+      </AnimatedContent>
+
+      {/* Weekly Training Volume & Muscle Split Graph (Real Derived Telemetry) */}
+      <AnimatedContent delayMs={80}>
+        <div className="bg-card/80 border border-border rounded-2xl p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <BarChart3 className="w-4 h-4 text-[#4ae176] shrink-0" aria-hidden="true" />
+              <h2 className="text-sm sm:text-base font-extrabold text-foreground truncate">
+                {tx("Weekly Volume", "Volumen Semanal")}
+              </h2>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-secondary border border-border text-[11px] font-bold text-foreground tabular-nums shrink-0">
+              {activeVolumeDay
+                ? `${activeVolumeDay.shortLabel}: ${activeVolumeDay.sets} ${tx("sets", "series")}${
+                    activeVolumeDay.tonnageKg > 0 ? ` • ${activeVolumeDay.tonnageKg.toLocaleString()} kg` : ""
+                  }`
+                : `${thisWeekTotalSets} ${tx("sets this week", "series esta sem.")}${
+                    thisWeekTonnageKg > 0 ? ` • ${thisWeekTonnageKg.toLocaleString()} kg` : ""
+                  }`}
+            </span>
+          </div>
+
+          <div
+            className="grid grid-cols-7 gap-1.5 items-end pt-3"
+            role="group"
+            aria-label={tx("Weekly sets per weekday", "Series semanales por día")}
+          >
+            {weeklyBars.map((bar) => {
+              const ratio = bar.sets > 0 ? Math.max(0.18, bar.sets / maxDaySets) : 0.08;
+              const isSelected = activeVolumeDay?.day === bar.day;
+              return (
+                <button
+                  key={bar.day}
+                  type="button"
+                  onClick={() =>
+                    setSelectedVolumeDay((prev) => (prev === bar.day ? null : bar.day))
+                  }
+                  className="flex flex-col items-center gap-1.5 group cursor-pointer focus-visible:outline-none"
+                >
+                  <span
+                    className={`text-[10px] font-mono tabular-nums h-3.5 ${
+                      bar.sets > 0
+                        ? isSelected || bar.isToday
+                          ? "text-[#4ae176] font-bold"
+                          : "text-muted-foreground"
+                        : "text-transparent"
+                    }`}
+                  >
+                    {bar.sets > 0 ? bar.sets : "0"}
+                  </span>
+                  <div
+                    className={`w-full max-w-[30px] h-14 rounded-lg bg-secondary/70 border flex items-end overflow-hidden p-0.5 transition-colors ${
+                      isSelected
+                        ? "border-[#4ae176] bg-secondary"
+                        : bar.isToday
+                          ? "border-warning/60"
+                          : "border-border/60 group-hover:border-border"
+                    }`}
+                  >
+                    <div
+                      className={`w-full h-full rounded-[5px] rb-scale-bar-y ${
+                        bar.sets > 0
+                          ? isSelected || bar.isToday
+                            ? "bg-[#4ae176]"
+                            : "bg-emerald-500/75"
+                          : "bg-muted-foreground/20"
+                      }`}
+                      style={{ transform: `scaleY(${ratio})` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      isSelected || bar.isToday ? "text-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    {bar.shortLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-3 border-t border-border/70 space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+              <span>{tx("Muscle Focus Split", "Distribución Muscular")}</span>
+              <span className="tabular-nums">
+                {athleteSets.length} {tx("total logged sets", "series totales")}
+              </span>
+            </div>
+
+            {muscleSplitStats.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">
+                {tx(
+                  "Log training sets on your Path to reveal your weekly muscle group distribution.",
+                  "Registra series en tu Ruta para visualizar tu distribución muscular semanal."
+                )}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {muscleSplitStats.map((item) => {
+                  const meta = MUSCLE_LABELS[item.muscle] || MUSCLE_LABELS.full_body;
+                  return (
+                    <div key={item.muscle} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-foreground">
+                          {locale === "es" ? meta.es : meta.en}
+                        </span>
+                        <span className="font-mono text-muted-foreground tabular-nums">
+                          {item.count} {tx("sets", "series")} ({item.pct}%)
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
+                        <div
+                          className={`h-full w-full rounded-full rb-scale-bar-x ${meta.barClass}`}
+                          style={{ transform: `scaleX(${Math.max(0.06, item.pct / 100)})` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </AnimatedContent>
 
       {/* Personal Records Trophy Table (Compact 12-Col Responsive Grid) */}
-      <div className="bg-card/80 border border-border rounded-2xl overflow-hidden">
+      <AnimatedContent delayMs={110}>
+        <div className="bg-card/80 border border-border rounded-2xl overflow-hidden">
         <div className="px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-warning" aria-hidden="true" />
@@ -483,7 +752,8 @@ export function AthleteProgressView() {
             })
           )}
         </div>
-      </div>
+        </div>
+      </AnimatedContent>
     </section>
   );
 }

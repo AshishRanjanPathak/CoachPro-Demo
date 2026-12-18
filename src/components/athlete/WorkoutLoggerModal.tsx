@@ -38,6 +38,7 @@ import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import { addCompanionXp } from "@/lib/companion";
 import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import { useScreenWakeLock } from "@/lib/wakeLock";
+import { useVisualViewportModalBox } from "@/lib/useVisualViewportModalBox";
 import { useLanguage } from "@/lib/i18n";
 
 const WORKOUT_LOGGER_DRAFT_KEY = "coachpro_draft_workout_logger_v1";
@@ -107,11 +108,7 @@ export function WorkoutLoggerModal({
   const [customExerciseName, setCustomExerciseName] = useState("");
   const [isCustomMode, setIsCustomMode] = useState(false);
   const [showTechniqueGuide, setShowTechniqueGuide] = useState(false);
-  const [viewportBox, setViewportBox] = useState<{
-    maxHeightPx: number | null;
-    topOffsetPx: number;
-    keyboardOpen: boolean;
-  }>({ maxHeightPx: null, topOffsetPx: 8, keyboardOpen: false });
+  const viewportBox = useVisualViewportModalBox(open);
 
   // Logging values
   const [weight, setWeight] = useState<number>(0);
@@ -322,41 +319,6 @@ export function WorkoutLoggerModal({
 
   // Keep screen awake while actively logging workout sets
   useScreenWakeLock(open);
-
-  // Adapt dialog geometry smoothly when mobile virtual keyboards (iOS/Android) shrink visualViewport
-  useEffect(() => {
-    if (!open || typeof window === "undefined") return;
-
-    const updateViewport = () => {
-      const vv = window.visualViewport;
-      const vw = window.innerWidth;
-      if (!vv || vw >= 640) {
-        setViewportBox({ maxHeightPx: null, topOffsetPx: 8, keyboardOpen: false });
-        return;
-      }
-      const layoutHeight = window.innerHeight || vv.height;
-      const keyboardOpen = vv.height < layoutHeight * 0.78;
-      const available = Math.max(260, Math.floor(vv.height - 16));
-      const topOffset = Math.max(8, Math.round((vv.offsetTop || 0) + 8));
-      setViewportBox({
-        maxHeightPx: keyboardOpen ? available : Math.floor(vv.height * 0.9),
-        topOffsetPx: topOffset,
-        keyboardOpen,
-      });
-    };
-
-    const rafId = window.requestAnimationFrame(updateViewport);
-    const vv = window.visualViewport;
-    vv?.addEventListener("resize", updateViewport);
-    vv?.addEventListener("scroll", updateViewport);
-    window.addEventListener("resize", updateViewport);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      vv?.removeEventListener("resize", updateViewport);
-      vv?.removeEventListener("scroll", updateViewport);
-      window.removeEventListener("resize", updateViewport);
-    };
-  }, [open]);
 
   // Smart defaults and memory resolver
   const loadSmartDefaults = (exerciseId: string) => {

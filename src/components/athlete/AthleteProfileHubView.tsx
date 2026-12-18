@@ -16,6 +16,11 @@ import { useLanguage } from "@/lib/i18n";
 import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
 import { AthleteProgressView } from "@/components/athlete/AthleteProgressView";
 import {
+  AnimatedContent,
+  BlurText,
+  CountUp,
+} from "@/components/reactbits/ReactBitsPrimitives";
+import {
   ProfileSettingsDialog,
   ProfileSettingsTab,
 } from "@/components/shared/ProfileSettingsDialog";
@@ -155,52 +160,54 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
       />
 
       {/* 1. Athlete Header & Weekly Streak Calendar */}
-      <section className="bg-card/80 border border-border rounded-2xl p-4 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="relative w-15 h-15 rounded-full overflow-hidden border-2 border-[#4ae176] shrink-0 bg-secondary">
-              <img
-                src={avatarSrc}
-                alt={currentUser.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg sm:text-xl font-extrabold text-foreground truncate">
-                  {currentUser.name}
-                </h1>
-                <span className="px-2 py-0.5 rounded-full bg-[#00b954]/15 text-emerald-700 dark:text-[#4ae176] text-[10px] font-bold uppercase tracking-wider shrink-0">
-                  {athlete?.squad || tx("PRO", "PRO")}
-                </span>
+      <AnimatedContent>
+        <section className="bg-card/80 border border-border rounded-2xl p-4 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="relative w-15 h-15 rounded-full overflow-hidden border-2 border-[#4ae176] shrink-0 bg-secondary">
+                <img
+                  src={avatarSrc}
+                  alt={currentUser.name}
+                  className="w-full h-full object-cover"
+                />
               </div>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 truncate">
-                {program?.title || tx("Verin FC & RcTraining — Fuerza", "Verin FC & RcTraining — Fuerza")}
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-lg sm:text-xl font-extrabold text-foreground truncate">
+                    <BlurText text={currentUser.name} />
+                  </h1>
+                  <span className="px-2 py-0.5 rounded-full bg-[#00b954]/15 text-emerald-700 dark:text-[#4ae176] text-[10px] font-bold uppercase tracking-wider shrink-0">
+                    {athlete?.squad || tx("PRO", "PRO")}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 truncate">
+                  {program?.title || tx("Verin FC & RcTraining — Fuerza", "Verin FC & RcTraining — Fuerza")}
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => openSettingsModal("profile")}
+              aria-label={tx("Open Protected Security & Account Settings", "Abrir perfil y seguridad")}
+              className="flex items-center justify-center w-11 h-11 rounded-xl bg-secondary border border-border text-muted-foreground hover:text-foreground active:translate-y-0.5 transition-all cursor-pointer shrink-0"
+            >
+              <Settings className="w-5 h-5" aria-hidden="true" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => openSettingsModal("profile")}
-            aria-label={tx("Open Protected Security & Account Settings", "Abrir perfil y seguridad")}
-            className="flex items-center justify-center w-11 h-11 rounded-xl bg-secondary border border-border text-muted-foreground hover:text-foreground active:translate-y-0.5 transition-all cursor-pointer shrink-0"
-          >
-            <Settings className="w-5 h-5" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Visual 7-Day Streak Calendar */}
-        <div className="bg-secondary/40 rounded-xl p-3 border border-border space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">
-              {tx("Weekly Streak Calendar", "Calendario de Racha")}
-            </span>
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ae176] flex items-center gap-1 tabular-nums">
-              <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              {athlete?.currentStreakDays ?? 0}{tx("-Day Active", " Días Activo")}
-            </span>
-          </div>
+          {/* Visual 7-Day Streak Calendar */}
+          <div className="bg-secondary/40 rounded-xl p-3 border border-border space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-muted-foreground">
+                {tx("Weekly Streak Calendar", "Calendario de Racha")}
+              </span>
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ae176] flex items-center gap-1 tabular-nums">
+                <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <CountUp to={athlete?.currentStreakDays ?? 0} />
+                {tx("-Day Active", " Días Activo")}
+              </span>
+            </div>
 
           <div className="grid grid-cols-7 gap-1.5 text-center">
             {streakWeek.map((day) => {
@@ -240,14 +247,16 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
               );
             })}
           </div>
-        </div>
-      </section>
+          </div>
+        </section>
+      </AnimatedContent>
 
       {/* 2. Strength Progression & Personal Records */}
       <AthleteProgressView />
 
       {/* 3. Inline Editable Body Measurements Card */}
-      <section className="bg-card/80 border border-border rounded-2xl p-4 space-y-3">
+      <AnimatedContent delayMs={120}>
+        <section className="bg-card/80 border border-border rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Scale className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
@@ -265,7 +274,8 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-base sm:text-lg font-extrabold text-foreground tabular-nums">
-                {weightKg.toFixed(1)} kg <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
+                <CountUp to={weightKg} decimals={1} durationMs={260} /> kg{" "}
+                <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
               </div>
               <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium mt-0.5">
                 {tx("Synced with Coach Emilio", "Sincronizado con Coach Emilio")}
@@ -294,7 +304,7 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
 
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/60">
             <div className="text-xs sm:text-sm font-bold text-foreground tabular-nums">
-              {tx("Height", "Altura")}: {athlete?.heightCm ?? 178} cm
+              {tx("Height", "Altura")}: <CountUp to={athlete?.heightCm ?? 178} durationMs={260} /> cm
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -316,7 +326,8 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
             </div>
           </div>
         </div>
-      </section>
+        </section>
+      </AnimatedContent>
 
       {/* 4. Account & Security Settings Quick List */}
       <section

@@ -12,11 +12,12 @@ import {
 import { soundController } from "@/lib/audio";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { useScreenWakeLock } from "@/lib/wakeLock";
+import { useVisualViewportModalBox } from "@/lib/useVisualViewportModalBox";
 import { useLanguage } from "@/lib/i18n";
 import { BonoboAvatar } from "@/components/companion/BonoboAvatar";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
+import { NumericField } from "@/components/shared/NumericField";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   ArrowRight,
@@ -34,6 +35,105 @@ import {
   X,
   Zap,
 } from "lucide-react";
+
+interface CompactMetricStepperProps {
+  label: string;
+  value: number;
+  onChange: (next: number) => void;
+  step: number;
+  min: number;
+  allowDecimal?: boolean;
+  emptyFallbackValue?: number;
+  minusLabel: string;
+  plusLabel: string;
+  minusText?: string;
+  plusText?: string;
+  quickChip?: { label: string; onClick: () => void };
+  hint?: string;
+  className?: string;
+  onEnter?: () => void;
+}
+
+/**
+ * Compact mobile-first stepper + 16px tap-to-edit NumericField designed to fit
+ * two-across cleanly on 375px-390px phone screens without zoom or horizontal bleed.
+ */
+function CompactMetricStepper({
+  label,
+  value,
+  onChange,
+  step,
+  min,
+  allowDecimal = false,
+  emptyFallbackValue,
+  minusLabel,
+  plusLabel,
+  minusText,
+  plusText,
+  quickChip,
+  hint,
+  className = "",
+  onEnter,
+}: CompactMetricStepperProps) {
+  const stepRound = (val: number) =>
+    allowDecimal ? Math.round(val * 100) / 100 : Math.round(val);
+
+  return (
+    <div
+      className={`rounded-xl border border-border bg-card p-2.5 space-y-1.5 min-w-0 ${className}`}
+    >
+      <div className="flex items-center justify-between gap-1 min-w-0">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">
+          {label}
+        </span>
+        {quickChip ? (
+          <button
+            type="button"
+            onClick={quickChip.onClick}
+            className="px-1.5 py-0.5 rounded-md bg-secondary border border-border text-[10px] font-mono font-bold text-foreground hover:bg-secondary/80 shrink-0 cursor-pointer touch-manipulation select-none"
+          >
+            {quickChip.label}
+          </button>
+        ) : hint ? (
+          <span className="text-[10px] font-mono text-muted-foreground shrink-0 truncate">
+            {hint}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex items-center justify-between gap-1 min-w-0">
+        <button
+          type="button"
+          onClick={() => onChange(Math.max(min, stepRound(value - step)))}
+          aria-label={minusLabel}
+          className="w-10 h-11 rounded-lg bg-secondary border border-border hover:bg-secondary/80 flex items-center justify-center text-xs font-bold text-foreground shrink-0 cursor-pointer active:translate-y-0.5 transition-transform touch-manipulation select-none"
+        >
+          {minusText ?? <Minus className="w-4 h-4" aria-hidden="true" />}
+        </button>
+
+        <NumericField
+          value={value}
+          onValueChange={onChange}
+          allowDecimal={allowDecimal}
+          min={min}
+          emptyFallbackValue={emptyFallbackValue ?? min}
+          onEnter={onEnter}
+          aria-label={label}
+          className="h-11 px-1 text-center text-base font-extrabold font-mono bg-secondary/40 border-border/70 text-foreground tabular-nums rounded-lg min-w-0 flex-1"
+        />
+
+        <button
+          type="button"
+          onClick={() => onChange(stepRound(value + step))}
+          aria-label={plusLabel}
+          className="w-10 h-11 rounded-lg bg-secondary border border-border hover:bg-secondary/80 flex items-center justify-center text-xs font-bold text-foreground shrink-0 cursor-pointer active:translate-y-0.5 transition-transform touch-manipulation select-none"
+        >
+          {plusText ?? <Plus className="w-4 h-4" aria-hidden="true" />}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 interface WorkoutLessonRunnerProps {
   open: boolean;
@@ -61,6 +161,7 @@ export function WorkoutLessonRunner({
     addCheckIn,
   } = useAuth();
   const { locale, isEs, tx } = useLanguage();
+  const viewportBox = useVisualViewportModalBox(open);
 
   const { session, prescriptions, plannedSets } = resolveActiveSessionContext(state);
   const athlete = resolveActiveAthlete(state, currentUser?.id);
@@ -118,12 +219,22 @@ export function WorkoutLessonRunner({
   }, [state.exercises, currentRx]);
 
   const trackingMethod = currentExercise?.trackingMethod || "weight_reps";
-  const loggedSetsForCurrent = currentRx
-    ? session.sets.filter((s) => s.exerciseId === currentRx.exerciseId).length
-    : 0;
+  const currentExerciseSets = useMemo(
+    () => (currentRx ? session.sets.filter((s) => s.exerciseId === currentRx.exerciseId) : []),
+    [currentRx, session.sets]
+  );
+  const loggedSetsForCurrent = currentExerciseSets.length;
   const totalSetsDone = session.sets.length;
   const progressPct =
     plannedSets > 0 ? Math.min(100, Math.round((totalSetsDone / plannedSets) * 100)) : 0;
+
+  const nextUnfinishedIdx = useMemo(() => {
+    return prescriptions.findIndex((rx, i) => {
+      if (i === exerciseIdx) return false;
+      const done = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+      return done < rx.sets;
+    });
+  }, [prescriptions, session.sets, exerciseIdx]);
 
   // Keep screen awake during active guided workout sets/timers
   useScreenWakeLock(open && !showVictory);
@@ -144,15 +255,36 @@ export function WorkoutLessonRunner({
     );
   }, [open, startInVictory]);
 
-  // Pre-fill steppers cleanly whenever exercise changes
+  // Pre-fill steppers cleanly from last logged set today or coach target whenever exercise changes
   useEffect(() => {
     if (!currentRx) return;
     const parsedReps = parseInt(String(currentRx.repTarget || "8"), 10);
-    setWeightKg(currentRx.targetLoadKg ?? 0);
-    setReps(Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8);
-    setRpe(currentRx.targetRpe || 8);
-    setMinutes(currentRx.targetDurationMinutes || 20);
-    setDistanceKm(2.0);
+    const defaultReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
+    const latestSet = session.sets
+      .filter((s) => s.exerciseId === currentRx.exerciseId)
+      .slice(-1)[0];
+
+    setWeightKg(
+      latestSet && trackingMethod !== "distance_duration"
+        ? latestSet.completedWeightKg
+        : currentRx.targetLoadKg ?? 0
+    );
+    setReps(
+      latestSet && trackingMethod !== "distance_duration" && trackingMethod !== "isometric"
+        ? Math.max(1, latestSet.completedReps)
+        : defaultReps
+    );
+    setRpe(latestSet?.rpe || currentRx.targetRpe || 8);
+    setMinutes(
+      latestSet && (trackingMethod === "distance_duration" || trackingMethod === "isometric")
+        ? Math.max(1, latestSet.completedReps)
+        : currentRx.targetDurationMinutes || 20
+    );
+    setDistanceKm(
+      latestSet && trackingMethod === "distance_duration"
+        ? latestSet.completedWeightKg
+        : 2.0
+    );
   }, [currentRx?.id]);
 
   // Timestamp-based rest countdown so phone lock / app switching never drifts
@@ -187,29 +319,29 @@ export function WorkoutLessonRunner({
     ? resolveExerciseThumbnail(currentRx.exerciseId, currentRx.exerciseName)
     : undefined;
 
+  const isCardio = trackingMethod === "distance_duration";
+  const isIso = trackingMethod === "isometric";
+  const isBw = trackingMethod === "bodyweight_reps" || isIso;
+
+  const buildSetRecord = (setNumber: number) => ({
+    exerciseId: currentRx!.exerciseId,
+    exerciseName: currentRx!.exerciseName,
+    setNumber,
+    prescribedWeightKg: currentRx!.targetLoadKg,
+    prescribedReps: currentRx!.repTarget,
+    completedWeightKg: isCardio ? distanceKm : isBw && weightKg === 0 ? 0 : weightKg,
+    completedReps: isCardio || isIso ? minutes : reps,
+    rpe,
+    isBodyweightOnly: isBw && weightKg === 0,
+    weightUnit: "kg" as const,
+  });
+
   const handleLogCurrentSet = () => {
     if (!currentRx || actionBusy) return;
+    const nextSetNum = loggedSetsForCurrent + 1;
     setActionBusy(true);
     try {
-      const isCardio = trackingMethod === "distance_duration";
-      const isIso = trackingMethod === "isometric";
-      const isBw = trackingMethod === "bodyweight_reps" || isIso;
-
-      const nextSetNum = loggedSetsForCurrent + 1;
-      const created = addWorkoutSets([
-        {
-          exerciseId: currentRx.exerciseId,
-          exerciseName: currentRx.exerciseName,
-          setNumber: nextSetNum,
-          prescribedWeightKg: currentRx.targetLoadKg,
-          prescribedReps: currentRx.repTarget,
-          completedWeightKg: isCardio ? distanceKm : isBw && weightKg === 0 ? 0 : weightKg,
-          completedReps: isCardio || isIso ? minutes : reps,
-          rpe,
-          isBodyweightOnly: isBw && weightKg === 0,
-          weightUnit: "kg",
-        },
-      ]);
+      const created = addWorkoutSets([buildSetRecord(nextSetNum)]);
 
       soundController.playChime();
       const xpGain = 15;
@@ -233,17 +365,23 @@ export function WorkoutLessonRunner({
         return;
       }
 
+      const summary = isCardio
+        ? `${distanceKm}km · ${minutes}m`
+        : isIso
+          ? `${minutes} min`
+          : `${weightKg > 0 ? `${weightKg}kg` : tx("BW", "PC")} × ${reps}`;
+
       setPraiseMessage(
         isExerciseFinishedNow
           ? isEs
-            ? `¡${currentRx.exerciseName} completado! +${xpGain} XP`
+            ? `¡${currentRx.exerciseName} listo! +${xpGain} XP`
             : `${currentRx.exerciseName} complete! +${xpGain} XP`
           : isEs
-            ? `¡Serie ${nextSetNum}/${currentRx.sets} guardada! +${xpGain} XP`
-            : `Clean set ${nextSetNum}/${currentRx.sets} locked! +${xpGain} XP`
+            ? `Serie ${nextSetNum}/${currentRx.sets} (${summary}) • +${xpGain} XP`
+            : `Set ${nextSetNum}/${currentRx.sets} (${summary}) • +${xpGain} XP`
       );
     } finally {
-      window.setTimeout(() => setActionBusy(false), 350);
+      window.setTimeout(() => setActionBusy(false), 260);
     }
   };
 
@@ -251,21 +389,14 @@ export function WorkoutLessonRunner({
     setPraiseMessage(null);
     setLastLoggedIds(null);
     if (!currentRx) return;
-    if (loggedSetsForCurrent >= currentRx.sets) {
-      const nextIdx = prescriptions.findIndex((rx, i) => {
-        if (i === exerciseIdx) return false;
-        const done = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
-        return done < rx.sets;
-      });
-      if (nextIdx >= 0) {
-        setExerciseIdx(nextIdx);
-      } else {
-        completeWorkoutSession();
-        setCompanion(loadCompanionState());
-        soundController.playLevelUp();
-        triggerOptimizedConfetti({ particleCount: 40, spread: 65, origin: { y: 0.65 } });
-        setShowVictory(true);
-      }
+    if (nextUnfinishedIdx >= 0) {
+      setExerciseIdx(nextUnfinishedIdx);
+    } else {
+      completeWorkoutSession();
+      setCompanion(loadCompanionState());
+      soundController.playLevelUp();
+      triggerOptimizedConfetti({ particleCount: 40, spread: 65, origin: { y: 0.65 } });
+      setShowVictory(true);
     }
   };
 
@@ -287,24 +418,14 @@ export function WorkoutLessonRunner({
         handleContinueAfterPraise();
         return;
       }
-      const parsedReps = parseInt(String(currentRx.repTarget || "8"), 10);
-      const targetReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
-      const batch = Array.from({ length: remaining }, (_, idx) => ({
-        exerciseId: currentRx.exerciseId,
-        exerciseName: currentRx.exerciseName,
-        setNumber: loggedSetsForCurrent + idx + 1,
-        prescribedWeightKg: currentRx.targetLoadKg,
-        prescribedReps: currentRx.repTarget,
-        completedWeightKg: currentRx.targetLoadKg ?? 0,
-        completedReps: targetReps,
-        rpe: currentRx.targetRpe || 8,
-        isBodyweightOnly: !currentRx.targetLoadKg,
-        weightUnit: "kg" as const,
-      }));
+
+      const batch = Array.from({ length: remaining }, (_, idx) =>
+        buildSetRecord(loggedSetsForCurrent + idx + 1)
+      );
 
       const created = addWorkoutSets(batch);
       const xpGain = remaining * 12;
-      addCompanionXp(xpGain, `Completed ${currentRx.exerciseName} as planned`);
+      addCompanionXp(xpGain, `Logged ${remaining} sets for ${currentRx.exerciseName}`);
       setSessionXpEarned((p) => p + xpGain);
       setCompanion(loadCompanionState());
       setLastLoggedIds(created);
@@ -321,11 +442,11 @@ export function WorkoutLessonRunner({
 
       setPraiseMessage(
         isEs
-          ? `¡${currentRx.exerciseName} completado según plan! +${xpGain} XP`
-          : `${currentRx.exerciseName} logged as planned! +${xpGain} XP`
+          ? `¡${currentRx.exerciseName} (${remaining} series) guardado! +${xpGain} XP`
+          : `${currentRx.exerciseName} (${remaining} sets) locked! +${xpGain} XP`
       );
     } finally {
-      window.setTimeout(() => setActionBusy(false), 350);
+      window.setTimeout(() => setActionBusy(false), 260);
     }
   };
 
@@ -366,11 +487,23 @@ export function WorkoutLessonRunner({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="w-full max-w-lg max-h-[94dvh] overflow-y-auto bg-background border-border p-0 rounded-2xl shadow-2xl gap-0"
+        style={
+          viewportBox.maxHeightPx
+            ? viewportBox.keyboardOpen
+              ? {
+                  maxHeight: `${viewportBox.maxHeightPx}px`,
+                  top: `${viewportBox.topOffsetPx}px`,
+                }
+              : { maxHeight: `${viewportBox.maxHeightPx}px` }
+            : undefined
+        }
+        className={`w-[calc(100vw-0.75rem)] sm:w-full sm:max-w-lg max-h-[92dvh] !flex flex-col min-w-0 overflow-hidden bg-background border-border p-0 rounded-2xl shadow-2xl gap-0 ${
+          viewportBox.keyboardOpen ? "translate-y-0 sm:-translate-y-1/2" : ""
+        }`}
       >
         {showVictory ? (
           /* SCREEN C: STITCH DUOLINGO WORKOUT VICTORY CELEBRATION SCREEN */
-          <div className="p-5 sm:p-6 flex flex-col items-center text-center relative overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center text-center relative">
             {/* Subtle Confetti Spark Accents */}
             <div aria-hidden="true" className="absolute inset-x-0 top-0 h-56 pointer-events-none overflow-hidden">
               <span className="absolute top-6 left-10 w-2 h-2 rounded-full bg-[#4ae176] opacity-80" />
@@ -550,20 +683,20 @@ export function WorkoutLessonRunner({
           </div>
         ) : (
           /* SCREEN B: GUIDED DUOLINGO WORKOUT LESSON PLAYER */
-          <div className="flex flex-col">
-            {/* Top Progress Header */}
-            <div className="px-4 py-3.5 border-b border-border bg-card flex items-center gap-3">
+          <div className="flex flex-col flex-1 min-h-0 min-w-0 w-full overflow-hidden">
+            {/* Pinned Top Progress Header */}
+            <div className="px-3.5 py-2.5 border-b border-border bg-card flex items-center gap-2.5 shrink-0 min-w-0">
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
                 aria-label={tx("Exit workout player", "Salir de sesión")}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-full flex items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer shrink-0 touch-manipulation select-none"
               >
                 <X className="w-5 h-5" />
               </button>
 
               <div className="flex-1 space-y-1 min-w-0">
-                <div className="h-3 w-full rounded-full bg-secondary overflow-hidden border border-border">
+                <div className="h-2.5 w-full rounded-full bg-secondary overflow-hidden border border-border">
                   <div
                     className="h-full bg-[#00b954] transition-[width] duration-300 ease-out rounded-full"
                     style={{ width: `${Math.max(8, progressPct)}%` }}
@@ -576,7 +709,7 @@ export function WorkoutLessonRunner({
                     {currentRx?.sets || 1}
                   </span>
                   <span>
-                    {totalSetsDone}/{plannedSets} {tx("total", "total")}
+                    {totalSetsDone}/{plannedSets} {tx("done", "listas")}
                   </span>
                 </div>
               </div>
@@ -585,7 +718,7 @@ export function WorkoutLessonRunner({
                 <button
                   type="button"
                   onClick={clearRestTimer}
-                  className="min-h-[44px] px-3 py-1.5 rounded-full bg-warning/15 border border-warning/40 text-warning text-xs font-mono font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="min-h-[38px] px-2.5 py-1 rounded-full bg-warning/15 border border-warning/40 text-warning text-xs font-mono font-bold flex items-center gap-1 shrink-0 cursor-pointer touch-manipulation select-none"
                   title={tx("Tap to skip rest", "Toca para saltar descanso")}
                 >
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -596,7 +729,7 @@ export function WorkoutLessonRunner({
                   <button
                     type="button"
                     onClick={() => setDetailOpen(true)}
-                    className="px-2.5 py-1.5 rounded-full bg-secondary border border-border text-foreground hover:bg-secondary/80 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="min-h-[38px] px-2.5 py-1 rounded-full bg-secondary border border-border text-foreground hover:bg-secondary/80 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer touch-manipulation select-none"
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{tx("Guide", "Guía")}</span>
@@ -605,14 +738,14 @@ export function WorkoutLessonRunner({
               )}
             </div>
 
-            {/* Center Exercise Focus Area */}
+            {/* Scrollable Compact Focus Area (Fits clean on mobile with zero bleed) */}
             {currentRx && (
-              <div className="p-4 sm:p-5 space-y-4">
-                {/* Exercise Pill Strip */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 space-y-2.5">
+                {/* Bounded Exercise Pill Strip */}
+                <div className="flex items-center gap-1.5 w-full min-w-0 overflow-x-auto no-scrollbar pb-0.5">
                   {prescriptions.map((rx, idx) => {
-                    const rxDone =
-                      session.sets.filter((s) => s.exerciseId === rx.exerciseId).length >= rx.sets;
+                    const rxLogged = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+                    const rxDone = rxLogged >= rx.sets;
                     const active = idx === exerciseIdx;
                     return (
                       <button
@@ -622,269 +755,366 @@ export function WorkoutLessonRunner({
                           setExerciseIdx(idx);
                           setPraiseMessage(null);
                         }}
-                        className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap border flex items-center gap-1 cursor-pointer shrink-0 transition-colors ${
+                        className={`max-w-[168px] px-2.5 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap border flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors touch-manipulation select-none ${
                           active
                             ? "bg-primary text-primary-foreground border-primary"
                             : rxDone
-                              ? "bg-[#00b954]/15 text-emerald-400 border-[#00b954]/40"
+                              ? "bg-[#00b954]/15 text-emerald-500 border-[#00b954]/40"
                               : "bg-secondary text-muted-foreground border-border hover:text-foreground"
                         }`}
                       >
-                        {rxDone && <Check className="w-3 h-3" aria-hidden="true" />}
-                        <span>{idx + 1}. {rx.exerciseName}</span>
+                        {rxDone && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                        <span className="truncate">
+                          {idx + 1}. {rx.exerciseName}
+                        </span>
+                        <span className="text-[10px] font-mono opacity-75 shrink-0 tabular-nums">
+                          {Math.min(rxLogged, rx.sets)}/{rx.sets}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Illustration + Barnaby Cue Card */}
-                <div className="rounded-2xl border border-border bg-card p-3.5 flex items-center gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => setDetailOpen(true)}
-                    className="w-20 h-20 rounded-xl bg-secondary border border-border overflow-hidden shrink-0 flex items-center justify-center p-1 cursor-pointer hover:border-warning/60"
-                    title={tx("View 2-pose guide", "Ver guía de 2 poses")}
-                  >
-                    {thumbUrl ? (
-                      <img
-                        src={thumbUrl}
-                        alt={currentRx.exerciseName}
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <Dumbbell className="w-7 h-7 text-muted-foreground" aria-hidden="true" />
-                    )}
-                  </button>
+                {/* Compact Exercise Header + Set Dots */}
+                <div className="rounded-2xl border border-border bg-card p-3 space-y-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setDetailOpen(true)}
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-secondary border border-border overflow-hidden shrink-0 flex items-center justify-center p-1 cursor-pointer hover:border-warning/60 touch-manipulation"
+                      title={tx("View 2-pose guide", "Ver guía de 2 poses")}
+                    >
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={currentRx.exerciseName}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <Dumbbell className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
+                      )}
+                    </button>
 
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="text-[10px] font-mono text-warning border-warning/40 bg-warning/10">
-                        {tx("Target", "Objetivo")}: {currentRx.sets}×{currentRx.repTarget}
-                        {currentRx.targetLoadKg ? ` @ ${currentRx.targetLoadKg}kg` : ""}
-                      </Badge>
-                      {currentRx.targetRpe && (
-                        <Badge variant="secondary" className="text-[10px] font-mono">
-                          RPE {currentRx.targetRpe}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] font-mono text-warning border-warning/40 bg-warning/10"
+                        >
+                          {tx("Target", "Plan")}: {currentRx.sets}×{currentRx.repTarget}
+                          {currentRx.targetLoadKg ? ` @ ${currentRx.targetLoadKg}kg` : ""}
                         </Badge>
+                        {currentRx.targetRpe && (
+                          <Badge variant="secondary" className="text-[10px] font-mono">
+                            RPE {currentRx.targetRpe}
+                          </Badge>
+                        )}
+                      </div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-foreground leading-snug line-clamp-2">
+                        {currentRx.exerciseName}
+                      </h3>
+                      {currentRx.notes && (
+                        <p className="text-[11px] text-muted-foreground line-clamp-1">
+                          {currentRx.notes}
+                        </p>
                       )}
                     </div>
-                    <h3 className="text-base sm:text-lg font-extrabold text-foreground leading-tight">
-                      {currentRx.exerciseName}
-                    </h3>
-                    {currentRx.notes && (
-                      <p className="text-xs text-muted-foreground line-clamp-2">{currentRx.notes}</p>
+                  </div>
+
+                  {/* Visual Set Progress Dots + Swap Trigger */}
+                  <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      {Array.from({ length: currentRx.sets }, (_, i) => {
+                        const loggedSet = currentExerciseSets[i];
+                        const isDone = Boolean(loggedSet);
+                        const isCurrent = !isDone && i === loggedSetsForCurrent;
+                        return (
+                          <span
+                            key={i}
+                            className={`h-6 min-w-[26px] px-1.5 rounded-full text-[10px] font-mono font-bold inline-flex items-center justify-center gap-1 border tabular-nums ${
+                              isDone
+                                ? "bg-[#00b954]/20 border-[#4ae176]/50 text-emerald-700 dark:text-[#4ae176]"
+                                : isCurrent
+                                  ? "bg-warning/15 border-warning text-warning"
+                                  : "bg-secondary/60 border-border text-muted-foreground"
+                            }`}
+                          >
+                            {isDone ? (
+                              <>
+                                <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
+                                <span>
+                                  {trackingMethod === "distance_duration"
+                                    ? `${loggedSet.completedWeightKg}km`
+                                    : loggedSet.completedWeightKg > 0
+                                      ? `${loggedSet.completedWeightKg}×${loggedSet.completedReps}`
+                                      : `${loggedSet.completedReps}`}
+                                </span>
+                              </>
+                            ) : (
+                              i + 1
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {onOpenFullLogger && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenChange(false);
+                          onOpenFullLogger(currentRx.exerciseId);
+                        }}
+                        className="text-[11px] font-semibold text-muted-foreground hover:text-foreground underline shrink-0 cursor-pointer py-1 touch-manipulation"
+                      >
+                        {tx("Swap / 708 Lib", "Cambiar")}
+                      </button>
                     )}
                   </div>
                 </div>
 
-                {/* Barnaby Encouragement */}
-                <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-secondary/50 border border-border">
-                  <BonoboAvatar
-                    size={36}
-                    stage={displayedStage}
-                    mood="focused"
-                    headwear={companion.equippedHeadwear}
-                    prop={companion.equippedProp}
-                  />
-                  <p className="text-xs text-foreground leading-snug">
-                    {isEs
-                      ? `Ajusta con + / - o toca Registrar Serie. Llevas ${loggedSetsForCurrent} de ${currentRx.sets} series.`
-                      : `Adjust with +/- steppers or tap Log Set. You're on set ${loggedSetsForCurrent + 1} of ${currentRx.sets}.`}
-                  </p>
-                </div>
-
-                {/* Tactile Zero-Typing Steppers (Senior & Tired-Hand Friendly!) */}
+                {/* Compact Side-by-Side Steppers with Tap-to-Type 16px Inputs */}
                 {trackingMethod === "distance_duration" ? (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-border bg-card p-3 space-y-2 text-center">
-                      <span className="text-[11px] font-bold uppercase text-muted-foreground">
-                        {tx("Distance (km)", "Distancia (km)")}
-                      </span>
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setDistanceKm((d) => Math.max(0.2, Math.round((d - 0.5) * 10) / 10))}
-                          className="w-11 h-11 rounded-xl bg-secondary border border-border flex items-center justify-center font-bold cursor-pointer active:translate-y-0.5"
-                          aria-label="Decrease distance"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="text-xl font-extrabold font-mono tabular-nums">{distanceKm}</span>
-                        <button
-                          type="button"
-                          onClick={() => setDistanceKm((d) => Math.round((d + 0.5) * 10) / 10)}
-                          className="w-11 h-11 rounded-xl bg-secondary border border-border flex items-center justify-center font-bold cursor-pointer active:translate-y-0.5"
-                          aria-label="Increase distance"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-border bg-card p-3 space-y-2 text-center">
-                      <span className="text-[11px] font-bold uppercase text-muted-foreground">
-                        {tx("Minutes", "Minutos")}
-                      </span>
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setMinutes((m) => Math.max(1, m - 5))}
-                          className="w-11 h-11 rounded-xl bg-secondary border border-border flex items-center justify-center font-bold cursor-pointer active:translate-y-0.5"
-                          aria-label="Decrease minutes"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="text-xl font-extrabold font-mono tabular-nums">{minutes}</span>
-                        <button
-                          type="button"
-                          onClick={() => setMinutes((m) => m + 5)}
-                          className="w-11 h-11 rounded-xl bg-secondary border border-border flex items-center justify-center font-bold cursor-pointer active:translate-y-0.5"
-                          aria-label="Increase minutes"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
+                  <div className="grid grid-cols-2 gap-2.5 min-w-0">
+                    <CompactMetricStepper
+                      label={tx("Distance (km)", "Distancia (km)")}
+                      value={distanceKm}
+                      onChange={setDistanceKm}
+                      step={0.5}
+                      min={0}
+                      allowDecimal
+                      emptyFallbackValue={0}
+                      minusLabel={tx("Decrease distance", "Reducir distancia")}
+                      plusLabel={tx("Increase distance", "Aumentar distancia")}
+                      onEnter={handleLogCurrentSet}
+                    />
+                    <CompactMetricStepper
+                      label={tx("Minutes", "Minutos")}
+                      value={minutes}
+                      onChange={setMinutes}
+                      step={5}
+                      min={1}
+                      emptyFallbackValue={1}
+                      minusLabel={tx("Decrease minutes", "Reducir minutos")}
+                      plusLabel={tx("Increase minutes", "Aumentar minutos")}
+                      onEnter={handleLogCurrentSet}
+                    />
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-2.5 min-w-0">
                     {trackingMethod !== "isometric" && (
-                      <div className="rounded-xl border border-border bg-card p-3.5 space-y-2 text-center">
-                        <span className="text-[11px] font-bold uppercase text-muted-foreground block">
-                          {tx("Load (kg)", "Carga (kg)")}
-                        </span>
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setWeightKg((w) => Math.max(0, Math.round((w - 2.5) * 10) / 10))}
-                            className="min-w-[52px] min-h-[48px] px-2.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 text-xs font-bold cursor-pointer active:translate-y-0.5"
-                          >
-                            -2.5
-                          </button>
-                          <span className="text-2xl font-extrabold font-mono text-foreground tabular-nums">
-                            {weightKg === 0 ? tx("BW", "PC") : weightKg}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setWeightKg((w) => Math.round((w + 2.5) * 10) / 10)}
-                            className="min-w-[52px] min-h-[48px] px-2.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 text-xs font-bold cursor-pointer active:translate-y-0.5"
-                          >
-                            +2.5
-                          </button>
-                        </div>
-                      </div>
+                      <CompactMetricStepper
+                        label={tx("Load (kg)", "Carga (kg)")}
+                        value={weightKg}
+                        onChange={setWeightKg}
+                        step={2.5}
+                        min={0}
+                        allowDecimal
+                        emptyFallbackValue={0}
+                        minusText="-2.5"
+                        plusText="+2.5"
+                        minusLabel={tx("Decrease weight by 2.5 kg", "Restar 2.5 kg")}
+                        plusLabel={tx("Increase weight by 2.5 kg", "Sumar 2.5 kg")}
+                        quickChip={
+                          trackingMethod === "bodyweight_reps"
+                            ? {
+                                label: weightKg === 0 ? tx("BW", "PC") : tx("Set BW", "PC"),
+                                onClick: () => setWeightKg(0),
+                              }
+                            : currentRx.targetLoadKg && weightKg !== currentRx.targetLoadKg
+                              ? {
+                                  label: `${currentRx.targetLoadKg}kg`,
+                                  onClick: () => setWeightKg(currentRx.targetLoadKg!),
+                                }
+                              : undefined
+                        }
+                        onEnter={handleLogCurrentSet}
+                      />
                     )}
 
-                    <div className="rounded-xl border border-border bg-card p-3.5 space-y-2 text-center">
-                      <span className="text-[11px] font-bold uppercase text-muted-foreground block">
-                        {trackingMethod === "isometric" ? tx("Hold (sec/min)", "Tiempo") : tx("Reps", "Repeticiones")}
-                      </span>
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setReps((r) => Math.max(1, r - 1))}
-                          className="min-w-[52px] min-h-[48px] rounded-xl bg-secondary border border-border hover:bg-secondary/80 flex items-center justify-center font-bold cursor-pointer active:translate-y-0.5"
-                          aria-label="Decrease reps"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="text-2xl font-extrabold font-mono text-foreground tabular-nums">
-                          {reps}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setReps((r) => r + 1)}
-                          className="min-w-[52px] min-h-[48px] rounded-xl bg-secondary border border-border hover:bg-secondary/80 flex items-center justify-center font-bold cursor-pointer active:translate-y-0.5"
-                          aria-label="Increase reps"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
+                    <CompactMetricStepper
+                      label={
+                        trackingMethod === "isometric"
+                          ? tx("Hold (min)", "Tiempo (min)")
+                          : tx("Reps", "Reps")
+                      }
+                      value={trackingMethod === "isometric" ? minutes : reps}
+                      onChange={trackingMethod === "isometric" ? setMinutes : setReps}
+                      step={1}
+                      min={1}
+                      emptyFallbackValue={1}
+                      minusLabel={
+                        trackingMethod === "isometric"
+                          ? tx("Decrease hold minutes", "Reducir tiempo")
+                          : tx("Decrease reps", "Reducir reps")
+                      }
+                      plusLabel={
+                        trackingMethod === "isometric"
+                          ? tx("Increase hold minutes", "Aumentar tiempo")
+                          : tx("Increase reps", "Aumentar reps")
+                      }
+                      hint={trackingMethod === "isometric" ? undefined : `${currentRx.repTarget}`}
+                      className={trackingMethod === "isometric" ? "col-span-2" : ""}
+                      onEnter={handleLogCurrentSet}
+                    />
                   </div>
                 )}
 
-                {/* Quick Utility Links */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={handleCompleteExercisePlanned}
-                    className="min-h-[44px] font-semibold text-emerald-700 dark:text-[#4ae176] hover:underline cursor-pointer flex items-center gap-1 disabled:opacity-60"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{tx("Complete exercise as planned", "Completar ejercicio según plan")}</span>
-                  </button>
-                  {onOpenFullLogger && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenChange(false);
-                        onOpenFullLogger(currentRx.exerciseId);
-                      }}
-                      className="min-h-[44px] text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
-                    >
-                      {tx("Swap / Search 708 exercises", "Cambiar / Buscar 708 ejercicios")}
-                    </button>
-                  )}
+                {/* Inline 1-Tap Effort RPE Selector */}
+                <div className="px-3 py-2 rounded-xl bg-card border border-border flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
+                    RPE
+                  </span>
+                  <div className="flex items-center gap-1.5" role="radiogroup" aria-label="RPE">
+                    {[6, 7, 8, 9, 10].map((val) => {
+                      const active = rpe === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setRpe(val)}
+                          className={`w-9 h-8 rounded-lg font-mono text-xs font-bold border transition-colors cursor-pointer touch-manipulation select-none ${
+                            active
+                              ? "bg-[#00b954] border-[#4ae176] text-[#002109]"
+                              : "bg-secondary border-border text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Bottom Duolingo Feedback / CTA Tray */}
-            <div
-              className={`p-4 border-t transition-colors ${
-                praiseMessage
-                  ? "bg-[#00b954]/15 border-[#00b954]/40"
-                  : "bg-card border-border"
-              }`}
-            >
-              {praiseMessage ? (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-emerald-700 dark:text-[#4ae176] font-bold text-sm">
-                      <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{praiseMessage}</span>
+            {/* Pinned Frictionless Action Tray (1-Tap Continuous Logging + Quick Shortcuts) */}
+            {currentRx && (
+              <div className="p-3 border-t border-border bg-card/95 backdrop-blur-sm shrink-0 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                {praiseMessage && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#00b954]/15 border border-[#00b954]/40">
+                    <div className="flex items-center gap-1.5 text-emerald-700 dark:text-[#4ae176] font-bold text-xs min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{praiseMessage}</span>
                     </div>
                     {lastLoggedIds && (
                       <button
                         type="button"
                         onClick={handleUndoLast}
-                        className="min-h-[44px] px-2 text-xs font-semibold text-muted-foreground hover:text-foreground underline cursor-pointer shrink-0"
+                        className="px-2 py-1 rounded-lg bg-background/60 text-xs font-bold text-foreground hover:bg-background underline cursor-pointer shrink-0 touch-manipulation select-none"
                       >
                         {tx("Undo", "Deshacer")}
                       </button>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleContinueAfterPraise}
-                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer"
-                  >
-                    {tx("CONTINUE", "CONTINUAR")}
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={handleLogCurrentSet}
-                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
-                    <span>{tx("LOG SET", "REGISTRAR SERIE")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={handleDoneWholeSessionPlanned}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs border border-border transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    {tx("Too tired? Mark Whole Session Done as Planned", "¿Cansado? Marcar Toda la Sesión Según Plan")}
-                  </button>
-                </div>
-              )}
-            </div>
+                )}
+
+                {loggedSetsForCurrent < currentRx.sets ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={handleLogCurrentSet}
+                      className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60 touch-manipulation select-none"
+                    >
+                      <Check className="w-4 h-4 stroke-[3] shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {tx("LOG SET", "SERIE")} {loggedSetsForCurrent + 1}/{currentRx.sets} ·{" "}
+                        {trackingMethod === "distance_duration"
+                          ? `${distanceKm}km × ${minutes}m`
+                          : trackingMethod === "isometric"
+                            ? `${minutes}m`
+                            : `${weightKg > 0 ? `${weightKg}kg` : tx("BW", "PC")} × ${reps}`}
+                      </span>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleCompleteExercisePlanned}
+                        title={tx(
+                          "Log all remaining sets of this exercise with current weight and reps",
+                          "Guardar las series restantes con el peso y reps actuales"
+                        )}
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-emerald-700 dark:text-[#4ae176] font-bold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
+                      >
+                        <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">
+                          {tx(
+                            `Finish Ex. (${currentRx.sets - loggedSetsForCurrent})`,
+                            `Completar (${currentRx.sets - loggedSetsForCurrent})`
+                          )}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleDoneWholeSessionPlanned}
+                        title={tx(
+                          "Mark entire workout session completed as planned",
+                          "Marcar toda la sesión según plan"
+                        )}
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{tx("Done Session", "Fin Sesión")}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {nextUnfinishedIdx >= 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleContinueAfterPraise}
+                        className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2 touch-manipulation select-none"
+                      >
+                        <span className="truncate">
+                          {tx("Next:", "Siguiente:")} {nextUnfinishedIdx + 1}.{" "}
+                          {prescriptions[nextUnfinishedIdx].exerciseName}
+                        </span>
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleContinueAfterPraise}
+                        className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#00b954] text-[#002109] font-extrabold text-sm border-b-4 border-[#005321] active:translate-y-0.5 active:border-b-0 transition-all cursor-pointer flex items-center justify-center gap-2 touch-manipulation select-none"
+                      >
+                        <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{tx("Finish Workout & Collect XP", "Finalizar Entreno")}</span>
+                      </button>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleLogCurrentSet}
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{tx("Bonus Set", "Serie Extra")}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleDoneWholeSessionPlanned}
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{tx("Done Session", "Fin Sesión")}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </DialogContent>

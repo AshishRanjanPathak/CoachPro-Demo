@@ -28,6 +28,12 @@ import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
 import { BonoboAvatar } from "@/components/companion/BonoboAvatar";
 import { BonoboAssistantSheet } from "@/components/companion/BonoboAssistantSheet";
 import { FlyingSnackOverlay } from "@/components/companion/FlyingSnackOverlay";
+import {
+  AnimatedContent,
+  CountUp,
+  ShinyText,
+  StarBorder,
+} from "@/components/reactbits/ReactBitsPrimitives";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   Check,
@@ -394,7 +400,8 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
     ? program.title.split(" ").slice(0, 3).join(" ")
     : tx("Block A • Week 2", "Bloque A • Sem 2");
   const isWorkoutDone =
-    session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
+    !isRestDay &&
+    (session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets));
 
   const heroThemeBorder =
     companion.theme === "jungle"
@@ -431,10 +438,11 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
       )}
 
       {/* 1. Daily Quests Card (Exact Stitch Layout) */}
-      <section
-        aria-labelledby="daily-quests-heading"
-        className="bg-card/80 border border-border rounded-2xl p-4 space-y-3"
-      >
+      <AnimatedContent>
+        <section
+          aria-labelledby="daily-quests-heading"
+          className="bg-card/80 border border-border rounded-2xl p-4 space-y-3"
+        >
         <div className="flex items-center justify-between">
           <h2 id="daily-quests-heading" className="text-base sm:text-lg font-extrabold text-foreground tracking-tight">
             {tx("Daily Quests", "Misiones Diarias")}
@@ -521,32 +529,37 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
 
                 <div className="w-full h-2 rounded-full bg-background overflow-hidden border border-border/50">
                   <div
-                    className={`h-full rounded-full transition-[width] duration-300 ${
+                    className={`h-full w-full rounded-full rb-scale-bar-x ${
                       q.completed ? "bg-[#4ae176]" : "bg-warning"
                     }`}
-                    style={{ width: `${barWidth}%` }}
+                    style={{ transform: `scaleX(${Math.max(0, barWidth / 100)})` }}
                   />
                 </div>
               </div>
             );
           })}
         </div>
-      </section>
+        </section>
+      </AnimatedContent>
 
       {/* 2. Hero Companion Card featuring Barnaby the Bonobo */}
-      <section
-        aria-labelledby="barnaby-heading"
-        className={`bg-card/80 border rounded-2xl p-4 space-y-4 ${heroThemeBorder}`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 id="barnaby-heading" className="text-base sm:text-lg font-extrabold text-foreground leading-tight">
-              {companion.name} {tx("the Bonobo", "el Bonobo")}
-            </h2>
-            <p className="text-[11px] font-bold text-warning">
-              {tx("Level", "Nivel")} {companion.level} • {stageName} — {tx("Stage", "Etapa")} {displayedStage} {tx("of", "de")} 4
-            </p>
-          </div>
+      <AnimatedContent delayMs={60}>
+        <StarBorder>
+          <section
+            aria-labelledby="barnaby-heading"
+            className={`bg-card/80 rounded-[15px] p-4 space-y-4 ${heroThemeBorder}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 id="barnaby-heading" className="text-base sm:text-lg font-extrabold text-foreground leading-tight">
+                  {companion.name} {tx("the Bonobo", "el Bonobo")}
+                </h2>
+                <p className="text-[11px] font-bold text-warning">
+                  {tx("Level", "Nivel")} <CountUp to={companion.level} /> •{" "}
+                  <ShinyText>{stageName}</ShinyText> — {tx("Stage", "Etapa")} {displayedStage}{" "}
+                  {tx("of", "de")} 4
+                </p>
+              </div>
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary border border-border">
             <span className="w-2 h-2 rounded-full bg-[#4ae176]" />
             <span className="text-[11px] font-semibold text-foreground">{moodLabel}</span>
@@ -621,13 +634,13 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
                 : tx("Max Evolution Reached", "Evolución Máxima")}
             </span>
             <span className="font-mono text-foreground tabular-nums">
-              {companion.xp} / {companion.xpToNextLevel} Bond XP
+              <CountUp to={companion.xp} /> / {companion.xpToNextLevel} Bond XP
             </span>
           </div>
           <div className="w-full h-2.5 rounded-full bg-background overflow-hidden border border-border">
             <div
-              className="h-full bg-warning rounded-full transition-[width] duration-300"
-              style={{ width: `${xpPct}%` }}
+              className="h-full w-full bg-warning rounded-full rb-scale-bar-x"
+              style={{ transform: `scaleX(${Math.max(0.02, xpPct / 100)})` }}
             />
           </div>
         </div>
@@ -931,7 +944,9 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
             </div>
           )}
         </div>
-      </section>
+          </section>
+        </StarBorder>
+      </AnimatedContent>
 
       <Dialog open={bonoboOpen} onOpenChange={setBonoboOpen}>
         <DialogContent showCloseButton={false} className="p-0 border-0 bg-transparent sm:max-w-xl ring-0">
