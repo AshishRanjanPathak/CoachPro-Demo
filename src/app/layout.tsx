@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
 import { Geist } from "next/font/google";
 import { cn } from "@/lib/utils";
@@ -75,11 +76,12 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
@@ -89,6 +91,7 @@ export default function RootLayout({
     >
       <head>
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem("coachpro_theme");var isLight=t==="light";var r=document.documentElement;r.classList.toggle("dark",!isLight);r.classList.toggle("light",isLight);r.style.colorScheme=isLight?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",isLight?"#FAFAFA":"#101010");}catch(e){}})()`,
           }}

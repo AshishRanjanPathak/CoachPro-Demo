@@ -7,7 +7,6 @@ import { AuthProvider, useAuth } from "@/domains/auth/AuthContext";
 import { Navbar } from "@/components/navigation/Navbar";
 import { MobileNav } from "@/components/navigation/MobileNav";
 import { LoginPage } from "@/components/auth/LoginPage";
-import { TrainingPathView } from "@/components/athlete/TrainingPathView";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
 import { shouldDeepLinkAthleteToChat } from "@/lib/messagingUtils";
@@ -21,6 +20,11 @@ function TabPanelSkeleton() {
     </div>
   );
 }
+
+const TrainingPathView = dynamic(
+  () => import("@/components/athlete/TrainingPathView").then((m) => m.TrainingPathView),
+  { loading: () => <TabPanelSkeleton /> }
+);
 
 const InviteOnboardingFlow = dynamic(
   () => import("@/components/auth/InviteOnboardingFlow").then((m) => m.InviteOnboardingFlow),

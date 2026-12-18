@@ -1,12 +1,18 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
+import Image from "next/image";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { UserRole } from "@/types";
 import { useLanguage } from "@/lib/i18n";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
 import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
-import { InviteOnboardingFlow } from "@/components/auth/InviteOnboardingFlow";
+
+const InviteOnboardingFlow = dynamic(
+  () => import("@/components/auth/InviteOnboardingFlow").then((m) => m.InviteOnboardingFlow),
+  { ssr: false }
+);
 import {
   Dumbbell,
   Activity,
@@ -142,9 +148,12 @@ export function LoginPage() {
         <header className="flex items-center justify-between pt-1 gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center shadow-xs shrink-0">
-              <img
+              <Image
                 src="/icon.png"
                 alt="BONOBO Logo"
+                width={40}
+                height={40}
+                priority
                 className="w-full h-full object-cover"
               />
             </div>
@@ -156,15 +165,19 @@ export function LoginPage() {
           <LanguageSwitch />
         </header>
 
-        {/* Clean Hero Photo */}
+        {/* Clean Hero Photo (local optimized asset + priority preload for fast mobile LCP) */}
         <div className="relative w-full rounded-2xl overflow-hidden aspect-[16/9] shadow-xs border border-border bg-card">
-          <img
+          <Image
             alt={tx(
               "Athletic coach and performer training with dumbbell in fitness studio",
               "Entrenador y atleta entrenando con mancuerna en estudio deportivo"
             )}
-            className="w-full h-full object-cover object-center"
-            src="https://lh3.googleusercontent.com/aida-public/AB6AXuC39imyrZkBFlpeFJcAuajRxNQm3xM-AYPtmuPhOrS3L1yqeAbhqdCXJcO1a-kTkBjUuRaxQGE-WGGFY2-5d_dDQlxs1mECUCFJupDXwX2CF3FOY50DaMs2psC_R2tQkNrTZuObllzflUerL4Xw__Lqf3O3K-yc9GdY4RQvaEwkEw53E5eMlkfeF7_fbgh3I5xJHJ2FVtOxTCjCOPC9DClSo2KclqloV126PQDQRXcq"
+            src="/login-hero.jpg"
+            fill
+            priority
+            fetchPriority="high"
+            sizes="(max-width: 640px) calc(100vw - 32px), 448px"
+            className="object-cover object-center"
           />
         </div>
 

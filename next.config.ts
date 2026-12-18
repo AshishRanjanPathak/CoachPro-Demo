@@ -5,8 +5,10 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_IS_VERCEL: process.env.VERCEL === "1" ? "true" : "false",
   },
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Nonce-based strict CSP in proxy.ts requires dynamic SSR per request (incompatible with cacheComponents/PPR)
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
   experimental: {
     agentUpgrade: "security",
   },
@@ -19,6 +21,7 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         ],
       },
     ];

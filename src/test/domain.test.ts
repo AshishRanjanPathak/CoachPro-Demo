@@ -2707,6 +2707,42 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Performance optimizations verified: 6 runtime SQL indexes added, generation-versioned Redis cache blocks stale race repopulation & fails open, and /api/bootstrap emits Server-Timing headers"
   );
 
+  // 54. Security Audit & PageSpeed Hardening: Optional auth probe, COOP, strict Nonce CSP & local LCP asset
+  const { GET: getAuthMeRoute } = await import("@/app/api/auth/me/route");
+  const { proxy: securityProxy } = await import("@/proxy");
+
+  const strictUnauthMeRes = await getAuthMeRoute(new NextRequest("http://localhost:3000/api/auth/me"));
+  const optUnauthMeRes = await getAuthMeRoute(
+    new NextRequest("http://localhost:3000/api/auth/me?optional=1")
+  );
+  const optUnauthMeJson = await optUnauthMeRes.json();
+
+  const homeProxyRes = securityProxy(new NextRequest("https://coachpro-demo.vercel.app/"));
+  const proxyCsp = homeProxyRes.headers.get("Content-Security-Policy") || "";
+  const proxyCoop = homeProxyRes.headers.get("Cross-Origin-Opener-Policy") || "";
+  const proxyReportOnly = homeProxyRes.headers.get("Content-Security-Policy-Report-Only") || "";
+  const proxyApiUnauth = securityProxy(
+    new NextRequest("https://coachpro-demo.vercel.app/api/bootstrap")
+  );
+  const scriptSrcSegment = proxyCsp.split(";").find((d) => d.trim().startsWith("script-src")) || "";
+
+  assert(
+    strictUnauthMeRes.status === 401 &&
+      optUnauthMeRes.status === 200 &&
+      optUnauthMeJson.success === true &&
+      optUnauthMeJson.data?.authenticated === false &&
+      optUnauthMeJson.data?.user === null &&
+      proxyCoop === "same-origin" &&
+      scriptSrcSegment.includes("'nonce-") &&
+      scriptSrcSegment.includes("'strict-dynamic'") &&
+      !scriptSrcSegment.includes("'unsafe-inline'") &&
+      proxyCsp.includes("upgrade-insecure-requests") &&
+      proxyReportOnly.includes("require-trusted-types-for 'script'") &&
+      proxyApiUnauth.status === 401 &&
+      fs.existsSync(path.join(process.cwd(), "public", "login-hero.jpg")),
+    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, strict nonce CSP & COOP headers apply cleanly, and local LCP hero asset exists"
+  );
+
   return { passed, failed, results };
 }
 

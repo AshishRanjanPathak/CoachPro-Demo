@@ -6,6 +6,19 @@ import { getSessionFromRequestAsync, sanitizePublicUser } from "@/lib/server/coo
 export const GET = withApiHandler(async (req: NextRequest, { requestId, startTime }) => {
   const session = await getSessionFromRequestAsync(req);
   if (!session) {
+    if (req.nextUrl.searchParams.get("optional") === "1") {
+      return apiSuccess(
+        {
+          authenticated: false,
+          user: null,
+          isCoachEmilio: false,
+          needsOnboarding: false,
+        },
+        requestId,
+        startTime,
+        200
+      );
+    }
     return apiError("Not authenticated", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
   }
 

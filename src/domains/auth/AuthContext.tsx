@@ -412,7 +412,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Hydrate authenticated session + role-scoped DTO securely from HttpOnly cookie on mount
   useEffect(() => {
     let active = true;
-    fetch("/api/auth/me", { credentials: "same-origin" })
+    fetch("/api/auth/me?optional=1", { credentials: "same-origin" })
       .then(async (res) => {
         if (!active) return;
         if (!res.ok) {
@@ -428,6 +428,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             Boolean(json.data.needsOnboarding),
             Boolean(json.data.isCoachEmilio)
           );
+        } else if (active) {
+          clearSavedState();
+          setState(createDefaultState());
         }
         if (active) setAuthLoading(false);
       })
