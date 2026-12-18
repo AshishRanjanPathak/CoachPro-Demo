@@ -54,6 +54,14 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
         CREATE UNIQUE INDEX IF NOT EXISTS uk_workout_sets_idempotency
         ON workout_sets(futbolista_id, idempotency_key)
       `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_workout_sets_fid_date
+        ON workout_sets(futbolista_id, completed_at DESC)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_atleta_checkins_fecha
+        ON atleta_checkins(fecha DESC)
+      `;
 
       // Coach <-> Athlete direct chat
       await sql`
@@ -68,6 +76,14 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
           is_read BOOLEAN NOT NULL DEFAULT false,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_chat_messages_fid
+        ON chat_messages(futbolista_id, created_at DESC)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_chat_messages_unread
+        ON chat_messages(futbolista_id, sender_role, is_read)
       `;
 
       // Bonobo AI companion conversation history
@@ -84,6 +100,10 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_bonobo_chat_user
+        ON bonobo_chat_messages(user_id, created_at DESC)
+      `;
 
       // Coach clinical & training notes
       await sql`
@@ -96,6 +116,10 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
           is_private BOOLEAN NOT NULL DEFAULT false,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_coach_notes_fid
+        ON coach_notes(futbolista_id, created_at DESC)
       `;
 
       // Training programs authored by Coach Emilio

@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
-import { buildScopedBootstrapPayload } from "@/lib/server/bootstrapService";
+import {
+  buildScopedBootstrapPayloadWithMetrics,
+  formatServerTimingHeader,
+} from "@/lib/server/bootstrapService";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
 
 export const GET = withApiHandler(
@@ -17,8 +20,10 @@ export const GET = withApiHandler(
       );
     }
 
-    const payload = await buildScopedBootstrapPayload(session);
-    return apiSuccess(payload, requestId, startTime, 200);
+    const { payload, timings } = await buildScopedBootstrapPayloadWithMetrics(session);
+    const res = apiSuccess(payload, requestId, startTime, 200);
+    res.headers.set("Server-Timing", formatServerTimingHeader(timings));
+    return res;
   },
   {
     rateLimit: { maxRequests: 60, windowMs: 60 * 1000 },

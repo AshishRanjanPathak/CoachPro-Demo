@@ -27,6 +27,11 @@ import type {
 } from "@/lib/schemas";
 import { sha256Hex, type SessionPayload } from "@/lib/server/authCrypto";
 import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
+import {
+  invalidateProgramsCache,
+  readProgramsFromCache,
+  writeProgramsToCacheIfFresh,
+} from "@/lib/server/programCache";
 import { INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { calculateEstimated1RM } from "@/lib/utils";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
@@ -777,15 +782,30 @@ export async function fetchRecentWorkoutSetsFromPostgres(
 }
 
 export async function fetchAllRecentWorkoutSetsFromPostgres(
-  limit = 400
+  limit = 400,
+  scopedAthleteIds?: string[]
 ): Promise<WorkoutSet[]> {
+  if (scopedAthleteIds && scopedAthleteIds.length === 0) return [];
   await ensureExtendedBackendSchema();
   const db = getDb();
-  const rows = await db
+  const validIds = scopedAthleteIds?.filter((id) => UUID_RE.test(id));
+  if (scopedAthleteIds && (!validIds || validIds.length === 0)) return [];
+
+  const query = db
     .select()
     .from(workoutSets)
     .orderBy(desc(workoutSets.completedAt))
     .limit(limit);
+
+  const rows = validIds
+    ? await db
+        .select()
+        .from(workoutSets)
+        .where(inArray(workoutSets.futbolistaId, validIds))
+        .orderBy(desc(workoutSets.completedAt))
+        .limit(limit)
+    : await query;
+
   return rows.reverse().map(mapWorkoutRow);
 }
 
@@ -855,17 +875,28 @@ export async function persistChatMessageToPostgres(params: {
 
 export async function fetchChatMessagesFromPostgres(
   session: SessionPayload,
-  athleteFutbolistaId?: string
+  athleteFutbolistaId?: string,
+  scopedRosterIds?: string[]
 ): Promise<Message[]> {
   await ensureExtendedBackendSchema();
   const db = getDb();
 
   if (session.role === "coach") {
-    const rows = await db
-      .select()
-      .from(chatMessages)
-      .orderBy(desc(chatMessages.createdAt))
-      .limit(250);
+    const validIds = scopedRosterIds?.filter((id) => UUID_RE.test(id));
+    if (scopedRosterIds && (!validIds || validIds.length === 0)) return [];
+
+    const rows = validIds
+      ? await db
+          .select()
+          .from(chatMessages)
+          .where(inArray(chatMessages.futbolistaId, validIds))
+          .orderBy(desc(chatMessages.createdAt))
+          .limit(250)
+      : await db
+          .select()
+          .from(chatMessages)
+          .orderBy(desc(chatMessages.createdAt))
+          .limit(250);
     return rows.reverse().map((r) => mapChatRowForPerspective(r, session));
   }
 
@@ -956,17 +987,28 @@ export async function persistCoachNoteToPostgres(params: {
 
 export async function fetchCoachNotesFromPostgres(
   session: SessionPayload,
-  athleteFutbolistaId?: string
+  athleteFutbolistaId?: string,
+  scopedRosterIds?: string[]
 ): Promise<CoachNote[]> {
   await ensureExtendedBackendSchema();
   const db = getDb();
 
   if (session.role === "coach") {
-    const rows = await db
-      .select()
-      .from(coachNotes)
-      .orderBy(desc(coachNotes.createdAt))
-      .limit(200);
+    const validIds = scopedRosterIds?.filter((id) => UUID_RE.test(id));
+    if (scopedRosterIds && (!validIds || validIds.length === 0)) return [];
+
+    const rows = validIds
+      ? await db
+          .select()
+          .from(coachNotes)
+          .where(inArray(coachNotes.futbolistaId, validIds))
+          .orderBy(desc(coachNotes.createdAt))
+          .limit(200)
+      : await db
+          .select()
+          .from(coachNotes)
+          .orderBy(desc(coachNotes.createdAt))
+          .limit(200);
     return rows.map((r) => ({
       id: r.id,
       athleteId: r.futbolistaId,
@@ -1008,10 +1050,24 @@ export async function fetchCoachNotesFromPostgres(
 }
 
 export async function fetchProgramsFromPostgres(): Promise<Program[]> {
+  const cached = await readProgramsFromCache();
+  if (cached.status === "hit" && cached.programs) {
+    return cached.programs;
+  }
+
   await ensureExtendedBackendSchema();
   const db = getDb();
   let rows = await db
-    .select()
+    .select({
+      id: trainingPrograms.id,
+      coachId: trainingPrograms.coachId,
+      coachName: trainingPrograms.coachName,
+      title: trainingPrograms.title,
+      description: trainingPrograms.description,
+      targetWeeks: trainingPrograms.targetWeeks,
+      level: trainingPrograms.level,
+      days: trainingPrograms.days,
+    })
     .from(trainingPrograms)
     .orderBy(asc(trainingPrograms.createdAt));
 
@@ -1032,12 +1088,21 @@ export async function fetchProgramsFromPostgres(): Promise<Program[]> {
       .onConflictDoNothing({ target: trainingPrograms.id });
 
     rows = await db
-      .select()
+      .select({
+        id: trainingPrograms.id,
+        coachId: trainingPrograms.coachId,
+        coachName: trainingPrograms.coachName,
+        title: trainingPrograms.title,
+        description: trainingPrograms.description,
+        targetWeeks: trainingPrograms.targetWeeks,
+        level: trainingPrograms.level,
+        days: trainingPrograms.days,
+      })
       .from(trainingPrograms)
       .orderBy(asc(trainingPrograms.createdAt));
   }
 
-  return rows.map((r) => ({
+  const mapped: Program[] = rows.map((r) => ({
     id: r.id,
     coachId: r.coachId,
     coachName: r.coachName,
@@ -1048,6 +1113,9 @@ export async function fetchProgramsFromPostgres(): Promise<Program[]> {
       r.level === "beginner" || r.level === "advanced" ? r.level : "intermediate",
     days: Array.isArray(r.days) ? (r.days as ProgramDay[]) : [],
   }));
+
+  await writeProgramsToCacheIfFresh(cached.readVersion, mapped);
+  return mapped;
 }
 
 export async function upsertProgramInPostgres(program: Program): Promise<Program> {
@@ -1079,6 +1147,8 @@ export async function upsertProgramInPostgres(program: Program): Promise<Program
     })
     .returning();
 
+  await invalidateProgramsCache();
+
   return {
     id: saved.id,
     coachId: saved.coachId,
@@ -1101,6 +1171,9 @@ export async function deleteProgramFromPostgres(programId: string): Promise<bool
     .delete(trainingPrograms)
     .where(eq(trainingPrograms.id, programId))
     .returning({ id: trainingPrograms.id });
+  if (deleted.length > 0) {
+    await invalidateProgramsCache();
+  }
   return deleted.length > 0;
 }
 

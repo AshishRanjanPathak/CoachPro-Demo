@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import {
@@ -28,10 +29,25 @@ import { useLanguage } from "@/lib/i18n";
 import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
 import { AthleteHomeDashboard } from "@/components/athlete/AthleteHomeDashboard";
 import { SundayRpeGateCard } from "@/components/athlete/SundayRpeGateCard";
-import { WorkoutLessonRunner } from "@/components/athlete/WorkoutLessonRunner";
-import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
-import { RecoveryInjuryCard } from "@/components/athlete/RecoveryInjuryCard";
-import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
+
+const WorkoutLessonRunner = dynamic(
+  () => import("@/components/athlete/WorkoutLessonRunner").then((m) => m.WorkoutLessonRunner),
+  { ssr: false }
+);
+const WorkoutLoggerModal = dynamic(
+  () => import("@/components/athlete/WorkoutLoggerModal").then((m) => m.WorkoutLoggerModal),
+  { ssr: false }
+);
+const RecoveryInjuryCard = dynamic(
+  () => import("@/components/athlete/RecoveryInjuryCard").then((m) => m.RecoveryInjuryCard),
+  {
+    loading: () => <div className="h-64 rounded-xl bg-secondary/40 animate-pulse" aria-busy="true" />,
+  }
+);
+const ExerciseDetailModal = dynamic(
+  () => import("@/components/exercise/ExerciseDetailModal").then((m) => m.ExerciseDetailModal),
+  { ssr: false }
+);
 import { BonoboAvatar } from "@/components/companion/BonoboAvatar";
 import { FlyingSnackOverlay } from "@/components/companion/FlyingSnackOverlay";
 import { Button } from "@/components/ui/button";
@@ -822,35 +838,41 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
         </div>
       </section>
 
-      {/* Modals & Lesson Player */}
-      <WorkoutLessonRunner
-        open={lessonOpen}
-        onOpenChange={setLessonOpen}
-        startInVictory={lessonVictoryMode}
-        onOpenFullLogger={(exId) => {
-          setLoggerExerciseId(exId);
-          setLoggerOpen(true);
-        }}
-      />
+      {/* Modals & Lesson Player (lazy-mounted on first open to keep initial mobile JS minimal) */}
+      {lessonOpen && (
+        <WorkoutLessonRunner
+          open={lessonOpen}
+          onOpenChange={setLessonOpen}
+          startInVictory={lessonVictoryMode}
+          onOpenFullLogger={(exId) => {
+            setLoggerExerciseId(exId);
+            setLoggerOpen(true);
+          }}
+        />
+      )}
 
-      <WorkoutLoggerModal
-        open={loggerOpen}
-        onOpenChange={setLoggerOpen}
-        initialExerciseId={loggerExerciseId}
-        initialMode={loggerExerciseId ? "quick_set" : "batch"}
-      />
+      {loggerOpen && (
+        <WorkoutLoggerModal
+          open={loggerOpen}
+          onOpenChange={setLoggerOpen}
+          initialExerciseId={loggerExerciseId}
+          initialMode={loggerExerciseId ? "quick_set" : "batch"}
+        />
+      )}
 
-      <ExerciseDetailModal
-        exerciseId={detailExercise?.id || null}
-        exerciseName={detailExercise?.name}
-        open={Boolean(detailExercise)}
-        onOpenChange={(open) => !open && setDetailExercise(null)}
-        onLogExercise={(id) => {
-          setDetailExercise(null);
-          setLoggerExerciseId(id);
-          setLoggerOpen(true);
-        }}
-      />
+      {Boolean(detailExercise) && (
+        <ExerciseDetailModal
+          exerciseId={detailExercise?.id || null}
+          exerciseName={detailExercise?.name}
+          open={Boolean(detailExercise)}
+          onOpenChange={(open) => !open && setDetailExercise(null)}
+          onLogExercise={(id) => {
+            setDetailExercise(null);
+            setLoggerExerciseId(id);
+            setLoggerOpen(true);
+          }}
+        />
+      )}
 
       {/* Block Guidebook Dialog */}
       <Dialog open={guidebookOpen} onOpenChange={setGuidebookOpen}>
@@ -901,7 +923,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
               )}
             </DialogDescription>
           </DialogHeader>
-          <RecoveryInjuryCard />
+          {recoveryOpen && <RecoveryInjuryCard />}
         </DialogContent>
       </Dialog>
 

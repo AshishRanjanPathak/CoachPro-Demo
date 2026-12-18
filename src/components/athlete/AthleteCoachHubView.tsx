@@ -1,15 +1,30 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { loadCompanionState, saveCompanionState } from "@/lib/companion";
 import { soundController } from "@/lib/audio";
 import { useLanguage } from "@/lib/i18n";
 import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
-import { MessagingView } from "@/components/shared/MessagingView";
-import { RecoveryInjuryCard } from "@/components/athlete/RecoveryInjuryCard";
-import { BonoboAssistantSheet } from "@/components/companion/BonoboAssistantSheet";
+
+function CoachHubSectionSkeleton() {
+  return <div className="h-64 rounded-2xl border border-border bg-card animate-pulse" aria-busy="true" />;
+}
+
+const MessagingView = dynamic(
+  () => import("@/components/shared/MessagingView").then((m) => m.MessagingView),
+  { loading: () => <CoachHubSectionSkeleton /> }
+);
+const RecoveryInjuryCard = dynamic(
+  () => import("@/components/athlete/RecoveryInjuryCard").then((m) => m.RecoveryInjuryCard),
+  { loading: () => <CoachHubSectionSkeleton /> }
+);
+const BonoboAssistantSheet = dynamic(
+  () => import("@/components/companion/BonoboAssistantSheet").then((m) => m.BonoboAssistantSheet),
+  { loading: () => <CoachHubSectionSkeleton /> }
+);
 
 type CoachHubSection = "messages" | "recovery" | "ai";
 

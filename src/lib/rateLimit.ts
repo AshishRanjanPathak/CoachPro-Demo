@@ -19,7 +19,7 @@ export function isRedisConfigured(): boolean {
 
 let cachedRedisClient: Redis | null = null;
 
-function getRedisClient(): Redis | null {
+export function getSharedRedisClient(): Redis | null {
   if (!isRedisConfigured()) return null;
   if (!cachedRedisClient) {
     cachedRedisClient = new Redis({
@@ -28,6 +28,10 @@ function getRedisClient(): Redis | null {
     });
   }
   return cachedRedisClient;
+}
+
+function getRedisClient(): Redis | null {
+  return getSharedRedisClient();
 }
 
 /**

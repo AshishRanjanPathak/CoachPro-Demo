@@ -1,28 +1,77 @@
 "use client";
 
 import React, { Suspense, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AuthProvider, useAuth } from "@/domains/auth/AuthContext";
 import { Navbar } from "@/components/navigation/Navbar";
 import { MobileNav } from "@/components/navigation/MobileNav";
 import { LoginPage } from "@/components/auth/LoginPage";
-import { InviteOnboardingFlow } from "@/components/auth/InviteOnboardingFlow";
 import { TrainingPathView } from "@/components/athlete/TrainingPathView";
-import { DailyQuestsView } from "@/components/athlete/DailyQuestsView";
-import { AthleteCoachHubView } from "@/components/athlete/AthleteCoachHubView";
-import { AthleteProfileHubView } from "@/components/athlete/AthleteProfileHubView";
-import { AthleteRoster } from "@/components/coach/AthleteRoster";
-import { AthleteProfileView } from "@/components/coach/AthleteProfileView";
-import { PrioritizedAttentionQueue } from "@/components/coach/PrioritizedAttentionQueue";
-import { CoachDashboard } from "@/components/coach/CoachDashboard";
-import { CoachProgressionCurve } from "@/components/coach/stitch/CoachProgressionCurve";
-import { ProgramBuilder } from "@/components/coach/ProgramBuilder";
-import { ExerciseLibraryView } from "@/components/coach/ExerciseLibraryView";
-import { MessagingView } from "@/components/shared/MessagingView";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
 import { shouldDeepLinkAthleteToChat } from "@/lib/messagingUtils";
 import { buildUpdatedQueryUrl } from "@/lib/urlState";
+
+function TabPanelSkeleton() {
+  return (
+    <div className="max-w-4xl mx-auto space-y-4 animate-pulse" aria-busy="true" aria-label="Loading section">
+      <div className="h-24 rounded-2xl border border-border bg-card" />
+      <div className="h-56 rounded-2xl border border-border bg-card" />
+    </div>
+  );
+}
+
+const InviteOnboardingFlow = dynamic(
+  () => import("@/components/auth/InviteOnboardingFlow").then((m) => m.InviteOnboardingFlow),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const DailyQuestsView = dynamic(
+  () => import("@/components/athlete/DailyQuestsView").then((m) => m.DailyQuestsView),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const AthleteCoachHubView = dynamic(
+  () => import("@/components/athlete/AthleteCoachHubView").then((m) => m.AthleteCoachHubView),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const AthleteProfileHubView = dynamic(
+  () => import("@/components/athlete/AthleteProfileHubView").then((m) => m.AthleteProfileHubView),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const CoachDashboard = dynamic(
+  () => import("@/components/coach/CoachDashboard").then((m) => m.CoachDashboard),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const PrioritizedAttentionQueue = dynamic(
+  () =>
+    import("@/components/coach/PrioritizedAttentionQueue").then((m) => m.PrioritizedAttentionQueue),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const AthleteProfileView = dynamic(
+  () => import("@/components/coach/AthleteProfileView").then((m) => m.AthleteProfileView),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const AthleteRoster = dynamic(
+  () => import("@/components/coach/AthleteRoster").then((m) => m.AthleteRoster),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const CoachProgressionCurve = dynamic(
+  () =>
+    import("@/components/coach/stitch/CoachProgressionCurve").then((m) => m.CoachProgressionCurve),
+  { ssr: false, loading: () => <TabPanelSkeleton /> }
+);
+const ProgramBuilder = dynamic(
+  () => import("@/components/coach/ProgramBuilder").then((m) => m.ProgramBuilder),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const ExerciseLibraryView = dynamic(
+  () => import("@/components/coach/ExerciseLibraryView").then((m) => m.ExerciseLibraryView),
+  { loading: () => <TabPanelSkeleton /> }
+);
+const MessagingView = dynamic(
+  () => import("@/components/shared/MessagingView").then((m) => m.MessagingView),
+  { loading: () => <TabPanelSkeleton /> }
+);
 import {
   TrendingUp,
   Users,

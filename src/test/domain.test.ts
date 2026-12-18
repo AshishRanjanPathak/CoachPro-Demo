@@ -2594,6 +2594,119 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Bonobo AI handles EN/ES help queries cleanly, extracts profile updates accurately, triages standalone sleep/fatigue check-ins, and blocks mixed injection attacks"
   );
 
+  // 53. Performance Optimization Suite: Runtime Indexes, Generation-Versioned Redis Program Cache & Race Protection, and Bootstrap Server-Timing
+  const {
+    PROGRAM_CACHE_VERSION_KEY,
+    invalidateProgramsCache,
+    readProgramsFromCache,
+    writeProgramsToCacheIfFresh,
+  } = await import("@/lib/server/programCache");
+  const { GET: getBootstrapRoute } = await import("@/app/api/bootstrap/route");
+  const {
+    buildScopedBootstrapPayloadWithMetrics,
+    formatServerTimingHeader,
+  } = await import("@/lib/server/bootstrapService");
+
+  const ensureSchemaSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/server/repositories/ensureSchema.ts"),
+    "utf8"
+  );
+
+  const mockRedisStore = new Map<string, unknown>();
+  const mockRedisAdapter = {
+    async get<T = unknown>(key: string): Promise<T | null> {
+      return mockRedisStore.has(key) ? (mockRedisStore.get(key) as T) : null;
+    },
+    async set(key: string, value: unknown): Promise<unknown> {
+      mockRedisStore.set(key, value);
+      return "OK";
+    },
+    async incr(key: string): Promise<number> {
+      const next = Number(mockRedisStore.get(key) ?? 0) + 1;
+      mockRedisStore.set(key, next);
+      return next;
+    },
+    async del(...keys: string[]): Promise<unknown> {
+      keys.forEach((k) => mockRedisStore.delete(k));
+      return keys.length;
+    },
+  };
+
+  // Race test: reader captures version 0 on miss, coach bumps version before slow DB finishes
+  const miss0 = await readProgramsFromCache(mockRedisAdapter);
+  const newGenAfterInvalidate = await invalidateProgramsCache(mockRedisAdapter);
+  const staleWriteBlocked = await writeProgramsToCacheIfFresh(
+    miss0.readVersion,
+    INITIAL_PROGRAMS,
+    mockRedisAdapter
+  );
+  const miss1 = await readProgramsFromCache(mockRedisAdapter);
+  const freshWriteOk = await writeProgramsToCacheIfFresh(
+    miss1.readVersion,
+    INITIAL_PROGRAMS,
+    mockRedisAdapter
+  );
+  const hit1 = await readProgramsFromCache(mockRedisAdapter);
+
+  const failingRedisAdapter = {
+    async get(): Promise<null> {
+      throw new Error("Redis offline");
+    },
+    async set(): Promise<unknown> {
+      throw new Error("Redis offline");
+    },
+    async incr(): Promise<number> {
+      throw new Error("Redis offline");
+    },
+    async del(): Promise<unknown> {
+      throw new Error("Redis offline");
+    },
+  };
+  const failOpenRead = await readProgramsFromCache(failingRedisAdapter);
+  const failOpenWrite = await writeProgramsToCacheIfFresh(0, INITIAL_PROGRAMS, failingRedisAdapter);
+  const failOpenInvalidate = await invalidateProgramsCache(failingRedisAdapter);
+
+  const perfCoachAuth = await authCredsForQa("pazosseoaneemilio@gmail.com", "password123", "127.0.0.1");
+  const perfCoachSession = verifyCookieForQa(perfCoachAuth.sessionToken)!;
+  const bootstrapReq = new NextRequest("http://localhost:3000/api/bootstrap", {
+    headers: {
+      cookie: `${AUTH_COOKIE_NAME}=${perfCoachAuth.sessionToken}`,
+    },
+  });
+  const bootstrapRes = await getBootstrapRoute(bootstrapReq);
+  const bootstrapJson = await bootstrapRes.json();
+  const serverTimingHeader = bootstrapRes.headers.get("Server-Timing") || "";
+  const metricsSample = await buildScopedBootstrapPayloadWithMetrics(perfCoachSession);
+
+  assert(
+    ensureSchemaSrc.includes("idx_workout_sets_fid_date") &&
+      ensureSchemaSrc.includes("idx_atleta_checkins_fecha") &&
+      ensureSchemaSrc.includes("idx_chat_messages_fid") &&
+      ensureSchemaSrc.includes("idx_chat_messages_unread") &&
+      ensureSchemaSrc.includes("idx_bonobo_chat_user") &&
+      ensureSchemaSrc.includes("idx_coach_notes_fid") &&
+      miss0.status === "miss" &&
+      miss0.readVersion === 0 &&
+      newGenAfterInvalidate === 1 &&
+      mockRedisStore.get(PROGRAM_CACHE_VERSION_KEY) === 1 &&
+      staleWriteBlocked === false &&
+      miss1.status === "miss" &&
+      miss1.readVersion === 1 &&
+      freshWriteOk === true &&
+      hit1.status === "hit" &&
+      hit1.programs?.[0]?.id === INITIAL_PROGRAMS[0].id &&
+      failOpenRead.status === "bypass" &&
+      failOpenRead.programs === null &&
+      failOpenWrite === false &&
+      failOpenInvalidate === null &&
+      bootstrapRes.status === 200 &&
+      bootstrapJson.success === true &&
+      serverTimingHeader.includes("db_wave1;dur=") &&
+      serverTimingHeader.includes("total;dur=") &&
+      formatServerTimingHeader(metricsSample.timings).includes("compute;dur="),
+    "Performance optimizations verified: 6 runtime SQL indexes added, generation-versioned Redis cache blocks stale race repopulation & fails open, and /api/bootstrap emits Server-Timing headers"
+  );
+
   return { passed, failed, results };
 }
 

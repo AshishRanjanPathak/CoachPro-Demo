@@ -1,15 +1,27 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { AthleteProfile } from "@/types";
 import { CoachTriageQueue } from "@/components/coach/stitch/CoachTriageQueue";
 import { CoachSleepTable } from "@/components/coach/stitch/CoachSleepTable";
 import { CoachActivityFeed } from "@/components/coach/stitch/CoachActivityFeed";
-import { CoachTelemetryCharts } from "@/components/coach/CoachTelemetryCharts";
-import { DailyCoachSummaryDialog } from "@/components/coach/DailyCoachSummaryDialog";
 import { SundayRpeComplianceCard } from "@/components/coach/SundayRpeComplianceCard";
 import { CountUp, SpotlightCard } from "@/components/reactbits/ReactBitsPrimitives";
+
+const CoachTelemetryCharts = dynamic(
+  () => import("@/components/coach/CoachTelemetryCharts").then((m) => m.CoachTelemetryCharts),
+  {
+    ssr: false,
+    loading: () => <div className="h-[260px] rounded-2xl border border-border bg-card animate-pulse" aria-busy="true" />,
+  }
+);
+const DailyCoachSummaryDialog = dynamic(
+  () =>
+    import("@/components/coach/DailyCoachSummaryDialog").then((m) => m.DailyCoachSummaryDialog),
+  { ssr: false }
+);
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowDown,
@@ -306,12 +318,14 @@ export function CoachDashboard({
         <CoachActivityFeed />
       </div>
 
-      <DailyCoachSummaryDialog
-        open={summaryOpen}
-        onOpenChange={setSummaryOpen}
-        onSelectAthlete={onSelectAthlete}
-        onNudgeSent={showNotice}
-      />
+      {summaryOpen && (
+        <DailyCoachSummaryDialog
+          open={summaryOpen}
+          onOpenChange={setSummaryOpen}
+          onSelectAthlete={onSelectAthlete}
+          onNudgeSent={showNotice}
+        />
+      )}
     </div>
   );
 }
