@@ -2725,6 +2725,16 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   );
   const scriptSrcSegment = proxyCsp.split(";").find((d) => d.trim().startsWith("script-src")) || "";
 
+  const { sanitizeSpeedInsightsEvent } = await import("@/components/shared/VercelSpeedInsights");
+  const scrubbedEvent = sanitizeSpeedInsightsEvent({
+    type: "vital",
+    url: "https://coachpro-demo.vercel.app/?tab=quests&recipient=ath-2&token=secret123&email=a@b.com",
+    route: "/",
+  });
+  const vercelProxyPass = securityProxy(
+    new NextRequest("https://coachpro-demo.vercel.app/_vercel/speed-insights/script.js")
+  );
+
   assert(
     strictUnauthMeRes.status === 401 &&
       optUnauthMeRes.status === 200 &&
@@ -2735,12 +2745,15 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       scriptSrcSegment.includes("'nonce-") &&
       scriptSrcSegment.includes("'strict-dynamic'") &&
       scriptSrcSegment.includes("https:") &&
+      proxyCsp.includes("connect-src 'self' https://vitals.vercel-insights.com") &&
       proxyCsp.includes("require-trusted-types-for 'script'") &&
       proxyCsp.includes("trusted-types nextjs nextjs#bundler default") &&
       proxyCsp.includes("upgrade-insecure-requests") &&
       proxyApiUnauth.status === 401 &&
+      scrubbedEvent.url === "https://coachpro-demo.vercel.app/?tab=quests" &&
+      vercelProxyPass.status === 200 &&
       fs.existsSync(path.join(process.cwd(), "public", "login-hero.jpg")),
-    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, enforced nonce CSP + Trusted Types & COOP headers apply cleanly, and local LCP hero asset exists"
+    "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, enforced nonce CSP + Trusted Types & COOP headers apply cleanly, Speed Insights scrubs PII query params, and local LCP hero asset exists"
   );
 
   return { passed, failed, results };

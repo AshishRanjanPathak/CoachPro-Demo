@@ -4,6 +4,7 @@ import "./globals.css";
 import { Geist } from "next/font/google";
 import { cn } from "@/lib/utils";
 import { LanguageProvider } from "@/lib/i18n";
+import { VercelSpeedInsights } from "@/components/shared/VercelSpeedInsights";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
@@ -99,6 +100,7 @@ export default async function RootLayout({
       </head>
       <body className="min-h-dvh bg-background text-foreground antialiased selection:bg-foreground/15">
         <LanguageProvider>{children}</LanguageProvider>
+        {process.env.VERCEL === "1" ? <VercelSpeedInsights /> : null}
       </body>
     </html>
   );

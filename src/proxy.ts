@@ -29,7 +29,7 @@ function buildCspHeader(nonce: string, isDev: boolean, isHttps: boolean): string
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://cdn.jsdelivr.net https://images.unsplash.com https://lh3.googleusercontent.com",
     "font-src 'self' data:",
-    "connect-src 'self'",
+    "connect-src 'self' https://vitals.vercel-insights.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -103,7 +103,7 @@ export const config = {
     "/api/gdpr/:path*",
     "/api/sunday-rpe/:path*",
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|manifest.json|.*\\.(?:png|webp|jpg|jpeg|svg|ico)$).*)",
+      source: "/((?!api|_next/static|_next/image|_vercel|favicon.ico|robots.txt|manifest.json|.*\\.(?:png|webp|jpg|jpeg|svg|ico)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },
