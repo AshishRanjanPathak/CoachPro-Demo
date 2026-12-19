@@ -115,7 +115,7 @@ export function AthleteCoachHubView({
                 setSection(tab.id);
                 onSectionChange?.(tab.id);
               }}
-              className={`min-h-[42px] py-2 px-2 rounded-lg text-xs font-semibold transition-all text-center truncate cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-semibold transition-all text-center truncate cursor-pointer flex items-center justify-center gap-1.5 ${
                 isSelected
                   ? "bg-secondary text-foreground shadow-sm border border-border font-bold"
                   : "text-muted-foreground hover:text-foreground"

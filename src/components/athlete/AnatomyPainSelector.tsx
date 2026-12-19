@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import {
   ANATOMY_HOTSPOTS,
   AnatomyHotspot,
@@ -123,7 +124,7 @@ export function AnatomyPainSelector({
               role="tab"
               aria-selected={isSelected}
               onClick={() => setTargetAngle(viewBtn.angle, true)}
-              className={`min-h-[42px] px-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`min-h-[44px] px-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 isSelected
                   ? "bg-card text-foreground shadow-sm border border-border"
                   : "text-muted-foreground hover:text-foreground"
@@ -171,29 +172,35 @@ export function AnatomyPainSelector({
             }}
           >
             {/* Front Musculature Layer (0 deg) */}
-            <img
+            <Image
               src="/anatomy/front.jpg"
               alt={tx("Front human muscular anatomy", "Anatomía muscular frontal")}
+              fill
+              sizes="310px"
               draggable={false}
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-opacity duration-150"
+              className="object-cover pointer-events-none select-none transition-opacity duration-150"
               style={{ opacity: frontOpacity }}
             />
 
             {/* Side Musculature Layer (90 deg) */}
-            <img
+            <Image
               src="/anatomy/side.jpg"
               alt={tx("Side human muscular anatomy", "Anatomía muscular lateral")}
+              fill
+              sizes="310px"
               draggable={false}
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-opacity duration-150"
+              className="object-cover pointer-events-none select-none transition-opacity duration-150"
               style={{ opacity: sideOpacity }}
             />
 
             {/* Back Musculature Layer (180 deg) */}
-            <img
+            <Image
               src="/anatomy/back.jpg"
               alt={tx("Back human muscular anatomy", "Anatomía muscular posterior")}
+              fill
+              sizes="310px"
               draggable={false}
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-opacity duration-150"
+              className="object-cover pointer-events-none select-none transition-opacity duration-150"
               style={{ opacity: backOpacity }}
             />
 
@@ -263,7 +270,7 @@ export function AnatomyPainSelector({
             value={Math.round(angle)}
             onChange={(e) => setTargetAngle(Number(e.target.value), false)}
             aria-label={tx("Rotate anatomy angle", "Girar ángulo")}
-            className="w-28 h-1.5 accent-[#4ae176] cursor-pointer"
+            className="w-28 h-11 accent-[#4ae176] cursor-pointer"
           />
         </div>
       </div>

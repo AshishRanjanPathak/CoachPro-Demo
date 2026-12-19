@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, ServerSessionUser } from "@/domains/auth/AuthContext";
@@ -419,7 +420,7 @@ export function InviteOnboardingFlow({
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center shrink-0">
-              <img src="/icon.png" alt="BONOBO Logo" className="w-full h-full object-cover" />
+              <Image src="/icon.png" alt="BONOBO Logo" width={40} height={40} sizes="40px" priority className="w-full h-full object-cover" />
             </div>
             <div>
               <span className="text-lg font-black tracking-wider uppercase font-mono block leading-none">
@@ -459,9 +460,13 @@ export function InviteOnboardingFlow({
             {/* Live Barnaby Speech Banner */}
             <div className="flex items-center gap-3 pt-1">
               <div className="w-12 h-12 rounded-2xl bg-secondary/70 border border-border overflow-hidden shrink-0">
-                <img
+                <Image
                   src={barnabyVisual}
                   alt="Barnaby companion"
+                  width={48}
+                  height={48}
+                  sizes="48px"
+                  priority
                   className="w-full h-full object-cover"
                 />
               </div>

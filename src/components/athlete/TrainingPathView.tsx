@@ -512,6 +512,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                   >
                     <BonoboAvatar
                       size={64}
+                      priority
                       stage={displayedStage}
                       level={companion.level}
                       mood={isCompleted ? "celebrating" : companion.mood}

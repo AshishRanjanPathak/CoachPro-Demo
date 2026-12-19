@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { loadCompanionState } from "@/lib/companion";
@@ -253,9 +254,13 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
         {/* Brand identity matching Bonobo Logo */}
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="h-9 w-9 rounded-xl overflow-hidden bg-black border border-border flex items-center justify-center shrink-0">
-            <img
+            <Image
               src="/icon.png"
               alt="BONOBO Logo"
+              width={36}
+              height={36}
+              sizes="36px"
+              priority
               className="w-full h-full object-cover"
             />
           </div>
@@ -311,7 +316,7 @@ export function Navbar({ activeTab: _activeTab, onTabChange }: NavbarProps = {})
                       <button
                         type="button"
                         onClick={handleEnableBrowserNotif}
-                        className={`text-[10px] font-semibold px-2 py-1 rounded-md border transition-colors cursor-pointer ${
+                        className={`text-[10px] font-semibold min-h-[36px] px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer ${
                           notifPermission === "granted"
                             ? "border-success/30 bg-success/10 text-success"
                             : "border-border bg-card text-muted-foreground hover:text-foreground"

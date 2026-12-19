@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Image from "next/image";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -83,11 +84,13 @@ export function CoachBuddyCard({ mode = "training", onOpenLogger, onGoToTraining
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-secondary/50 border border-border flex items-center justify-center shrink-0 p-1.5 shadow-xs">
-              <img
+              <Image
                 src="/coach-buddy.png"
                 alt="Coach Buddy muscular chimpanzee mascot"
+                width={64}
+                height={64}
+                sizes="64px"
                 className="w-full h-full object-contain"
-                loading="eager"
               />
             </div>
             <div>
@@ -154,11 +157,13 @@ export function CoachBuddyCard({ mode = "training", onOpenLogger, onGoToTraining
         <div className="flex items-center justify-between gap-3 min-h-[44px]">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-secondary border border-border flex items-center justify-center shrink-0 p-1">
-              <img
+              <Image
                 src="/icon.png"
                 alt="Bonobo"
+                width={36}
+                height={36}
+                sizes="36px"
                 className="w-full h-full object-contain rounded-sm"
-                loading="eager"
               />
             </div>
             <div className="min-w-0">
@@ -206,11 +211,13 @@ export function CoachBuddyCard({ mode = "training", onOpenLogger, onGoToTraining
           <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-lg bg-secondary border border-border flex items-center justify-center shrink-0 p-1">
-                <img
+                <Image
                   src="/icon.png"
                   alt="Bonobo"
+                  width={36}
+                  height={36}
+                  sizes="36px"
                   className="w-full h-full object-contain rounded-sm"
-                  loading="eager"
                 />
               </div>
               <div className="min-w-0">

@@ -559,7 +559,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                                     `Remove ${spot.label}`,
                                     `Quitar ${spot.labelEs}`
                                   )}
-                                  className="ml-0.5 text-[#ffb95f]/80 hover:text-white leading-none cursor-pointer inline-flex items-center"
+                                  className="ml-0.5 -mr-1 min-h-[24px] min-w-[24px] rounded-full text-[#ffb95f]/80 hover:text-white hover:bg-amber-500/20 leading-none cursor-pointer inline-flex items-center justify-center"
                                 >
                                   <X className="w-3 h-3" aria-hidden="true" />
                                 </button>
@@ -580,7 +580,7 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
                         setSelectedHotspots([]);
                         setHasInjury(false);
                       }}
-                      className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-secondary/90 border border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="shrink-0 min-h-[44px] inline-flex items-center text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-secondary/90 border border-border text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       {tx("Clear all", "Quitar todo")}
                     </button>

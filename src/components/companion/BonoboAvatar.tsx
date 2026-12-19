@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import {
   CompanionMood,
   CompanionHeadwear,
@@ -20,6 +21,7 @@ interface BonoboAvatarProps {
   lockedSilhouette?: boolean;
   evolveBurst?: boolean;
   size?: number;
+  priority?: boolean;
   className?: string;
   onClick?: () => void;
 }
@@ -76,6 +78,7 @@ export function BonoboAvatar({
   lockedSilhouette = false,
   evolveBurst = false,
   size = 140,
+  priority = false,
   className = "",
   onClick,
 }: BonoboAvatarProps) {
@@ -122,9 +125,13 @@ export function BonoboAvatar({
       } ${bouncing ? "scale-[1.05]" : ""} ${evolveBurst ? "bonobo-evolve-burst" : ""} ${className}`}
       style={{ width: size, height: size }}
     >
-      <img
+      <Image
         src={imgSrc}
         alt="Barnaby the Bonobo"
+        width={size}
+        height={size}
+        sizes={`${size}px`}
+        priority={priority}
         draggable={false}
         className={`w-full h-full object-cover object-top transition-transform duration-300 ${zoomScale} ${
           lockedSilhouette ? "brightness-0 opacity-30" : ""
