@@ -2763,6 +2763,22 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Security & PageSpeed hardening verified: optional auth probe eliminates 401 console error, enforced nonce CSP + Trusted Types preserve relative dynamic chunk URLs, Speed Insights scrubs PII query params, and local LCP hero asset exists"
   );
 
+  // 55. ProgramBuilder exercise reorder helper preserves order immutably and handles edge indices
+  const { reorderArray } = await import("@/components/coach/useExerciseDragReorder");
+  const baseOrder = ["ex-squat", "ex-rdl", "ex-glute", "ex-plank"];
+  const movedDown = reorderArray(baseOrder, 0, 2);
+  const movedUp = reorderArray(baseOrder, 3, 1);
+  const unchangedSame = reorderArray(baseOrder, 1, 1);
+  const unchangedOut = reorderArray(baseOrder, -1, 2);
+  assert(
+    JSON.stringify(baseOrder) === JSON.stringify(["ex-squat", "ex-rdl", "ex-glute", "ex-plank"]) &&
+      JSON.stringify(movedDown) === JSON.stringify(["ex-rdl", "ex-glute", "ex-squat", "ex-plank"]) &&
+      JSON.stringify(movedUp) === JSON.stringify(["ex-squat", "ex-plank", "ex-rdl", "ex-glute"]) &&
+      unchangedSame === baseOrder &&
+      unchangedOut === baseOrder,
+    "ProgramBuilder exercise reordering shifts items up/down immutably and ignores invalid indices"
+  );
+
   return { passed, failed, results };
 }
 

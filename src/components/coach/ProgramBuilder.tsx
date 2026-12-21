@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useCallback } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey } from "@/types";
 import {
@@ -43,11 +43,15 @@ import {
   Calendar,
   Filter,
   ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
   Clock,
   Copy,
   Edit3
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { reorderArray, useExerciseDragReorder } from "@/components/coach/useExerciseDragReorder";
 
 export function ProgramBuilder() {
   const { state, addProgram, updateProgram, deleteProgram, updateAthleteProfile, currentUser } = useAuth();
@@ -545,6 +549,35 @@ export function ProgramBuilder() {
 
   // Current active day object
   const currentDay = days.find(d => d.id === activeDayId) || days[0];
+  const [reorderAnnouncement, setReorderAnnouncement] = useState("");
+
+  const handleReorderRx = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      if (!currentDay || fromIndex === toIndex) return;
+      const moved = currentDay.prescriptions[fromIndex];
+      if (!moved) return;
+      setDays((prevDays) =>
+        prevDays.map((d) =>
+          d.id === currentDay.id
+            ? { ...d, prescriptions: reorderArray(d.prescriptions, fromIndex, toIndex) }
+            : d
+        )
+      );
+      soundController.playPop();
+      setReorderAnnouncement(
+        tx(
+          `Moved ${moved.exerciseName} to position ${toIndex + 1} of ${currentDay.prescriptions.length}`,
+          `${moved.exerciseName} movido a la posición ${toIndex + 1} de ${currentDay.prescriptions.length}`
+        )
+      );
+    },
+    [currentDay, tx]
+  );
+
+  const { draggingIndex, setRowRef, getHandleProps } = useExerciseDragReorder({
+    itemCount: currentDay?.prescriptions.length ?? 0,
+    onReorder: handleReorderRx,
+  });
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
@@ -1172,6 +1205,22 @@ export function ProgramBuilder() {
 
                   {/* Prescriptions List for Active Day */}
                   <div className="space-y-2.5">
+                    {currentDay.prescriptions.length > 1 && (
+                      <div className="flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          <GripVertical className="w-3.5 h-3.5 text-brand/80 shrink-0" aria-hidden="true" />
+                          <span>
+                            {tx(
+                              "Drag handle or use arrows to reorder exercises",
+                              "Arrastra el icono o usa las flechas para reordenar"
+                            )}
+                          </span>
+                        </span>
+                        <span className="sr-only" role="status" aria-live="polite">
+                          {reorderAnnouncement}
+                        </span>
+                      </div>
+                    )}
                     {currentDay.prescriptions.length === 0 ? (
                       <div className="p-8 rounded-xl border border-dashed border-border text-center space-y-2 bg-card/40">
                         <Dumbbell className="w-8 h-8 mx-auto text-muted-foreground opacity-40" />
@@ -1192,19 +1241,48 @@ export function ProgramBuilder() {
                         </Button>
                       </div>
                     ) : (
-                      currentDay.prescriptions.map(rx => {
+                      currentDay.prescriptions.map((rx, rxIndex) => {
                         const rxThumb = resolveExerciseThumbnail(rx.exerciseId, rx.exerciseName);
                         const rxMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
                         const rxTm = rxMeta?.trackingMethod || "weight_reps";
                         const rxUsesLoad = exerciseUsesLoad(rxMeta);
+                        const isDragging = draggingIndex === rxIndex;
+                        const canReorder = currentDay.prescriptions.length > 1;
 
                         return (
                           <div
                             key={rx.id}
-                            className="p-3.5 rounded-xl border border-border bg-card flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs"
+                            ref={setRowRef(rxIndex)}
+                            data-rx-index={rxIndex}
+                            className={`relative p-3.5 rounded-xl border bg-card flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs ${
+                              isDragging
+                                ? "border-brand/70 ring-2 ring-brand/35 shadow-xl bg-card/95 select-none"
+                                : "border-border"
+                            }`}
                           >
-                            {/* Exercise Info & Thumbnail */}
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                            {/* Drag Handle + Exercise Info & Thumbnail */}
+                            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                              {canReorder && (
+                                <button
+                                  type="button"
+                                  {...getHandleProps(rxIndex)}
+                                  aria-label={tx(
+                                    `Drag to reorder ${rx.exerciseName} (position ${rxIndex + 1} of ${currentDay.prescriptions.length})`,
+                                    `Arrastrar para reordenar ${rx.exerciseName} (posición ${rxIndex + 1} de ${currentDay.prescriptions.length})`
+                                  )}
+                                  title={tx("Drag up or down to reorder", "Arrastra arriba o abajo para reordenar")}
+                                  className={`-ml-1.5 min-h-[44px] w-9 sm:w-10 rounded-xl flex flex-col items-center justify-center shrink-0 select-none cursor-grab active:cursor-grabbing transition-colors ${
+                                    isDragging
+                                      ? "bg-brand/15 text-brand"
+                                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/80"
+                                  }`}
+                                >
+                                  <GripVertical className="w-4 h-4" aria-hidden="true" />
+                                  <span className="text-[9px] font-mono font-bold leading-none tabular-nums opacity-75">
+                                    {rxIndex + 1}
+                                  </span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setPreviewExercise({ id: rx.exerciseId, name: rx.exerciseName })}
@@ -1266,7 +1344,7 @@ export function ProgramBuilder() {
                                         )
                                       );
                                     }}
-                                    className="text-[11px] font-medium bg-secondary text-foreground border border-border rounded-lg px-2 py-1 truncate max-w-[200px]"
+                                    className="text-[11px] font-medium bg-secondary text-foreground border border-border rounded-lg px-2 py-1 truncate min-w-0 flex-1 max-w-[180px]"
                                   >
                                     {fullExerciseCatalog.slice(0, 50).map(ex => (
                                       <option key={ex.id} value={ex.id}>
@@ -1286,7 +1364,7 @@ export function ProgramBuilder() {
                                       setPickerSearch("");
                                       setPickerMuscle("all");
                                     }}
-                                    className="text-[11px] font-semibold text-brand hover:underline cursor-pointer"
+                                    className="text-[11px] font-semibold text-brand hover:underline cursor-pointer whitespace-nowrap shrink-0"
                                   >
                                     Search RepDB
                                   </button>
@@ -1399,14 +1477,41 @@ export function ProgramBuilder() {
                                 </Badge>
                               )}
 
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveRx(currentDay.id, rx.id)}
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-colors"
-                                title="Remove exercise"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <div className="flex items-center gap-1 ml-auto md:ml-0">
+                                {canReorder && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={rxIndex === 0}
+                                      onClick={() => handleReorderRx(rxIndex, rxIndex - 1)}
+                                      aria-label={tx(`Move ${rx.exerciseName} up`, `Subir ${rx.exerciseName}`)}
+                                      title={tx("Move up", "Subir")}
+                                      className="w-9 h-9 rounded-lg border border-border/70 bg-secondary/40 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                                    >
+                                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={rxIndex === currentDay.prescriptions.length - 1}
+                                      onClick={() => handleReorderRx(rxIndex, rxIndex + 1)}
+                                      aria-label={tx(`Move ${rx.exerciseName} down`, `Bajar ${rx.exerciseName}`)}
+                                      title={tx("Move down", "Bajar")}
+                                      className="w-9 h-9 rounded-lg border border-border/70 bg-secondary/40 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                                    >
+                                      <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveRx(currentDay.id, rx.id)}
+                                  aria-label={tx(`Remove ${rx.exerciseName}`, `Eliminar ${rx.exerciseName}`)}
+                                  className="w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-colors"
+                                  title="Remove exercise"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
