@@ -228,7 +228,7 @@ export function LoginPage() {
 
         {/* Login Form Card */}
         <div className="bg-card rounded-2xl p-5 border border-border shadow-xs flex flex-col gap-4">
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form method="post" onSubmit={handleSubmit} className="flex flex-col gap-4">
             {/* Email Input */}
             <div className="flex flex-col gap-1.5 text-left">
               <label className="text-xs font-semibold text-foreground cursor-pointer" htmlFor="email">

@@ -488,7 +488,7 @@ export function InviteOnboardingFlow({
                 </p>
               </div>
 
-              <form onSubmit={handleVerifyInvite} className="space-y-4">
+              <form method="post" onSubmit={handleVerifyInvite} className="space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor="verify-email" className="text-xs font-semibold text-foreground block">
                     {tx("Email address", "Correo electrónico")}
@@ -624,7 +624,7 @@ export function InviteOnboardingFlow({
                 </button>
               </div>
 
-              <form onSubmit={handleActivatePassword} className="space-y-4">
+              <form method="post" onSubmit={handleActivatePassword} className="space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor="new-pw" className="text-xs font-semibold text-foreground block">
                     {tx("Create Password (8+ chars, letters & numbers)", "Crear Contraseña (8+ caracteres, letras y números)")}

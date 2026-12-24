@@ -3309,6 +3309,61 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     }
   }
 
+  // Test 61: Auth forms use POST and URL/proxy strip leaked credential query params
+  {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("../proxy");
+
+    const loginSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/auth/LoginPage.tsx"),
+      "utf8"
+    );
+    const inviteSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/auth/InviteOnboardingFlow.tsx"),
+      "utf8"
+    );
+    const inviteFormMatches = inviteSrc.match(/<form\s+method="post"/g) || [];
+    const totalInviteForms = inviteSrc.match(/<form\b/g) || [];
+
+    const cleanedUrl = buildUpdatedQueryUrl(
+      "/",
+      new URLSearchParams("email=test%40example.com&password=TestPass99&otp=123456&tab=path"),
+      { tab: "quests" }
+    );
+
+    const leakedHomeReq = new NextRequest(
+      "https://coachpro-demo.vercel.app/?email=test%40example.com&password=TestPass99&tab=quests"
+    );
+    const leakedHomeRes = proxy(leakedHomeReq);
+
+    const inviteLeakReq = new NextRequest(
+      "https://coachpro-demo.vercel.app/invite?token=abc123&password=secret&otp=999999"
+    );
+    const inviteLeakRes = proxy(inviteLeakReq);
+
+    const validInviteReq = new NextRequest(
+      "https://coachpro-demo.vercel.app/invite?token=abc123&email=athlete%40example.com"
+    );
+    const validInviteRes = proxy(validInviteReq);
+
+    assert(
+      /<form\s+method="post"/.test(loginSrc) &&
+        inviteFormMatches.length === 2 &&
+        totalInviteForms.length === 2 &&
+        cleanedUrl === "/?tab=quests" &&
+        leakedHomeRes.status === 307 &&
+        leakedHomeRes.headers.get("location") === "https://coachpro-demo.vercel.app/?tab=quests" &&
+        leakedHomeRes.headers.get("cache-control") === "no-store" &&
+        leakedHomeRes.headers.get("referrer-policy") === "no-referrer" &&
+        inviteLeakRes.status === 307 &&
+        inviteLeakRes.headers.get("location") ===
+          "https://coachpro-demo.vercel.app/invite?token=abc123" &&
+        validInviteRes.status === 200 &&
+        validInviteRes.headers.get("location") === null,
+      "Auth forms enforce method=post and both proxy.ts and urlState.ts strip leaked credential query params while preserving /invite token/email"
+    );
+  }
+
   return { passed, failed, results };
 }
 

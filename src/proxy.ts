@@ -70,6 +70,30 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const sensitiveParams =
+    pathname === "/invite"
+      ? new Set(["password", "otp"])
+      : new Set(["email", "password", "otp"]);
+  let hasSensitiveQueryParam = false;
+  for (const key of request.nextUrl.searchParams.keys()) {
+    if (sensitiveParams.has(key.toLowerCase())) {
+      hasSensitiveQueryParam = true;
+      break;
+    }
+  }
+  if (hasSensitiveQueryParam) {
+    const cleanUrl = request.nextUrl.clone();
+    for (const key of Array.from(cleanUrl.searchParams.keys())) {
+      if (sensitiveParams.has(key.toLowerCase())) {
+        cleanUrl.searchParams.delete(key);
+      }
+    }
+    const redirectRes = NextResponse.redirect(cleanUrl, 307);
+    redirectRes.headers.set("Cache-Control", "no-store");
+    redirectRes.headers.set("Referrer-Policy", "no-referrer");
+    return redirectRes;
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
   const proto = request.headers.get("x-forwarded-proto") || request.nextUrl.protocol.replace(":", "");
