@@ -17,8 +17,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CalendarCheck, Clock, Send } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import {
-  getTodayWeekdayKey,
-  getTodayIsoDate,
+  getMadridWeekdayKey,
+  getMadridTodayIsoDate,
   getCurrentWeekDates,
   getWeekdayLabel,
   getScheduledSessionsForWeekday,
@@ -45,8 +45,8 @@ export function DailyCoachSummaryDialog({
   const [summaryTab, setSummaryTab] = useState<"completed" | "scheduled">("completed");
   const [nudgedTodayIds, setNudgedTodayIds] = useState<string[]>([]);
 
-  const todayIso = useMemo(() => getTodayIsoDate(), []);
-  const todayWeekday = useMemo(() => getTodayWeekdayKey(), []);
+  const todayIso = useMemo(() => getMadridTodayIsoDate(), []);
+  const todayWeekday = useMemo(() => getMadridWeekdayKey(), []);
   const todayShortDate = useMemo(
     () => getCurrentWeekDates(new Date(), locale)[todayWeekday].shortDateLabel,
     [locale, todayWeekday]
@@ -55,7 +55,7 @@ export function DailyCoachSummaryDialog({
   useEffect(() => {
     const syncNudges = () => {
       const todayNudges = loadCoachNudges()
-        .filter((n) => n.date === getTodayIsoDate())
+        .filter((n) => n.date === getMadridTodayIsoDate())
         .map((n) => n.athleteId);
       setNudgedTodayIds(todayNudges);
     };

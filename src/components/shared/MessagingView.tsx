@@ -6,7 +6,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Send, MessageSquare, CheckCheck, ChevronLeft, ChevronDown } from "lucide-react";
+import { Send, MessageSquare, CheckCheck, ChevronLeft, ChevronDown, Trash2 } from "lucide-react";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { useLanguage } from "@/lib/i18n";
 import { buildCoachThreadSummaries, formatThreadPreview } from "@/lib/messagingUtils";
@@ -30,9 +30,10 @@ const ATHLETE_QUICK_REPLIES_ES = [
 ];
 
 export function MessagingView({ initialRecipientId }: MessagingViewProps) {
-  const { state, currentUser, sendMessage, refreshMessages, markConversationAsRead } = useAuth();
+  const { state, currentUser, sendMessage, deleteMessage, refreshMessages, markConversationAsRead } = useAuth();
   const { isEs, tx } = useLanguage();
   const [inputText, setInputText] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const quickReplies = isEs ? ATHLETE_QUICK_REPLIES_ES : ATHLETE_QUICK_REPLIES_EN;
 
   useEffect(() => {
@@ -348,9 +349,41 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
                     >
                       <p className="leading-relaxed">{msg.content}</p>
                     </div>
-                    <div className="flex items-center gap-1 text-[10px] text-muted-foreground mt-1 px-1">
+                    <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground mt-1 px-1">
                       <span>{msg.timestamp}</span>
                       {isMine && <CheckCheck className="w-3 h-3 text-brand" />}
+                      {isMine && (
+                        confirmDeleteId === msg.id ? (
+                          <span className="inline-flex items-center gap-1 ml-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void deleteMessage(msg.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="text-destructive font-semibold underline cursor-pointer"
+                            >
+                              {tx("Delete", "Borrar")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              {tx("Cancel", "No")}
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(msg.id)}
+                            aria-label={tx("Delete message", "Borrar mensaje")}
+                            className="ml-1 text-muted-foreground/70 hover:text-destructive transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                 );
@@ -421,8 +454,9 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
             <Button
               type="submit"
               variant="default"
+              disabled={!inputText.trim()}
               aria-label={tx("Send message", "Enviar mensaje")}
-              className="gap-1.5 h-11 px-3.5 sm:px-4 shrink-0 font-semibold min-h-[44px] min-w-[44px] cursor-pointer shadow-xs"
+              className="gap-1.5 h-11 px-3.5 sm:px-4 shrink-0 font-semibold min-h-[44px] min-w-[44px] cursor-pointer shadow-xs disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">{tx("Send", "Enviar")}</span>

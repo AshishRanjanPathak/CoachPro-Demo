@@ -5,7 +5,7 @@ import {
   authenticateWithCredentials,
   getClientIpFromHeaders,
 } from "@/lib/server/authVault";
-import { COACH_EMILIO_EMAIL } from "@/lib/server/authCrypto";
+import { isAuthorizedCoachIdentity } from "@/lib/server/authCrypto";
 import { attachSessionCookie, sanitizePublicUser } from "@/lib/server/cookies";
 
 export const POST = withApiHandler(
@@ -22,9 +22,7 @@ export const POST = withApiHandler(
     const res = apiSuccess(
       {
         user: sanitizePublicUser(auth.user),
-        isCoachEmilio:
-          auth.user.role === "coach" &&
-          auth.user.email.toLowerCase() === COACH_EMILIO_EMAIL,
+        isCoachEmilio: isAuthorizedCoachIdentity(auth.user.role, auth.user.email),
         needsOnboarding:
           auth.user.role === "athlete" && auth.user.onboardingCompletedAt === null,
       },

@@ -701,7 +701,7 @@ export function ProfileSettingsDialog({
                     </h4>
                   </div>
                   <Badge variant="secondary" className="text-[10px] font-mono">
-                    {tx("Salted SHA-256", "SHA-256 con Sal")}
+                    {tx("Salted scrypt", "scrypt con Sal")}
                   </Badge>
                 </div>
 

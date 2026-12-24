@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, ServerSessionUser } from "@/domains/auth/AuthContext";
 import { useLanguage } from "@/lib/i18n";
-import { addCompanionXp } from "@/lib/companion";
+import { addCompanionXp, notifyServerCompanionReward } from "@/lib/companion";
 import { soundController } from "@/lib/audio";
 import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
@@ -375,6 +375,7 @@ export function InviteOnboardingFlow({
 
       if (!skip) {
         addCompanionXp(25, "Athlete Onboarding Bonus");
+        notifyServerCompanionReward("onboarding_bonus");
         soundController.playChime();
       }
 

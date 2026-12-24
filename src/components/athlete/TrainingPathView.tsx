@@ -8,6 +8,7 @@ import {
   addCompanionXp,
   claimBonusPathChest,
   loadCompanionState,
+  notifyServerCompanionReward,
   recordProtectedRecoveryDate,
   resolveDisplayStage,
   saveCompanionState,
@@ -235,9 +236,10 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
       hasHydratedToday: true,
       waterStreakDays: (companion.waterStreakDays || 0) + 1,
     };
-    saveCompanionState(updated);
+    saveCompanionState(updated, { skipServerSync: true });
     setCompanion(updated);
     addCompanionXp(15, "Hydration Complete");
+    notifyServerCompanionReward(`hydration:${todayIso}`);
     setCompanion(loadCompanionState());
   };
 

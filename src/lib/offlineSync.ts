@@ -202,7 +202,15 @@ class OfflineSyncManager {
 
   public clearQueue(): void {
     this.queue = [];
-    this.persistQueue();
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem(QUEUE_STORAGE_KEY);
+        localStorage.removeItem(SYNC_META_KEY);
+      } catch {
+        // Ignore storage failures
+      }
+    }
+    this.broadcastStatus();
   }
 }
 

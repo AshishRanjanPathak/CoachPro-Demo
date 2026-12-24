@@ -165,10 +165,10 @@ export const userProfileUpdateSchema = z.object({
     .max(250_000)
     .refine(
       (val) =>
-        val.startsWith("data:image/") ||
+        /^data:image\/(?:png|jpe?g|webp|avif|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) ||
         val.startsWith("https://") ||
-        val.startsWith("/"),
-      { message: "Invalid avatar URL or image data URI" }
+        (val.startsWith("/") && !val.startsWith("//")),
+      { message: "Invalid avatar URL or image data URI (SVG is not permitted)" }
     )
     .optional(),
 });
@@ -208,11 +208,27 @@ export const companionStateSyncSchema = z.object({
   protectedRecoveryDates: z.array(z.string().max(20)).max(366).optional(),
 });
 
+export const companionActionInputSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("feed_banana"),
+  }),
+  z.object({
+    action: z.literal("buy_streak_freeze"),
+  }),
+  z.object({
+    action: z.literal("unlock_cosmetic"),
+    kind: z.enum(["headwear", "prop", "theme"]),
+    itemId: z.string().trim().min(1).max(40),
+  }),
+]);
+
 export const companionRewardInputSchema = z.object({
   rewardKey: z.string().trim().min(3).max(140),
-  xpDelta: z.number().int().min(0).max(100),
-  bananasDelta: z.number().int().min(0).max(5).default(0),
-  reason: z.string().trim().min(2).max(80),
+  // Deprecated client hints kept optional for backward compatibility; server ignores them
+  // and computes authoritative XP/bananas strictly from `rewardKey`.
+  xpDelta: z.number().int().min(0).max(100).optional(),
+  bananasDelta: z.number().int().min(0).max(5).optional(),
+  reason: z.string().trim().min(2).max(80).optional(),
 });
 
 export const gdprPreferencesInputSchema = z
@@ -260,4 +276,5 @@ export type AthleteProfileUpdateInput = z.infer<typeof athleteProfileUpdateSchem
 export type ChatMessageInput = z.infer<typeof chatMessageInputSchema>;
 export type CoachNoteInput = z.infer<typeof coachNoteInputSchema>;
 export type UserProfileUpdateInput = z.infer<typeof userProfileUpdateSchema>;
+export type CompanionActionInput = z.infer<typeof companionActionInputSchema>;
 export type CompanionStateSyncInput = z.infer<typeof companionStateSyncSchema>;

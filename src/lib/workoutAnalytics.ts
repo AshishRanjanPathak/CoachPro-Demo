@@ -1,6 +1,29 @@
 import { WorkoutSet } from "@/types";
 import { calculateEstimated1RM } from "@/lib/utils";
 
+/**
+ * Minimum logged sets required on a calendar day for that day to qualify as a completed
+ * workout session for adherence % and active streak calculations (prevents a single stray
+ * 1-set custom/test log from jumping adherence to 100%).
+ */
+export const MIN_SETS_FOR_COMPLETED_WORKOUT = 3;
+
+export function computeQualifyingWorkoutDates(
+  sets: WorkoutSet[],
+  minSetsPerDay = MIN_SETS_FOR_COMPLETED_WORKOUT
+): string[] {
+  const countsByDate = new Map<string, number>();
+  for (const s of sets) {
+    const dayKey = s.completedAt ? s.completedAt.slice(0, 10) : "";
+    if (!dayKey) continue;
+    countsByDate.set(dayKey, (countsByDate.get(dayKey) || 0) + 1);
+  }
+  return Array.from(countsByDate.entries())
+    .filter(([, count]) => count >= minSetsPerDay)
+    .map(([iso]) => iso)
+    .sort();
+}
+
 export interface ExerciseHistoryPoint {
   isoDate: string;
   date: string;

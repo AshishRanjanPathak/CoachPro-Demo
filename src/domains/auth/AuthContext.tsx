@@ -21,10 +21,13 @@ import {
   loadCompanionState,
   recordCompletedWorkoutDate,
   recordProtectedRecoveryDate,
+  registerCompanionEconomyHandlers,
   registerCompanionSyncHandler,
+  subtractCompanionXp,
   type CompanionState,
 } from "@/lib/companion";
 import { offlineSyncManager } from "@/lib/offlineSync";
+import { clearAllFormDrafts } from "@/lib/formDraft";
 import {
   normalizeCheckInInjuries,
   summarizeActiveInjuries,
@@ -79,7 +82,12 @@ interface AuthContextType {
   setRole: (role: UserRole) => void;
   addWorkoutSet: (set: Omit<WorkoutSet, "id" | "completedAt">) => void;
   addWorkoutSets: (sets: Omit<WorkoutSet, "id" | "completedAt">[]) => string[];
-  removeWorkoutSets: (setIds: string[]) => void;
+  removeWorkoutSets: (setIds: string[], targetAthleteId?: string) => void;
+  updateWorkoutSet: (
+    setId: string,
+    updates: Partial<Pick<WorkoutSet, "completedWeightKg" | "completedReps" | "rpe">>,
+    targetAthleteId?: string
+  ) => Promise<boolean>;
   completeWorkoutSession: () => void;
   completeWorkoutAsPrescribed: () => number;
   resetWorkoutSession: () => void;
@@ -92,6 +100,7 @@ interface AuthContextType {
     recoverAll?: boolean;
   }) => Promise<boolean>;
   sendMessage: (recipientId: string, content: string) => void;
+  deleteMessage: (messageId: string) => Promise<boolean>;
   sendFriendlyNudge: (athleteId: string) => void;
   sendBulkFriendlyNudge: (athleteIds: string[]) => number;
   adjustPrescription: (programId: string, dayId: string, rxId: string, updates: Partial<{ exerciseId: string; exerciseName: string; targetLoadKg: number; repTarget: string; sets: number; notes: string }>) => void;
@@ -191,6 +200,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (res.status !== 401) return false;
     clearSavedState();
     clearCompanionState();
+    clearAllFormDrafts();
+    offlineSyncManager.clearQueue();
     setState(createDefaultState());
     setActiveUserId(null);
     setServerCoachAuthority(false);
@@ -206,10 +217,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state, isAuthenticated]);
 
-  // Persist Bonobo companion XP / bananas / cosmetics / hydration to Postgres
+  const latestBatchSyncRef = React.useRef<Promise<void>>(Promise.resolve());
+
+  // Persist Bonobo companion cosmetics / preferences & route rewards/spending to server
   useEffect(() => {
     if (!isAuthenticated || state.currentRole !== "athlete") {
       registerCompanionSyncHandler(null);
+      registerCompanionEconomyHandlers({ claimReward: null, performAction: null });
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -230,9 +244,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
       }, 350);
     });
+    registerCompanionEconomyHandlers({
+      claimReward: (rewardKey) => {
+        void fetch("/api/companion/reward", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ rewardKey }),
+        })
+          .then(async (res) => {
+            if (handleUnauthorizedResponse(res) || !res.ok) return;
+            const json = await res.json();
+            const d = json?.data;
+            if (d?.companion && !d.localFallback) {
+              applyServerCompanionRewardSnapshot(d.companion);
+            } else if (d && !d.localFallback && typeof d.bananaInventory === "number") {
+              applyServerCompanionRewardSnapshot({
+                xp: d.xp,
+                bananaInventory: d.bananaInventory,
+                level: d.level,
+              });
+            }
+          })
+          .catch(() => {
+            // Retain optimistic offline state
+          });
+      },
+      performAction: (actionPayload) => {
+        void fetch("/api/companion/state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(actionPayload),
+        })
+          .then(async (res) => {
+            if (handleUnauthorizedResponse(res) || !res.ok) return;
+            const json = await res.json();
+            const d = json?.data;
+            if (d?.companion && !d.localFallback) {
+              applyServerCompanionRewardSnapshot(d.companion);
+            }
+          })
+          .catch(() => {
+            // Retain optimistic offline state
+          });
+      },
+    });
     return () => {
       if (timer) clearTimeout(timer);
       registerCompanionSyncHandler(null);
+      registerCompanionEconomyHandlers({ claimReward: null, performAction: null });
     };
   }, [isAuthenticated, state.currentRole, handleUnauthorizedResponse]);
 
@@ -528,6 +589,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearSavedState();
     clearCompanionState();
+    clearAllFormDrafts();
+    offlineSyncManager.clearQueue();
     setState(createDefaultState());
     setActiveUserId(null);
     setServerCoachAuthority(false);
@@ -557,7 +620,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isPr: Boolean(s.isPr),
     }));
 
-    void fetch("/api/workouts/batch", {
+    const reqPromise = fetch("/api/workouts/batch", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -603,6 +666,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         // Offline queue retains payload
       });
+    latestBatchSyncRef.current = reqPromise;
   };
 
   const addWorkoutSet = (setData: Omit<WorkoutSet, "id" | "completedAt">) => {
@@ -691,9 +755,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return createdIds;
   };
 
-  const removeWorkoutSets = (setIds: string[]) => {
+  const removeWorkoutSets = (setIds: string[], targetAthleteId?: string) => {
     if (setIds.length === 0) return;
     const idsSet = new Set(setIds);
+    const localRemovedCount = resolveHistorySets(state).filter((s) => idsSet.has(s.id)).length;
+    if (currentUser.role === "athlete" && localRemovedCount > 0) {
+      subtractCompanionXp(25 * localRemovedCount, "Undid Logged Set");
+    }
     setState((prev) => {
       const updatedSets = prev.activeSession.sets.filter((s) => !idsSet.has(s.id));
       const updatedHistory = resolveHistorySets(prev).filter((s) => !idsSet.has(s.id));
@@ -730,12 +798,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ setIds }),
+        body: JSON.stringify({
+          setIds,
+          ...(targetAthleteId ? { athleteId: targetAthleteId } : {}),
+        }),
       })
         .then(async (res) => {
           if (handleUnauthorizedResponse(res) || !res.ok) return;
           const json = await res.json();
           const telemetry = json?.data?.telemetry;
+          const serverCompanion = json?.data?.companion;
+          if (serverCompanion && typeof serverCompanion === "object") {
+            applyServerCompanionRewardSnapshot(serverCompanion);
+          }
           if (telemetry && typeof telemetry === "object") {
             setState((prev) => ({
               ...prev,
@@ -762,6 +837,74 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateWorkoutSet = async (
+    setId: string,
+    updates: Partial<Pick<WorkoutSet, "completedWeightKg" | "completedReps" | "rpe">>,
+    targetAthleteId?: string
+  ): Promise<boolean> => {
+    setState((prev) => {
+      const nextHistory = resolveHistorySets(prev).map((s) =>
+        s.id === setId ? { ...s, ...updates } : s
+      );
+      const nextSessionSets = prev.activeSession.sets.map((s) =>
+        s.id === setId ? { ...s, ...updates } : s
+      );
+      return {
+        ...prev,
+        workoutHistory: nextHistory,
+        activeSession: { ...prev.activeSession, sets: nextSessionSets },
+      };
+    });
+
+    if (!isAuthenticated) return true;
+    try {
+      const res = await fetch("/api/workouts/log", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          setId,
+          athleteId:
+            targetAthleteId ||
+            (currentUser.role === "coach" ? state.activeSession.athleteId : undefined),
+          ...updates,
+        }),
+      });
+      if (handleUnauthorizedResponse(res)) return false;
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const deleteMessage = async (messageId: string): Promise<boolean> => {
+    const previous = state.messages.find((m) => m.id === messageId);
+    if (!previous || previous.senderId !== currentUser.id) return false;
+
+    setState((prev) => ({
+      ...prev,
+      messages: prev.messages.filter((m) => m.id !== messageId),
+    }));
+
+    if (!isAuthenticated) return true;
+    try {
+      const res = await fetch("/api/messages", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ messageId }),
+      });
+      if (handleUnauthorizedResponse(res)) return false;
+      if (!res.ok) {
+        setState((prev) => ({ ...prev, messages: [...prev.messages, previous] }));
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const completeWorkoutSession = () => {
     const todayIso = getMadridTodayIsoDate();
     const alreadyCompletedToday = (loadCompanionState().completedWorkoutDates || []).includes(todayIso);
@@ -773,22 +916,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     offlineSyncManager.enqueue("complete_session", { timestamp: Date.now() });
 
     if (isAuthenticated && currentUser.role === "athlete") {
-      void fetch("/api/companion/reward", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({
-          rewardKey: `workout_complete:${todayIso}`,
-          xpDelta: 50,
-          bananasDelta: 2,
-          reason: "Completed Prescribed Workout",
-        }),
-      })
+      // Wait for any in-flight workout batch write so server precondition check sees today's sets
+      void latestBatchSyncRef.current
+        .then(() =>
+          fetch("/api/companion/reward", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({
+              rewardKey: `workout_complete:${todayIso}`,
+            }),
+          })
+        )
         .then(async (res) => {
           if (handleUnauthorizedResponse(res) || !res.ok) return;
           const json = await res.json();
           const data = json?.data;
-          if (data && !data.localFallback && typeof data.bananaInventory === "number") {
+          if (data?.companion && !data.localFallback) {
+            applyServerCompanionRewardSnapshot(data.companion);
+          } else if (data && !data.localFallback && typeof data.bananaInventory === "number") {
             applyServerCompanionRewardSnapshot({
               xp: data.xp,
               bananaInventory: data.bananaInventory,
@@ -1041,34 +1187,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         addCompanionXp(25, "Daily Recovery Check-In");
         awardEarnedBananas(1, "Daily Recovery Check-In");
       }
-      if (isAuthenticated && currentUser.role === "athlete") {
-        void fetch("/api/companion/reward", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({
-            rewardKey: `daily_checkin:${todayIso}`,
-            xpDelta: 25,
-            bananasDelta: 1,
-            reason: "Daily Recovery Check-In",
-          }),
-        })
-          .then(async (res) => {
-            if (handleUnauthorizedResponse(res) || !res.ok) return;
-            const json = await res.json();
-            const d = json?.data;
-            if (d && !d.localFallback && typeof d.bananaInventory === "number") {
-              applyServerCompanionRewardSnapshot({
-                xp: d.xp,
-                bananaInventory: d.bananaInventory,
-                level: d.level,
-              });
-            }
-          })
-          .catch(() => {
-            // Retain offline reward state
-          });
-      }
     } else {
       // Protect athlete's training streak ethically without granting XP when injured
       recordProtectedRecoveryDate(todayIso);
@@ -1208,6 +1326,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(async (res) => {
           if (!res.ok) return;
           const json = await res.json();
+          // Claim daily check-in reward only after the check-in row is committed in Postgres
+          if (!data.hasInjury && currentUser.role === "athlete") {
+            void fetch("/api/companion/reward", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({
+                rewardKey: `daily_checkin:${todayIso}`,
+              }),
+            })
+              .then(async (r) => {
+                if (handleUnauthorizedResponse(r) || !r.ok) return;
+                const rJson = await r.json();
+                const d = rJson?.data;
+                if (d?.companion && !d.localFallback) {
+                  applyServerCompanionRewardSnapshot(d.companion);
+                } else if (d && !d.localFallback && typeof d.bananaInventory === "number") {
+                  applyServerCompanionRewardSnapshot({
+                    xp: d.xp,
+                    bananaInventory: d.bananaInventory,
+                    level: d.level,
+                  });
+                }
+              })
+              .catch(() => {
+                // Retain offline reward state
+              });
+          }
           const serverInjuries = json?.data?.activeInjuries;
           if (!Array.isArray(serverInjuries)) return;
           const serverSummary = summarizeActiveInjuries(serverInjuries);
@@ -1980,6 +2126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         addWorkoutSet,
         addWorkoutSets,
         removeWorkoutSets,
+        updateWorkoutSet,
         completeWorkoutSession,
         completeWorkoutAsPrescribed,
         resetWorkoutSession,
@@ -1987,6 +2134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         addCheckIn,
         resolveInjury,
         sendMessage,
+        deleteMessage,
         sendFriendlyNudge,
         sendBulkFriendlyNudge,
         adjustPrescription,

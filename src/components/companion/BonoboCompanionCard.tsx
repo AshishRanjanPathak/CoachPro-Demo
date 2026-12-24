@@ -376,10 +376,14 @@ export function BonoboCompanionCard({ onOpenAssistant }: BonoboCompanionCardProp
                 <span className="font-medium text-foreground truncate">
                   {nextStage
                     ? tx(`Next Form: ${nextStageName}`, `Siguiente Forma: ${nextStageName}`)
-                    : tx("Max Evolution Reached", "Evolución Máxima Alcanzada")}
+                    : tx(
+                        `Max Evolution • Level ${companion.level}`,
+                        `Evolución Máxima • Nivel ${companion.level}`
+                      )}
                 </span>
                 <span className="font-mono text-muted-foreground tabular-nums shrink-0">
-                  {companion.xp} / {companion.xpToNextLevel} {tx("pts", "pts")}
+                  {companion.xp} / {companion.xpToNextLevel}{" "}
+                  {tx(`XP to Lv.${companion.level + 1}`, `XP a Nv.${companion.level + 1}`)}
                 </span>
               </div>
               <Progress value={xpPercent} className="h-2.5" />

@@ -17,9 +17,14 @@ export const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   SEED_DEMO_ACCOUNTS: z
-    .any()
-    .transform((val) => val !== "false" && val !== false && val !== "0")
-    .default(true),
+    .unknown()
+    .optional()
+    .transform((val) => {
+      if (val === undefined || val === "") {
+        return process.env.NODE_ENV !== "production";
+      }
+      return val !== "false" && val !== false && val !== "0";
+    }),
   ENABLE_VERCEL_BOTID: z
     .any()
     .transform((val) => val === true || val === "true" || val === "1")
@@ -67,7 +72,7 @@ try {
   envConfig = {
     NODE_ENV: safeNodeEnv,
     NEXT_PUBLIC_APP_URL: "http://localhost:3000",
-    SEED_DEMO_ACCOUNTS: true,
+    SEED_DEMO_ACCOUNTS: safeNodeEnv !== "production",
     ENABLE_VERCEL_BOTID: false,
     ENABLE_MOCK_BACKEND: true,
   };

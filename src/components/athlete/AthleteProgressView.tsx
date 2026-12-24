@@ -8,7 +8,9 @@ import {
   buildPersonalRecordsFromSets,
 } from "@/lib/workoutAnalytics";
 import { useLanguage } from "@/lib/i18n";
-import { BarChart3, ChevronDown, Dumbbell, TrendingUp, Trophy } from "lucide-react";
+import { useWeightUnit } from "@/lib/useWeightUnit";
+import { convertWeight } from "@/lib/utils";
+import { BarChart3, Check, ChevronDown, Dumbbell, Pencil, Trash2, TrendingUp, Trophy, X } from "lucide-react";
 import {
   AnimatedContent,
   CountUp,
@@ -57,8 +59,13 @@ function generateBezierPath(points: { x: number; y: number }[]): string {
 }
 
 export function AthleteProgressView() {
-  const { state, currentUser } = useAuth();
+  const { state, currentUser, updateWorkoutSet, removeWorkoutSets } = useAuth();
   const { tx, locale } = useLanguage();
+  const [weightUnit] = useWeightUnit(currentUser?.id);
+  const [editingSetId, setEditingSetId] = useState<string | null>(null);
+  const [editWeight, setEditWeight] = useState<string>("");
+  const [editReps, setEditReps] = useState<string>("");
+  const [editRpe, setEditRpe] = useState<string>("");
   const athlete = resolveActiveAthlete(state, currentUser?.id);
   const { prescriptions } = resolveActiveSessionContext(state);
 
@@ -739,10 +746,10 @@ export function AthleteProgressView() {
                     {pr.shortName}
                   </div>
                   <div className="col-span-3 text-right text-xs sm:text-sm text-foreground font-mono tabular-nums">
-                    {pr.weight}×{pr.reps}
+                    {pr.weight > 0 ? `${convertWeight(pr.weight, weightUnit)}×${pr.reps}` : `${pr.reps}r`}
                   </div>
                   <div className="col-span-2 text-right text-xs font-bold text-emerald-700 dark:text-[#4ae176] font-mono tabular-nums">
-                    {pr.est1Rm}
+                    {pr.weight > 0 ? convertWeight(pr.est1Rm, weightUnit) : "-"}
                   </div>
                   <div className="col-span-2 text-right text-[11px] text-muted-foreground font-mono">
                     {pr.date}
@@ -754,6 +761,123 @@ export function AthleteProgressView() {
         </div>
         </div>
       </AnimatedContent>
+
+      {/* Recent Logged Sets — Edit / Delete History */}
+      {athleteSets.length > 0 && (
+        <AnimatedContent delayMs={130}>
+          <div className="bg-card/80 border border-border rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Dumbbell className="w-4 h-4 text-brand" aria-hidden="true" />
+                <h2 className="text-sm sm:text-base font-extrabold text-foreground">
+                  {tx("Recent Logged Sets", "Series Recientes")}
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono text-muted-foreground uppercase">
+                {weightUnit}
+              </span>
+            </div>
+            <div className="divide-y divide-border/70">
+              {[...athleteSets].reverse().slice(0, 10).map((s) => {
+                const isEditing = editingSetId === s.id;
+                return (
+                  <div key={s.id} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-foreground truncate">{s.exerciseName}</div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        {s.completedAt ? toCalendarDateIso(s.completedAt) : "-"} • S{s.setNumber}
+                      </div>
+                    </div>
+                    {isEditing ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          value={editWeight}
+                          onChange={(e) => setEditWeight(e.target.value)}
+                          aria-label={tx("Edit weight in kg", "Editar peso en kg")}
+                          className="w-16 h-8 px-2 rounded border border-border bg-background text-xs font-mono"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          value={editReps}
+                          onChange={(e) => setEditReps(e.target.value)}
+                          aria-label={tx("Edit reps", "Editar repeticiones")}
+                          className="w-12 h-8 px-2 rounded border border-border bg-background text-xs font-mono"
+                        />
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="10"
+                          value={editRpe}
+                          onChange={(e) => setEditRpe(e.target.value)}
+                          aria-label="RPE"
+                          className="w-12 h-8 px-2 rounded border border-border bg-background text-xs font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void updateWorkoutSet(s.id, {
+                              completedWeightKg: Math.max(0, Number(editWeight) || 0),
+                              completedReps: Math.max(0, Math.round(Number(editReps) || 0)),
+                              rpe: Math.max(1, Math.min(10, Number(editRpe) || 8)),
+                            });
+                            setEditingSetId(null);
+                          }}
+                          aria-label={tx("Save set", "Guardar serie")}
+                          className="p-1.5 rounded bg-brand text-brand-foreground cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSetId(null)}
+                          aria-label={tx("Cancel edit", "Cancelar")}
+                          className="p-1.5 rounded border border-border text-muted-foreground cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold font-mono tabular-nums text-foreground">
+                          {s.completedWeightKg > 0
+                            ? `${convertWeight(s.completedWeightKg, weightUnit)} ${weightUnit} × ${s.completedReps}`
+                            : `${s.completedReps} reps`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSetId(s.id);
+                            setEditWeight(String(s.completedWeightKg));
+                            setEditReps(String(s.completedReps));
+                            setEditRpe(String(s.rpe || 8));
+                          }}
+                          aria-label={tx(`Edit ${s.exerciseName} set`, `Editar serie de ${s.exerciseName}`)}
+                          className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeWorkoutSets([s.id])}
+                          aria-label={tx(`Delete ${s.exerciseName} set`, `Borrar serie de ${s.exerciseName}`)}
+                          className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </AnimatedContent>
+      )}
     </section>
   );
 }

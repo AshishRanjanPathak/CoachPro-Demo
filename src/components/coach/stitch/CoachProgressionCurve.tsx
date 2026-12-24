@@ -125,10 +125,31 @@ export function CoachProgressionCurve() {
     );
   }, [historySets, state.activeSession?.athleteId, currentAthlete]);
 
-  const fullCatalog = useMemo(
-    () => mergeExerciseCatalog(state.exercises),
-    [state.exercises]
-  );
+  const fullCatalog = useMemo(() => {
+    const base = mergeExerciseCatalog(state.exercises);
+    const seenIds = new Set(base.map((e) => e.id));
+    const seenNames = new Set(base.map((e) => e.name.toLowerCase()));
+    const customExtras: CatalogExercise[] = [];
+    for (const s of athleteLiveSets) {
+      const nameLower = s.exerciseName.trim().toLowerCase();
+      if (!nameLower || seenIds.has(s.exerciseId) || seenNames.has(nameLower)) continue;
+      const customId = s.exerciseId || `custom-${nameLower}`;
+      seenIds.add(customId);
+      seenNames.add(nameLower);
+      customExtras.push({
+        id: customId,
+        name: s.exerciseName,
+        category: s.isBodyweightOnly ? "bodyweight" : "barbell",
+        primaryMuscle: "core",
+        secondaryMuscles: [],
+        equipment: "Custom",
+        movementPattern: "Custom Logged Movement",
+        instructions: "Custom exercise recorded in athlete training logs.",
+        trackingMethod: s.isBodyweightOnly ? "bodyweight_reps" : "weight_reps",
+      });
+    }
+    return [...base, ...customExtras];
+  }, [state.exercises, athleteLiveSets]);
 
   // Exercises this client has done (live logged + prescribed program + foundational compounds)
   const clientTrainedExercises = useMemo(() => {

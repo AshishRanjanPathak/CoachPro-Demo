@@ -32,7 +32,6 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [inviteActivationNeeded, setInviteActivationNeeded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [showInviteClaim, setShowInviteClaim] = useState(false);
@@ -82,7 +81,6 @@ export function LoginPage() {
 
     setErrorMsg(null);
     setInfoNotice(null);
-    setInviteActivationNeeded(false);
     setIsLoading(true);
 
     try {
@@ -95,18 +93,24 @@ export function LoginPage() {
       const json = await res.json();
 
       if (!res.ok || !json?.success || !json?.data?.user) {
-        const errCode = json?.error?.code;
-        if (errCode === "INVITE_ACTIVATION_REQUIRED") {
-          setInviteActivationNeeded(true);
-        }
         setErrorMsg(
           json?.error?.message ||
             tx(
-              "Account not active or invalid credentials. Ask Coach Emilio Pazos for an invite.",
-              "Cuenta no activa o credenciales incorrectas. Pide una invitación a Emilio Pazos."
+              "Invalid email or password. If you were invited, activate your account with your 6-digit code.",
+              "Correo o contraseña incorrectos. Si tienes una invitación, activa tu cuenta con tu código de 6 dígitos."
             )
         );
         return;
+      }
+
+      if (selectedRole === "coach" && json.data.user.role === "athlete" && typeof window !== "undefined") {
+        window.sessionStorage.setItem(
+          "coachpro_role_notice",
+          tx(
+            "You signed in with an Athlete account, so we opened your Athlete portal (Coach tools require a Coach login).",
+            "Iniciaste sesión con una cuenta de Atleta, por lo que abrimos tu portal de Atleta (el panel de Coach requiere cuenta de entrenador)."
+          )
+        );
       }
 
       await applyServerSession(
@@ -299,20 +303,9 @@ export function LoginPage() {
 
             {/* Error Feedback Banner */}
             {errorMsg && (
-              <div role="alert" aria-live="polite" className="flex flex-col gap-2 p-3 rounded-lg bg-destructive/15 border border-destructive/20 text-destructive text-xs">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{errorMsg}</span>
-                </div>
-                {inviteActivationNeeded && (
-                  <button
-                    type="button"
-                    onClick={() => setShowInviteClaim(true)}
-                    className="self-start px-3 py-1.5 rounded-lg bg-brand text-brand-foreground font-bold text-xs cursor-pointer"
-                  >
-                    {tx("Activate with 6-digit code →", "Activar con código de 6 dígitos →")}
-                  </button>
-                )}
+              <div role="alert" aria-live="polite" className="flex items-start gap-2 p-3 rounded-lg bg-destructive/15 border border-destructive/20 text-destructive text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{errorMsg}</span>
               </div>
             )}
 

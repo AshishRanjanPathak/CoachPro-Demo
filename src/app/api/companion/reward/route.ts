@@ -3,6 +3,7 @@ import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { isDatabaseConfigured } from "@/db";
 import { companionRewardInputSchema } from "@/lib/schemas";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
+import { resolveServerRewardPolicy } from "@/lib/server/companionPolicy";
 import { grantCompanionRewardOnceInPostgres } from "@/lib/server/repositories/postgresDataRepository";
 
 export const POST = withApiHandler(
@@ -26,19 +27,49 @@ export const POST = withApiHandler(
     const json = await req.json();
     const parsed = companionRewardInputSchema.parse(json);
 
+    // Reject unknown/forged reward keys immediately even without Postgres
+    const policy = resolveServerRewardPolicy(parsed.rewardKey);
+    if (!policy) {
+      return apiError(
+        "Invalid or unsupported reward key.",
+        "INVALID_REWARD_KEY",
+        400,
+        requestId,
+        undefined,
+        startTime
+      );
+    }
+
     if (isDatabaseConfigured()) {
       const result = await grantCompanionRewardOnceInPostgres({
         session,
-        rewardKey: parsed.rewardKey,
-        xpDelta: parsed.xpDelta,
-        bananasDelta: parsed.bananasDelta,
-        reason: parsed.reason,
+        rewardKey: policy.rewardKey,
       });
       if (!result) {
         return apiError(
           "Athlete companion profile not found.",
           "ATHLETE_NOT_FOUND",
           404,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
+      if (result.invalidKey) {
+        return apiError(
+          "Invalid or unsupported reward key.",
+          "INVALID_REWARD_KEY",
+          400,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
+      if (result.preconditionFailed) {
+        return apiError(
+          "Reward requirements have not been completed yet.",
+          "REWARD_PRECONDITION_NOT_MET",
+          409,
           requestId,
           undefined,
           startTime
@@ -51,7 +82,9 @@ export const POST = withApiHandler(
       {
         granted: true,
         duplicate: false,
-        rewardKey: parsed.rewardKey,
+        rewardKey: policy.rewardKey,
+        xpDelta: policy.xp,
+        bananasDelta: policy.bananas,
         localFallback: true,
       },
       requestId,

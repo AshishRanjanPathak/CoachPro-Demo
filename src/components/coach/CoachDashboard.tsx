@@ -32,10 +32,11 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import {
-  getTodayIsoDate,
+  getMadridTodayIsoDate,
   getAthletesLoggedOrCompletedToday,
   hasSeenCoachSummaryToday,
 } from "@/lib/coachSchedule";
+import { getAthleteUrgency } from "@/lib/coachUrgency";
 
 interface CoachDashboardProps {
   onSelectAthlete: (athlete: AthleteProfile) => void;
@@ -55,7 +56,7 @@ export function CoachDashboard({
   const [broadcastNotice, setBroadcastNotice] = useState<string | null>(null);
   const [summaryOpen, setSummaryOpen] = useState<boolean>(false);
 
-  const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const todayIso = useMemo(() => getMadridTodayIsoDate(), []);
 
   useEffect(() => {
     if (hasSeenCoachSummaryToday(todayIso)) return;
@@ -66,10 +67,13 @@ export function CoachDashboard({
   }, [todayIso]);
 
   const athletes = state.athletes;
-  const injuredAthletes = athletes.filter((a) => a.injuryStatus?.hasInjury);
-  const injuredCount = injuredAthletes.length;
-  const highFatigueCount = athletes.filter((a) => a.fatigueLevel === "high" || a.fatigueLevel === "severe").length;
-  const leadAttention = injuredAthletes[0];
+  const urgencyList = athletes.map((a) => ({ athlete: a, urgency: getAthleteUrgency(a) }));
+  const flaggedCount = urgencyList.filter((u) => u.urgency.isFlagged).length;
+  const injuredCount = urgencyList.filter((u) => u.urgency.tier === "urgent").length;
+  const highFatigueCount = urgencyList.filter((u) => u.urgency.tier === "high").length;
+  const leadAttention =
+    urgencyList.find((u) => u.urgency.tier === "urgent")?.athlete ||
+    urgencyList.find((u) => u.urgency.tier === "high")?.athlete;
   const sleepCheckIns = athletes.filter((a) => (a.sleepHours ?? 0) > 0);
   const readinessCheckIns = athletes.filter((a) => (a.readinessScore ?? 0) > 0);
   const avgSleep = sleepCheckIns.length > 0
@@ -230,16 +234,16 @@ export function CoachDashboard({
           <div>
             <div className="text-2xl sm:text-3xl font-bold font-mono text-destructive tracking-tight flex items-baseline gap-2 tabular-nums">
               <span>
-                <CountUp to={injuredCount} /> {tx("Urgent", "Urgentes")}
+                <CountUp to={flaggedCount} /> {tx("Urgent", "Urgentes")}
               </span>
               <span className="text-sm font-normal text-muted-foreground">
-                / <CountUp to={highFatigueCount} /> {tx("Fatigue", "Fatiga")}
+                ({injuredCount} {tx("Inj", "Les")} / {highFatigueCount} {tx("Fatigue", "Fatiga")})
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5 truncate">
               {leadAttention
-                ? `${leadAttention.name} • ${leadAttention.injuryStatus?.injuryLocation}`
-                : tx("No urgent injury alerts", "Sin alertas de lesión urgentes")}
+                ? `${leadAttention.name} • ${leadAttention.injuryStatus?.hasInjury ? leadAttention.injuryStatus.injuryLocation : tx("High Fatigue / Low Readiness", "Fatiga Alta / Baja Prep.")}`
+                : tx("No urgent injury or fatigue alerts", "Sin alertas urgentes de lesión o fatiga")}
             </p>
           </div>
         </SpotlightCard>

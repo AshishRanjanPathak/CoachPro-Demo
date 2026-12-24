@@ -50,6 +50,8 @@ import {
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { useLanguage } from "@/lib/i18n";
+import { useWeightUnit } from "@/lib/useWeightUnit";
+import { convertWeight } from "@/lib/utils";
 
 interface AthleteHomeDashboardProps {
   onGoToTraining: () => void;
@@ -61,6 +63,7 @@ export function AthleteHomeDashboard({
 }: AthleteHomeDashboardProps) {
   const { state, currentUser, updateAthleteProfile, completeWorkoutAsPrescribed } = useAuth();
   const { locale, tx } = useLanguage();
+  const [weightUnit] = useWeightUnit(currentUser?.id);
 
   // Resolve active athlete and session/program safely
   const athlete = resolveActiveAthlete(state, currentUser?.id);
@@ -447,15 +450,19 @@ export function AthleteHomeDashboard({
           <div className="text-xl font-bold text-foreground tabular-nums mt-1">
             {weightKg > 0 ? (
               <>
-                {weightKg}
-                <span className="text-xs font-normal text-muted-foreground ml-1">kg</span>
+                {convertWeight(weightKg, weightUnit)}
+                <span className="text-xs font-normal text-muted-foreground ml-1">{weightUnit}</span>
               </>
             ) : (
               "—"
             )}
           </div>
           <span className="text-[11px] text-muted-foreground mt-0.5 truncate tabular-nums">
-            {weightLbs > 0 ? `~${weightLbs} lbs` : tx("Tap to set", "Toca para editar")}
+            {weightKg > 0
+              ? weightUnit === "lbs"
+                ? `~${weightKg} kg`
+                : `~${weightLbs} lbs`
+              : tx("Tap to set", "Toca para editar")}
           </span>
         </button>
 

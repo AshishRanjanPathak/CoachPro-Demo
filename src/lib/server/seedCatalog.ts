@@ -1,4 +1,4 @@
-/* Server-only seeded club roster, PII & default workspace fixtures (never bundled into client JS chunks). */
+﻿/* Server-only seeded club roster, PII & default workspace fixtures (never bundled into client JS chunks). */
 
 import {
   User,
@@ -24,7 +24,7 @@ export const INITIAL_USERS: User[] = [
   {
     id: "usr-athlete-1",
     name: "Pablo Pazos",
-    email: "p.pablopazos@gmail.com",
+    email: "athlete-1@demo.invalid",
     role: "athlete",
     avatarUrl: createInitialsAvatarDataUrl("Pablo Pazos"),
     organizationId: "org-1",
@@ -142,7 +142,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-2",
     name: "Miguel Gandara",
-    email: "miguelcelanova@gmail.com",
+    email: "athlete-2@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Miguel Gandara"),
     status: "needs_attention",
     squad: "Verin FC",
@@ -176,7 +176,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-3",
     name: "Iago",
-    email: "rodrigueziago6@gmail.com",
+    email: "athlete-3@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Iago"),
     status: "needs_attention",
     squad: "Verin FC",
@@ -210,7 +210,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "usr-athlete-1",
     name: "Pablo Pazos",
-    email: "p.pablopazos@gmail.com",
+    email: "athlete-4@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Pablo Pazos"),
     status: "active",
     squad: "Verin FC",
@@ -244,7 +244,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-4",
     name: "Vilachá",
-    email: "mvilacha98@gmail.com",
+    email: "athlete-5@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Vilachá"),
     status: "needs_attention",
     squad: "Verin FC",
@@ -278,7 +278,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-5",
     name: "Miguel López",
-    email: "miguellopez0065@gmail.com",
+    email: "athlete-6@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Miguel López"),
     status: "active",
     squad: "Verin FC",
@@ -306,7 +306,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-6",
     name: "Daniel Dos Santos (Bufalo)",
-    email: "danimandin416@gmail.com",
+    email: "athlete-7@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Daniel Dos Santos"),
     status: "active",
     squad: "Verin FC",
@@ -334,7 +334,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-7",
     name: "Jorge Aires Blanco (Keyta)",
-    email: "jorgeairesblanco5@gmail.com",
+    email: "athlete-8@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Jorge Aires"),
     status: "active",
     squad: "Verin FC",
@@ -362,7 +362,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-8",
     name: "Cristian Salgado",
-    email: "cristiansalgadoverin@gmail.com",
+    email: "athlete-9@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Cristian Salgado"),
     status: "active",
     squad: "Verin FC",
@@ -390,7 +390,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-9",
     name: "Victor",
-    email: "vitifernandez2008@gmail.com",
+    email: "athlete-10@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Victor"),
     status: "active",
     squad: "Verin FC",
@@ -418,7 +418,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-10",
     name: "Pablo Salgado",
-    email: "pablosalgadoalvar@gmail.com",
+    email: "athlete-11@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Pablo Salgado"),
     status: "active",
     squad: "RcTraining",
@@ -446,7 +446,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-11",
     name: "Aitor Toro",
-    email: "aitorblancoo55@gmail.com",
+    email: "athlete-12@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Aitor Toro"),
     status: "active",
     squad: "Verin FC",
@@ -474,7 +474,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-12",
     name: "Sergio",
-    email: "sergio630748582@gmail.com",
+    email: "athlete-13@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Sergio"),
     status: "active",
     squad: "Verin FC",
@@ -502,7 +502,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-13",
     name: "Alejandro",
-    email: "alejandrodapiasanchez@gmail.com",
+    email: "athlete-14@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Alejandro"),
     status: "active",
     squad: "RcTraining",
@@ -530,7 +530,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-14",
     name: "Adri",
-    email: "paradaferreiraadrian@gmail.com",
+    email: "athlete-15@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Adri"),
     status: "active",
     squad: "Verin FC",
@@ -558,7 +558,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-15",
     name: "Alvarito",
-    email: "alvaroparadaferreira@gmail.com",
+    email: "athlete-16@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Alvarito"),
     status: "active",
     squad: "Verin FC",
@@ -586,7 +586,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-16",
     name: "Diego Alvarez",
-    email: "dalvarezbarja@gmail.com",
+    email: "athlete-17@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Diego Alvarez"),
     status: "active",
     squad: "Verin FC",
@@ -614,7 +614,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-17",
     name: "Junior",
-    email: "juniorhuaca97@gmail.com",
+    email: "athlete-18@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Junior"),
     status: "active",
     squad: "Verin FC",
@@ -642,7 +642,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-18",
     name: "Mociño",
-    email: "adrianmocinodecelis@gmail.com",
+    email: "athlete-19@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Mociño"),
     status: "active",
     squad: "Verin FC",
@@ -670,7 +670,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-19",
     name: "Enio",
-    email: "eniomagrojunior@gmail.com",
+    email: "athlete-20@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Enio"),
     status: "active",
     squad: "Verin FC",
@@ -698,7 +698,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-20",
     name: "Mellado",
-    email: "alvaromelladogarcia@gmail.com",
+    email: "athlete-21@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Mellado"),
     status: "active",
     squad: "Verin FC",
@@ -726,7 +726,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-21",
     name: "Ivan Bousés",
-    email: "fernandezfernandezi30@gmail.com",
+    email: "athlete-22@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Ivan Bousés"),
     status: "active",
     squad: "Verin FC",
@@ -754,7 +754,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-22",
     name: "Pepi",
-    email: "gargildav@gmail.com",
+    email: "athlete-23@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Pepi"),
     status: "active",
     squad: "Verin FC",
@@ -782,7 +782,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-23",
     name: "Borja",
-    email: "boorjaprzzzzz@gmail.com",
+    email: "athlete-24@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Borja"),
     status: "active",
     squad: "Verin FC",
@@ -810,7 +810,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-24",
     name: "Adri Martinez",
-    email: "adrianmartinez130206@gmail.com",
+    email: "athlete-25@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Adri Martinez"),
     status: "active",
     squad: "Verin FC",
@@ -838,7 +838,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-25",
     name: "Paulo Rodrigues",
-    email: "pvfaioes2006@gmail.com",
+    email: "athlete-26@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Paulo Rodrigues"),
     status: "active",
     squad: "Verin FC",
@@ -866,7 +866,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-26",
     name: "Joao Victor",
-    email: "jvbsjoaovictorbatista12345@gmail.com",
+    email: "athlete-27@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Joao Victor"),
     status: "active",
     squad: "Verin FC",
@@ -894,7 +894,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-27",
     name: "Elias",
-    email: "barrioselias001@gmail.com",
+    email: "athlete-28@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Elias"),
     status: "active",
     squad: "RcTraining",
@@ -922,7 +922,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-28",
     name: "Rogerio Pinto",
-    email: "rogeriopinto823@gmail.com",
+    email: "athlete-29@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Rogerio Pinto"),
     status: "active",
     squad: "Verin FC",
@@ -950,7 +950,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-29",
     name: "Lucas Ventura López",
-    email: "lopesjogador30@gmail.com",
+    email: "athlete-30@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Lucas Ventura"),
     status: "active",
     squad: "Verin FC",
@@ -978,7 +978,7 @@ const BASE_INITIAL_ATHLETES: AthleteProfile[] = [
   {
     id: "ath-30",
     name: "Raúl Toro",
-    email: "rsalgadotoro@gmail.com",
+    email: "athlete-31@demo.invalid",
     avatarUrl: createInitialsAvatarDataUrl("Raúl Toro"),
     status: "active",
     squad: "Verin FC",

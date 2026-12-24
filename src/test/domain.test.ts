@@ -1,3 +1,6 @@
+// Ensure authVault tests have an explicit test-only seed password (zero default password in production source)
+process.env.SEED_DEFAULT_PASSWORD = process.env.SEED_DEFAULT_PASSWORD || "password123";
+
 import {
   resetAuthVaultForTest,
   authenticateWithCredentials,
@@ -1293,9 +1296,9 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     Boolean(coachListBeforeRevoke.ok && coachListBeforeRevoke.invites?.some((i) => i.status === "accepted")) &&
       revokeRes.ok &&
       sessionAfterRevoke === null &&
-      carlosLoginAfterRevoke.status === 403 &&
-      carlosLoginAfterRevoke.code === "ACCESS_REVOKED",
-    "Coach Emilio instant access revocation invalidates active sessions immediately and blocks sign-in"
+      carlosLoginAfterRevoke.status === 401 &&
+      carlosLoginAfterRevoke.code === "INVALID_CREDENTIALS",
+    "Coach Emilio instant access revocation invalidates active sessions immediately and returns generic 401 (no account enumeration)"
   );
 
   resetAuthVaultForTest();
@@ -2778,6 +2781,533 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       unchangedOut === baseOrder,
     "ProgramBuilder exercise reordering shifts items up/down immutably and ignores invalid indices"
   );
+
+  // 56. Batch 1 Security & Privacy Hardening (S2, S4, S7, S8, S9, S10, S11, S12, avatar SVG block)
+  {
+    const prevPw = process.env.SEED_DEFAULT_PASSWORD;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.AUTH_SESSION_SECRET;
+    try {
+      const { userProfileUpdateSchema } = await import("../lib/schemas");
+      const { clearAllFormDrafts } = await import("../lib/formDraft");
+      const { GET: getProgramsRoute } = await import("../app/api/programs/route");
+      const { createSignedSessionToken: signToken, verifySessionSignatureOnly: verifySig } =
+        await import("../lib/server/authCrypto");
+
+      // S4: Without SEED_DEFAULT_PASSWORD, seeded coach/athletes have no password123 fallback
+      delete process.env.SEED_DEFAULT_PASSWORD;
+      resetAuthVaultForTest();
+      const noDefaultPwLogin = await authenticateWithCredentials(
+        "pazosseoaneemilio@gmail.com",
+        "password123",
+        "10.0.0.50"
+      );
+      const unknownLogin = await authenticateWithCredentials(
+        "nobody@example.invalid",
+        "password123",
+        "10.0.0.51"
+      );
+
+      // Restore test seed password for remaining checks
+      process.env.SEED_DEFAULT_PASSWORD = prevPw || "password123";
+      resetAuthVaultForTest();
+
+      // S7: Generic identical 401 INVALID_CREDENTIALS across uninvited and invited-only accounts
+      const sameErrorCodeAndStatus =
+        noDefaultPwLogin.status === 401 &&
+        noDefaultPwLogin.code === "INVALID_CREDENTIALS" &&
+        unknownLogin.status === 401 &&
+        unknownLogin.code === "INVALID_CREDENTIALS" &&
+        noDefaultPwLogin.message === unknownLogin.message;
+
+      // S10: Fails closed in production without AUTH_SESSION_SECRET, works via ephemeral CSPRNG in test
+      const devToken = signToken(
+        {
+          id: "usr-athlete-1",
+          name: "Test Athlete",
+          email: "athlete-1@demo.invalid",
+          role: "athlete",
+          athleteId: "usr-athlete-1",
+          organizationId: "org-1",
+          organizationName: "RcTraining • Verin FC",
+          passwordVersion: 1,
+          locale: "es",
+          onboardingCompletedAt: null,
+          accessStatus: "active",
+          passwordHash: null,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          passwordUpdatedAt: null,
+          createdAt: new Date().toISOString(),
+        },
+      );
+      const verifiedDevToken = verifySig(devToken);
+      (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+      delete process.env.AUTH_SESSION_SECRET;
+      delete process.env.API_SECRET_KEY;
+      delete process.env.NEXTAUTH_SECRET;
+      let prodThrewWithoutSecret = false;
+      try {
+        signToken({
+          id: "usr-athlete-1",
+          name: "Test Athlete",
+          email: "athlete-1@demo.invalid",
+          role: "athlete",
+          athleteId: "usr-athlete-1",
+          organizationId: "org-1",
+          organizationName: "RcTraining • Verin FC",
+          passwordVersion: 1,
+          locale: "es",
+          onboardingCompletedAt: null,
+          accessStatus: "active",
+          passwordHash: null,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          passwordUpdatedAt: null,
+          createdAt: new Date().toISOString(),
+        });
+      } catch {
+        prodThrewWithoutSecret = true;
+      }
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      if (prevSecret) process.env.AUTH_SESSION_SECRET = prevSecret;
+
+      // S8: Athlete bootstrap and GET /api/programs return only their assigned program & hide coach email
+      const athleteBootstrap = await buildScopedBootstrapPayload({
+        sid: "sid-s8",
+        userId: "usr-athlete-1",
+        email: "athlete-1@demo.invalid",
+        name: "Pablo Pazos",
+        role: "athlete",
+        athleteId: "usr-athlete-1",
+        organizationId: "org-1",
+        organizationName: "RcTraining • Verin FC",
+        passwordVersion: 1,
+        locale: "es",
+        onboardingCompletedAt: "2026-06-16T12:00:00.000Z",
+        iat: 0,
+        exp: 9999999999,
+      });
+      const athleteCoachUser = athleteBootstrap.state.users.find((u) => u.role === "coach");
+      const athleteProgReq = new NextRequest("http://localhost:3000/api/programs", {
+        headers: { cookie: `${AUTH_COOKIE_NAME}=${devToken}` },
+      });
+      const athleteProgRes = await getProgramsRoute(athleteProgReq);
+      const athleteProgJson = await athleteProgRes.json();
+
+      // S2: Zero real athlete @gmail.com entries in seed.ts / authVault.ts / seedCatalog.ts
+      const seedSrc = fs.readFileSync(path.join(process.cwd(), "src/db/seed.ts"), "utf8");
+      const vaultSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/server/authVault.ts"), "utf8");
+      const catalogSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/server/seedCatalog.ts"), "utf8");
+      const authCryptoSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/server/authCrypto.ts"), "utf8");
+      const profileDialogSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/shared/ProfileSettingsDialog.tsx"),
+        "utf8"
+      );
+      const gitignoreSrc = fs.readFileSync(path.join(process.cwd(), ".gitignore"), "utf8");
+
+      const noSeedDefaultPw =
+        !seedSrc.includes("password123") && !vaultSrc.includes("password123");
+      const noHardcodedSecret = !authCryptoSrc.includes("coachpro-verin-emilio-pazos-pre-hostinger");
+      const noAthleteGmailInSeeds =
+        !/@gmail\.com/i.test(seedSrc) &&
+        !/@gmail\.com/i.test(vaultSrc) &&
+        (catalogSrc.match(/@gmail\.com/gi) || []).length === 1;
+
+      // Avatar SVG XSS block & protocol-relative block
+      const badSvg = userProfileUpdateSchema.safeParse({
+        avatarUrl: "data:image/svg+xml;base64,PHN2Zy8+",
+      });
+      const badProtoRel = userProfileUpdateSchema.safeParse({
+        avatarUrl: "//evil.example/a.png",
+      });
+      const okPng = userProfileUpdateSchema.safeParse({
+        avatarUrl: "data:image/png;base64,iVBORw0KGgo=",
+      });
+      const okLocal = userProfileUpdateSchema.safeParse({
+        avatarUrl: "/icon.png",
+      });
+
+      assert(
+        noDefaultPwLogin.ok === false &&
+          sameErrorCodeAndStatus &&
+          Boolean(verifiedDevToken) &&
+          prodThrewWithoutSecret &&
+          noSeedDefaultPw &&
+          noHardcodedSecret &&
+          noAthleteGmailInSeeds &&
+          athleteBootstrap.state.programs.length === 1 &&
+          athleteCoachUser?.email === "" &&
+          athleteProgRes.status === 200 &&
+          Array.isArray(athleteProgJson.data) &&
+          athleteProgJson.data.length === 1 &&
+          !badSvg.success &&
+          !badProtoRel.success &&
+          okPng.success &&
+          okLocal.success &&
+          profileDialogSrc.includes("Salted scrypt") &&
+          !profileDialogSrc.includes("Salted SHA-256") &&
+          typeof clearAllFormDrafts === "function" &&
+          gitignoreSrc.includes("database/*.sql"),
+        "Batch 1 security hardening verified: no default passwords/secrets, no athlete emails in seed files, generic 401 auth errors, scoped athlete programs/coach email, scrypt label, SVG avatar blocked, and SQL dumps gitignored"
+      );
+    } finally {
+      process.env.SEED_DEFAULT_PASSWORD = prevPw || "password123";
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      if (prevSecret) process.env.AUTH_SESSION_SECRET = prevSecret;
+      else delete process.env.AUTH_SESSION_SECRET;
+    }
+  }
+
+  // 57. Batch 2 Server-Authoritative Companion Economy & Undo XP Reversal (S5, S6)
+  {
+    const {
+      resolveServerRewardPolicy,
+      computeLevelFromTotalXp,
+      mergeLevelUnlockedCosmetics,
+      sanitizeCosmeticEquip,
+      getCosmeticCost,
+    } = await import("../lib/server/companionPolicy");
+    const { subtractCompanionXp } = await import("../lib/companion");
+    const { POST: postRewardRoute } = await import("../app/api/companion/reward/route");
+    const { POST: postStateRoute } = await import("../app/api/companion/state/route");
+    const { companionActionInputSchema } = await import("../lib/schemas");
+
+    const okWorkoutReward = resolveServerRewardPolicy("workout_complete:2026-12-24");
+    const okCheckinReward = resolveServerRewardPolicy("daily_checkin:2026-12-24");
+    const okHydrationReward = resolveServerRewardPolicy("hydration:2026-12-24");
+    const okChestReward = resolveServerRewardPolicy("bonus_chest:2026-12-21");
+    const okOnboardingReward = resolveServerRewardPolicy("onboarding_bonus");
+    const blockedCheat = resolveServerRewardPolicy("cheat-free-xp");
+    const blockedInternalSetKey = resolveServerRewardPolicy("workout_set:abc-123");
+    const blockedBadDate = resolveServerRewardPolicy("hydration:2026-02-31");
+
+    const lvl2 = computeLevelFromTotalXp(110);
+    const demotedTo1 = computeLevelFromTotalXp(110 - 25);
+    const flooredZero = computeLevelFromTotalXp(-500);
+
+    // Local client subtractCompanionXp mirrors server curve cleanly
+    clearCompanionState();
+    addCompanionXp(110, "Logged 4 sets");
+    const afterUndo = subtractCompanionXp(25, "Undid Logged Set");
+    const afterOverUndo = subtractCompanionXp(999, "Over undo floor");
+
+    // Cosmetics: unowned gold_crown rejected at level 1, allowed once unlocked
+    const lvl1Unlocks = mergeLevelUnlockedCosmetics(1, [], [], []);
+    const blockedCrown = sanitizeCosmeticEquip<string>("gold_crown", lvl1Unlocks.unlockedHeadwear, "red_headband");
+    const lvl5Unlocks = mergeLevelUnlockedCosmetics(5, [], [], []);
+    const allowedCrown = sanitizeCosmeticEquip<string>("gold_crown", lvl5Unlocks.unlockedHeadwear, "red_headband");
+
+    // API route checks using vault athlete & coach sessions
+    resetAuthVaultForTest();
+    const athleteAuth = await authenticateWithCredentials("athlete-1@demo.invalid", "password123", "10.0.0.60");
+    const coachAuth = await authenticateWithCredentials("pazosseoaneemilio@gmail.com", "password123", "10.0.0.61");
+    const athleteTok = athleteAuth.sessionToken!;
+    const coachTok = coachAuth.sessionToken!;
+
+    const forgedRewardRes = await postRewardRoute(
+      new NextRequest("http://localhost:3000/api/companion/reward", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `${AUTH_COOKIE_NAME}=${athleteTok}`,
+        },
+        body: JSON.stringify({ rewardKey: "cheat_key_1", xpDelta: 100, bananasDelta: 5 }),
+      })
+    );
+    const forgedRewardJson = await forgedRewardRes.json();
+
+    const legitRewardRes = await postRewardRoute(
+      new NextRequest("http://localhost:3000/api/companion/reward", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `${AUTH_COOKIE_NAME}=${athleteTok}`,
+        },
+        body: JSON.stringify({ rewardKey: "hydration:2026-12-24", xpDelta: 100, bananasDelta: 5 }),
+      })
+    );
+    const legitRewardJson = await legitRewardRes.json();
+
+    const coachStateRes = await postStateRoute(
+      new NextRequest("http://localhost:3000/api/companion/state", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          cookie: `${AUTH_COOKIE_NAME}=${coachTok}`,
+        },
+        body: JSON.stringify({ level: 99, xp: 99999, bananaInventory: 99999 }),
+      })
+    );
+
+    const actionParsed = companionActionInputSchema.safeParse({
+      action: "unlock_cosmetic",
+      kind: "headwear",
+      itemId: "beanie",
+    });
+
+    assert(
+      okWorkoutReward?.xp === 50 &&
+        okWorkoutReward.bananas === 2 &&
+        okCheckinReward?.xp === 25 &&
+        okCheckinReward.bananas === 1 &&
+        okHydrationReward?.xp === 15 &&
+        okChestReward?.xp === 25 &&
+        okOnboardingReward?.xp === 25 &&
+        blockedCheat === null &&
+        blockedInternalSetKey === null &&
+        blockedBadDate === null &&
+        lvl2.level === 2 &&
+        lvl2.xp === 10 &&
+        demotedTo1.level === 1 &&
+        demotedTo1.xp === 85 &&
+        flooredZero.level === 1 &&
+        flooredZero.xp === 0 &&
+        afterUndo.state.level === 1 &&
+        afterUndo.state.xp === 85 &&
+        afterOverUndo.state.level === 1 &&
+        afterOverUndo.state.xp === 0 &&
+        blockedCrown === "red_headband" &&
+        allowedCrown === "gold_crown" &&
+        getCosmeticCost("headwear", "gold_crown") === 8 &&
+        getCosmeticCost("headwear", "nonexistent") === null &&
+        forgedRewardRes.status === 400 &&
+        forgedRewardJson?.error?.code === "INVALID_REWARD_KEY" &&
+        legitRewardRes.status === 200 &&
+        legitRewardJson?.data?.xpDelta === 15 &&
+        legitRewardJson?.data?.bananasDelta === 0 &&
+        coachStateRes.status === 403 &&
+        actionParsed.success,
+      "Batch 2 server-authoritative companion economy & undo XP reversal verified: allowlist rejects forged keys, ignores client XP/banana hints, blocks unowned cosmetics, enforces athlete-only state endpoint, and demotes level cleanly on undo"
+    );
+  }
+
+  // 58. Batch 3 Coach Reports, Real PDF Export, Unified Urgency & Deduplication (C1-C14)
+  {
+    const {
+      getAthleteUrgency,
+      compareAthletesByUrgency,
+      deduplicateAthletesByIdentity,
+    } = await import("../lib/coachUrgency");
+    const { buildAthleteReportPdfBytes } = await import("../lib/pdfExport");
+
+    const baseAth = {
+      ...INITIAL_ATHLETES[0],
+      injuryStatus: { hasInjury: false, injuryLocation: "None", severity: "mild" as const, details: "", flaggedAt: "" },
+      fatigueLevel: "low" as const,
+      readinessScore: 0,
+      sleepHours: 0,
+      totalWorkoutsCompleted: 0,
+    };
+    const injuredAth = {
+      ...baseAth,
+      id: "u1",
+      name: "Injured",
+      email: "u1@demo.invalid",
+      injuryStatus: { hasInjury: true, injuryLocation: "Knee", severity: "moderate" as const, details: "Pain", flaggedAt: "2026-12-22" },
+    };
+    const fatiguedAth = { ...baseAth, id: "u2", name: "Fatigued", email: "u2@demo.invalid", fatigueLevel: "high" as const, readinessScore: 4, sleepHours: 5 };
+    const noCheckInAth = { ...baseAth, id: "u3", name: "NoCheckIn", email: "u3@demo.invalid" };
+    const optimalAth = { ...baseAth, id: "u4", name: "Optimal", email: "u4@demo.invalid", readinessScore: 9, sleepHours: 8 };
+
+    const sortedByUrgency = [noCheckInAth, optimalAth, fatiguedAth, injuredAth].sort(compareAthletesByUrgency);
+
+    const dupA = { ...baseAth, id: "d1", name: "Sample Player", email: "sample@demo.invalid", squad: "Verin FC", totalWorkoutsCompleted: 0 };
+    const dupB = {
+      ...baseAth,
+      id: "d2",
+      name: "Sample Player",
+      email: "sample@demo.invalid",
+      squad: "RcTraining",
+      totalWorkoutsCompleted: 5,
+      injuryStatus: injuredAth.injuryStatus,
+    };
+    const deduped = deduplicateAthletesByIdentity([dupA, dupB]);
+
+    const pdfBytes = buildAthleteReportPdfBytes({
+      athleteName: "Test Athlete",
+      athleteEmail: "test@demo.invalid",
+      coachName: "Head Coach",
+      squad: "Verin FC",
+      programTitle: "Block A",
+      periodLabel: "6 Weeks",
+      generatedDate: "2026-12-24",
+      adherencePct: 100,
+      workoutsCompleted: 4,
+      activeInjurySummary: "No active injuries",
+      prs: [{ exercise: "Barbell Back Squat", weight: 115, reps: 5, est1Rm: 134.2, date: "Dec 22" }],
+      assessmentLines: ["Test Athlete completed 4 sessions with 100% adherence."],
+    });
+    const pdfText = new TextDecoder().decode(pdfBytes);
+
+    const reportModalSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/ClientReportModal.tsx"),
+      "utf8"
+    );
+
+    assert(
+      getAthleteUrgency(injuredAth).tier === "urgent" &&
+        getAthleteUrgency(fatiguedAth).tier === "high" &&
+        getAthleteUrgency(noCheckInAth).tier === "no_checkin" &&
+        sortedByUrgency.map((a) => a.id).join(",") === "u1,u2,u4,u3" &&
+        deduped.length === 1 &&
+        deduped[0].id === "d2" &&
+        deduped[0].injuryStatus?.hasInjury === true &&
+        pdfText.startsWith("%PDF-1.4") &&
+        pdfText.trimEnd().endsWith("%%EOF") &&
+        pdfText.includes("Test Athlete") &&
+        pdfText.includes("115 kg x 5") &&
+        !pdfText.includes("142.5") &&
+        !pdfText.includes("Alex") &&
+        !reportModalSrc.includes("142.5") &&
+        !reportModalSrc.includes("Alex demonstrated"),
+      "Batch 3 coach fixes verified: unified urgency ranking, roster deduplication, real PDF 1.4 export with real PRs, and zero hard-coded fake report data"
+    );
+  }
+
+  // 59. Batch 4 Athlete UX Fixes (A1-A7)
+  {
+    const { convertWeight, formatWeight: fmtW, localizeGoalText } = await import("../lib/utils");
+    const { computeQualifyingWorkoutDates } = await import("../lib/workoutAnalytics");
+    const { DELETE: deleteMessageRoute } = await import("../app/api/messages/route");
+    const { PATCH: patchWorkoutRoute } = await import("../app/api/workouts/log/route");
+
+    const oneStraySet = [
+      {
+        id: "s-stray-1",
+        exerciseId: "custom-1",
+        exerciseName: "QA test 1",
+        setNumber: 1,
+        completedWeightKg: 10,
+        completedReps: 5,
+        rpe: 7,
+        isPr: false,
+        completedAt: "2026-12-22T10:00:00.000Z",
+      },
+    ];
+    const fullWorkoutDay = [
+      ...oneStraySet,
+      { ...oneStraySet[0], id: "s-2", setNumber: 2 },
+      { ...oneStraySet[0], id: "s-3", setNumber: 3 },
+    ];
+    const qualifyingStray = computeQualifyingWorkoutDates(oneStraySet);
+    const qualifyingFull = computeQualifyingWorkoutDates(fullWorkoutDay);
+
+    // A6: Re-equipping already-owned cosmetic keeps mascot mood unchanged
+    clearCompanionState();
+    saveCompanionState({
+      ...loadCompanionState(),
+      mood: "focused",
+      unlockedHeadwear: ["none", "red_headband", "beanie"],
+    });
+    const reequipped = unlockCosmeticWithBananas("headwear", "beanie", 2);
+
+    // A1: Route exports exist & reject unauthenticated calls with 401
+    const unauthMsgDel = await deleteMessageRoute(
+      new NextRequest("http://localhost:3000/api/messages", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId: "msg-1" }),
+      })
+    );
+    const unauthSetPatch = await patchWorkoutRoute(
+      new NextRequest("http://localhost:3000/api/workouts/log", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setId: "set-1", completedReps: 8 }),
+      })
+    );
+
+    const messagingSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/shared/MessagingView.tsx"),
+      "utf8"
+    );
+    const questsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/DailyQuestsView.tsx"),
+      "utf8"
+    );
+
+    assert(
+      convertWeight(100, "lbs") === 220.5 &&
+        fmtW(100, "lbs") === "220.5 lbs" &&
+        localizeGoalText("Fuerza y prevención", "en") === "Strength & injury prevention" &&
+        localizeGoalText("Custom goal", "en") === "Custom goal" &&
+        qualifyingStray.length === 0 &&
+        qualifyingFull.length === 1 &&
+        reequipped.state.mood === "focused" &&
+        unauthMsgDel.status === 401 &&
+        unauthSetPatch.status === 401 &&
+        messagingSrc.includes("disabled={!inputText.trim()}") &&
+        questsSrc.includes("Max Evolution • Level"),
+      "Batch 4 Athlete UX verified: KG/LBS conversion, goal EN localization, 3-set adherence threshold, mood preserved on re-equip, auth-guarded set edit & message delete, empty Send disabled, and clear Max Evolution level label"
+    );
+  }
+
+  // 60. Demo Coach & Athlete Accounts (sandboxed locally, gated off by default in production)
+  {
+    const prevDemoPw = process.env.DEMO_ACCOUNT_PASSWORD;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevEnableDemo = process.env.ENABLE_DEMO_ACCOUNTS;
+    try {
+      const {
+        getDemoCoachEmail,
+        getDemoAthleteEmail,
+        hasCoachEmilioAuthority,
+        isDemoAccountsEnabled,
+      } = await import("../lib/server/authCrypto");
+
+      process.env.DEMO_ACCOUNT_PASSWORD = "DemoSandboxPassword!99";
+      delete process.env.ENABLE_DEMO_ACCOUNTS;
+      resetAuthVaultForTest();
+
+      const demoCoachAuth = await authenticateWithCredentials(
+        getDemoCoachEmail(),
+        "DemoSandboxPassword!99",
+        "10.0.0.70"
+      );
+      const demoAthleteAuth = await authenticateWithCredentials(
+        getDemoAthleteEmail(),
+        "DemoSandboxPassword!99",
+        "10.0.0.71"
+      );
+      const demoCoachSession = verifySignedSessionCookie(demoCoachAuth.sessionToken);
+      const demoAthleteSession = verifySignedSessionCookie(demoAthleteAuth.sessionToken);
+      const demoCoachAllowedDev = hasCoachEmilioAuthority(demoCoachSession);
+      const demoAthleteDeniedCoach = !hasCoachEmilioAuthority(demoAthleteSession);
+
+      // In production without ENABLE_DEMO_ACCOUNTS="true", demo coach authority MUST fail closed
+      (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+      delete process.env.ENABLE_DEMO_ACCOUNTS;
+      const disabledInProdByDefault = !isDemoAccountsEnabled();
+      const demoCoachBlockedInProd = !hasCoachEmilioAuthority(demoCoachSession);
+
+      // Only explicit ENABLE_DEMO_ACCOUNTS="true" unlocks demo coach authority in production
+      process.env.ENABLE_DEMO_ACCOUNTS = "true";
+      const enabledInProdWhenExplicit = hasCoachEmilioAuthority(demoCoachSession);
+
+      const seedDemoSrc = fs.readFileSync(path.join(process.cwd(), "src/db/seedDemo.ts"), "utf8");
+
+      assert(
+        demoCoachAuth.ok &&
+          demoAthleteAuth.ok &&
+          demoCoachAllowedDev &&
+          demoAthleteDeniedCoach &&
+          disabledInProdByDefault &&
+          demoCoachBlockedInProd &&
+          enabledInProdWhenExplicit &&
+          !seedDemoSrc.includes("password123") &&
+          seedDemoSrc.includes("coachpro-demo-sandbox"),
+        "Demo Coach & Athlete accounts work in local sandbox, enforce isolated demo org seed, and fail closed in production unless ENABLE_DEMO_ACCOUNTS=true"
+      );
+    } finally {
+      if (prevDemoPw) process.env.DEMO_ACCOUNT_PASSWORD = prevDemoPw;
+      else delete process.env.DEMO_ACCOUNT_PASSWORD;
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      if (prevEnableDemo) process.env.ENABLE_DEMO_ACCOUNTS = prevEnableDemo;
+      else delete process.env.ENABLE_DEMO_ACCOUNTS;
+      resetAuthVaultForTest();
+    }
+  }
 
   return { passed, failed, results };
 }

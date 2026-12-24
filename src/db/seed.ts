@@ -11,38 +11,33 @@ interface SeedAthleteSpec {
   onboardingCompleted?: boolean;
 }
 
-const VERIN_ATHLETES: SeedAthleteSpec[] = [
-  { legacySqlId: 1, name: "Pablo Pazos", email: "p.pablopazos@gmail.com", squad: "Verin FC", onboardingCompleted: true },
-  { legacySqlId: 2, name: "Miguel Gandara", email: "miguelcelanova@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 3, name: "Iago", email: "rodrigueziago6@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 4, name: "Vilachá", email: "mvilacha98@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 5, name: "Miguel López", email: "miguellopez0065@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 6, name: "Daniel Dos Santos (Bufalo)", email: "danimandin416@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 7, name: "Jorge Aires Blanco (Keyta)", email: "jorgeairesblanco5@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 8, name: "Cristian Salgado", email: "cristiansalgadoverin@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 9, name: "Victor", email: "vitifernandez2008@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 10, name: "Pablo Salgado", email: "pablosalgadoalvar@gmail.com", squad: "RcTraining" },
-  { legacySqlId: 11, name: "Aitor Toro", email: "aitorblancoo55@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 12, name: "Sergio", email: "sergio630748582@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 13, name: "Alejandro", email: "alejandrodapiasanchez@gmail.com", squad: "RcTraining" },
-  { legacySqlId: 14, name: "Adri", email: "paradaferreiraadrian@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 15, name: "Alvarito", email: "alvaroparadaferreira@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 16, name: "Diego Alvarez", email: "dalvarezbarja@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 17, name: "Junior", email: "juniorhuaca97@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 18, name: "Mociño", email: "adrianmocinodecelis@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 19, name: "Enio", email: "eniomagrojunior@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 20, name: "Mellado", email: "alvaromelladogarcia@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 21, name: "Ivan Bousés", email: "fernandezfernandezi30@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 22, name: "Pepi", email: "gargildav@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 23, name: "Borja", email: "boorjaprzzzzz@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 24, name: "Adri Martinez", email: "adrianmartinez130206@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 25, name: "Paulo Rodrigues", email: "pvfaioes2006@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 26, name: "Joao Victor", email: "jvbsjoaovictorbatista12345@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 27, name: "Elias", email: "barrioselias001@gmail.com", squad: "RcTraining" },
-  { legacySqlId: 28, name: "Rogerio Pinto", email: "rogeriopinto823@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 29, name: "Lucas Ventura López", email: "lopesjogador30@gmail.com", squad: "Verin FC" },
-  { legacySqlId: 30, name: "Raúl Toro", email: "rsalgadotoro@gmail.com", squad: "Verin FC" },
+const DEFAULT_PLACEHOLDER_ATHLETES: SeedAthleteSpec[] = [
+  { legacySqlId: 1, name: "Demo Athlete 1", email: "athlete-1@demo.invalid", squad: "Verin FC", onboardingCompleted: true },
+  { legacySqlId: 2, name: "Demo Athlete 2", email: "athlete-2@demo.invalid", squad: "Verin FC" },
+  { legacySqlId: 3, name: "Demo Athlete 3", email: "athlete-3@demo.invalid", squad: "RcTraining" },
 ];
+
+function loadSeedAthletes(): SeedAthleteSpec[] {
+  const raw = process.env.SEED_ROSTER_JSON;
+  if (!raw) return DEFAULT_PLACEHOLDER_ATHLETES;
+  const parsed = JSON.parse(raw) as unknown;
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error("SEED_ROSTER_JSON must be a non-empty JSON array of athlete specs.");
+  }
+  return parsed.map((item, idx) => {
+    const rec = item as Partial<SeedAthleteSpec>;
+    if (!rec.name || !rec.email) {
+      throw new Error(`SEED_ROSTER_JSON entry ${idx} is missing name or email.`);
+    }
+    return {
+      legacySqlId: typeof rec.legacySqlId === "number" ? rec.legacySqlId : idx + 1,
+      name: String(rec.name).trim(),
+      email: String(rec.email).trim().toLowerCase(),
+      squad: rec.squad === "RcTraining" ? "RcTraining" : "Verin FC",
+      onboardingCompleted: Boolean(rec.onboardingCompleted),
+    };
+  });
+}
 
 export async function runSeed(): Promise<void> {
   if (!isDatabaseConfigured()) {
@@ -50,10 +45,15 @@ export async function runSeed(): Promise<void> {
   }
 
   const db = getDb();
-  const seedDemoAccounts = process.env.SEED_DEMO_ACCOUNTS !== "false";
-  const initialPassword =
-    process.env.SEED_DEFAULT_PASSWORD || (seedDemoAccounts ? "password123" : null);
+  const roster = loadSeedAthletes();
+  const seedDemoAccounts =
+    process.env.NODE_ENV !== "production"
+      ? process.env.SEED_DEMO_ACCOUNTS !== "false"
+      : process.env.SEED_DEMO_ACCOUNTS === "true";
+  const initialPassword = process.env.SEED_DEFAULT_PASSWORD?.trim() || null;
   const sharedHash = initialPassword ? hashPasswordScrypt(initialPassword) : null;
+  const coachEmail = (process.env.SEED_COACH_EMAIL || "coach@demo.invalid").trim().toLowerCase();
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || "admin@demo.invalid").trim().toLowerCase();
 
   await db
     .insert(organizations)
@@ -74,14 +74,14 @@ export async function runSeed(): Promise<void> {
     throw new Error("Failed to resolve organization verin-rc after insert.");
   }
 
-  // Single head coach (Emilio Pazos) & club administrator
+  // Head coach & club administrator (set SEED_COACH_EMAIL / SEED_ADMIN_EMAIL / SEED_DEFAULT_PASSWORD via env)
   await db
     .insert(users)
     .values([
       {
         organizationId: org.id,
-        nombre: "Emilio Pazos",
-        email: "pazosseoaneemilio@gmail.com",
+        nombre: process.env.SEED_COACH_NAME?.trim() || "Head Coach",
+        email: coachEmail,
         passwordHash: sharedHash,
         rol: "coach",
         accessStatus: sharedHash ? "active" : "invited",
@@ -91,7 +91,7 @@ export async function runSeed(): Promise<void> {
       {
         organizationId: org.id,
         nombre: "Administrador",
-        email: "admin@coachpro.com",
+        email: adminEmail,
         passwordHash: sharedHash,
         rol: "admin",
         accessStatus: sharedHash ? "active" : "invited",
@@ -101,7 +101,7 @@ export async function runSeed(): Promise<void> {
     ])
     .onConflictDoNothing({ target: users.email });
 
-  for (const athlete of VERIN_ATHLETES) {
+  for (const athlete of roster) {
     await db
       .insert(futbolistas)
       .values({
@@ -122,7 +122,7 @@ export async function runSeed(): Promise<void> {
 
     if (!insertedAthlete) continue;
 
-    // In production (SEED_DEMO_ACCOUNTS=false), athletes start invited with null password until WhatsApp invite claim.
+    // Without SEED_DEFAULT_PASSWORD (or in production), athletes start invited with null password until invite claim.
     const athleteActiveDemo = seedDemoAccounts && Boolean(athlete.onboardingCompleted) && sharedHash;
 
     await db
@@ -154,7 +154,7 @@ export async function runSeed(): Promise<void> {
       .onConflictDoNothing({ target: bonoboCompanion.futbolistaId });
   }
 
-  console.log(`Seeded organization ${org.slug}, Emilio Pazos coach account, and ${VERIN_ATHLETES.length} athletes.`);
+  console.log(`Seeded organization ${org.slug}, coach account, and ${roster.length} athletes.`);
 }
 
 if (typeof require !== "undefined" && require.main === module) {

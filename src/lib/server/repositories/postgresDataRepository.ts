@@ -22,11 +22,25 @@ import {
 import type {
   AthleteProfileUpdateInput,
   CheckInInput,
+  CompanionActionInput,
   CompanionStateSyncInput,
   WorkoutSetInput,
 } from "@/lib/schemas";
 import { sha256Hex, type SessionPayload } from "@/lib/server/authCrypto";
 import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
+import {
+  BONUS_CHEST_MIN_WORKOUT_DAYS,
+  FEED_BANANA_XP,
+  MAX_DAILY_SET_REWARDS,
+  STREAK_FREEZE_COST,
+  WORKOUT_SET_XP,
+  computeLevelFromTotalXp,
+  getCosmeticCost,
+  maxEvolutionStageForLevel,
+  mergeLevelUnlockedCosmetics,
+  resolveServerRewardPolicy,
+  sanitizeCosmeticEquip,
+} from "@/lib/server/companionPolicy";
 import {
   invalidateProgramsCache,
   readProgramsFromCache,
@@ -34,7 +48,7 @@ import {
 } from "@/lib/server/programCache";
 import { INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { calculateEstimated1RM } from "@/lib/utils";
-import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
+import { buildPersonalRecordsFromSets, computeQualifyingWorkoutDates } from "@/lib/workoutAnalytics";
 import type {
   ActiveInjuryEntry,
   CheckIn,
@@ -638,6 +652,54 @@ export async function persistWorkoutSetsToPostgres(params: {
     .onConflictDoNothing()
     .returning();
 
+  if (inserted.length > 0) {
+    try {
+      const todayIso = getMadridTodayIsoDate();
+      const existingTodaySetRewards = await db
+        .select({ id: rewardTransactions.id })
+        .from(rewardTransactions)
+        .where(
+          and(
+            eq(rewardTransactions.futbolistaId, resolved.futbolistaId),
+            like(rewardTransactions.rewardKey, "workout_set:%"),
+            sql`DATE(${rewardTransactions.createdAt} AT TIME ZONE 'Europe/Madrid') = ${todayIso}`
+          )
+        );
+      const remainingDailySlots = Math.max(
+        0,
+        MAX_DAILY_SET_REWARDS - existingTodaySetRewards.length
+      );
+      const setsToReward = inserted.slice(0, remainingDailySlots);
+      if (setsToReward.length > 0) {
+        const rewardInserted = await db
+          .insert(rewardTransactions)
+          .values(
+            setsToReward.map((row) => ({
+              futbolistaId: resolved.futbolistaId,
+              rewardKey: `workout_set:${row.id}`,
+              xpDelta: WORKOUT_SET_XP,
+              bananasDelta: 0,
+              reason: "Logged Workout Set",
+            }))
+          )
+          .onConflictDoNothing({
+            target: [rewardTransactions.futbolistaId, rewardTransactions.rewardKey],
+          })
+          .returning({ xpDelta: rewardTransactions.xpDelta });
+        const totalGrantedXp = rewardInserted.reduce((sum, r) => sum + (r.xpDelta || 0), 0);
+        if (totalGrantedXp > 0) {
+          await adjustCompanionBalanceInDb(resolved.futbolistaId, {
+            xpDelta: totalGrantedXp,
+            bananasDelta: 0,
+            dailyXpDelta: totalGrantedXp,
+          });
+        }
+      }
+    } catch {
+      // Never block workout persistence if reward ledger update encounters a transient error
+    }
+  }
+
   if (inserted.length === valuesToInsert.length) {
     return inserted.map(mapWorkoutRow);
   }
@@ -663,10 +725,32 @@ export async function persistWorkoutSetsToPostgres(params: {
   return canonical.map(mapWorkoutRow);
 }
 
+export interface ServerCompanionStateSnapshot {
+  level: number;
+  xp: number;
+  xpToNextLevel: number;
+  totalXp: number;
+  stage: string;
+  bananaInventory: number;
+  streakFreezeCount: number;
+  snacksFedToday: number;
+  dailyXpToday: number;
+  hasHydratedToday: boolean;
+  claimedBonusChestWeek?: string;
+  unlockedHeadwear: string[];
+  unlockedProps: string[];
+  unlockedThemes: string[];
+  equippedHeadwear: string;
+  equippedProp: string;
+  theme: string;
+}
+
 export interface UndoWorkoutResult {
   deletedCount: number;
   deletedIds: string[];
   idempotentReplay: boolean;
+  reversedXp: number;
+  companion: ServerCompanionStateSnapshot | null;
   telemetry: {
     totalWorkoutsCompleted: number;
     currentStreakDays: number;
@@ -678,9 +762,7 @@ export interface UndoWorkoutResult {
 
 function recomputeTelemetryFromWorkoutRows(rows: typeof workoutSets.$inferSelect[]) {
   const mapped = rows.map(mapWorkoutRow);
-  const distinctDates = Array.from(
-    new Set(mapped.map((s) => (s.completedAt ? s.completedAt.slice(0, 10) : "")).filter(Boolean))
-  ).sort();
+  const distinctDates = computeQualifyingWorkoutDates(mapped);
   const totalWorkoutsCompleted = distinctDates.length;
   const lastWorkoutDate =
     totalWorkoutsCompleted > 0 ? distinctDates[totalWorkoutsCompleted - 1] : "";
@@ -722,6 +804,8 @@ export async function deleteWorkoutSetsFromPostgres(params: {
       deletedCount: 0,
       deletedIds: [],
       idempotentReplay: true,
+      reversedXp: 0,
+      companion: null,
       telemetry: null,
     };
   }
@@ -735,6 +819,8 @@ export async function deleteWorkoutSetsFromPostgres(params: {
       deletedCount: 0,
       deletedIds: [],
       idempotentReplay: true,
+      reversedXp: 0,
+      companion: null,
       telemetry: null,
     };
   }
@@ -750,6 +836,38 @@ export async function deleteWorkoutSetsFromPostgres(params: {
     )
     .returning({ id: workoutSets.id });
 
+  const deletedIds = deleted.map((r) => r.id);
+  let reversedXp = 0;
+  let companionSnapshot: ServerCompanionStateSnapshot | null = null;
+
+  if (deletedIds.length > 0) {
+    const rewardKeys = deletedIds.map((id) => `workout_set:${id}`);
+    // Atomic DELETE ... RETURNING guarantees repeated undos cannot double-subtract XP
+    const removedRewards = await db
+      .delete(rewardTransactions)
+      .where(
+        and(
+          eq(rewardTransactions.futbolistaId, resolved.futbolistaId),
+          inArray(rewardTransactions.rewardKey, rewardKeys)
+        )
+      )
+      .returning({
+        xpDelta: rewardTransactions.xpDelta,
+        bananasDelta: rewardTransactions.bananasDelta,
+      });
+
+    reversedXp = removedRewards.reduce((sum, r) => sum + (r.xpDelta || 0), 0);
+    const reversedBananas = removedRewards.reduce((sum, r) => sum + (r.bananasDelta || 0), 0);
+
+    if (reversedXp > 0 || reversedBananas > 0) {
+      companionSnapshot = await adjustCompanionBalanceInDb(resolved.futbolistaId, {
+        xpDelta: -reversedXp,
+        bananasDelta: -reversedBananas,
+        dailyXpDelta: -reversedXp,
+      });
+    }
+  }
+
   const remainingRows = await db
     .select()
     .from(workoutSets)
@@ -758,9 +876,11 @@ export async function deleteWorkoutSetsFromPostgres(params: {
     .limit(400);
 
   return {
-    deletedCount: deleted.length,
-    deletedIds: deleted.map((r) => r.id),
-    idempotentReplay: deleted.length === 0,
+    deletedCount: deletedIds.length,
+    deletedIds,
+    idempotentReplay: deletedIds.length === 0,
+    reversedXp,
+    companion: companionSnapshot,
     telemetry: recomputeTelemetryFromWorkoutRows(remainingRows),
   };
 }
@@ -1317,146 +1437,71 @@ export async function updateBonoboChatMessageStatusInPostgres(params: {
   return updated.length > 0;
 }
 
-export async function upsertCompanionStateInPostgres(params: {
-  session: SessionPayload;
-  state: CompanionStateSyncInput;
-}): Promise<boolean> {
-  await ensureExtendedBackendSchema();
-  const resolved = await resolveAthleteUuidForPostgres(params.session);
-  if (!resolved) return false;
+function formatCompanionSnapshot(
+  row: typeof bonoboCompanion.$inferSelect
+): ServerCompanionStateSnapshot {
+  const extra =
+    row.extraState && typeof row.extraState === "object"
+      ? (row.extraState as Record<string, unknown>)
+      : {};
+  const todayIso = getMadridTodayIsoDate();
+  const rawTotalXp =
+    typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
+      ? Math.max(row.xp, extra.totalXp)
+      : row.xp;
+  const computed = computeLevelFromTotalXp(rawTotalXp);
+  const unlocks = mergeLevelUnlockedCosmetics(
+    computed.level,
+    Array.isArray(extra.unlockedHeadwear) ? (extra.unlockedHeadwear as string[]) : [],
+    Array.isArray(extra.unlockedProps) ? (extra.unlockedProps as string[]) : [],
+    Array.isArray(extra.unlockedThemes) ? (extra.unlockedThemes as string[]) : []
+  );
+  const lastFedDate = typeof extra.lastFedDate === "string" ? extra.lastFedDate : "";
+  const isSameDay = lastFedDate === todayIso;
 
-  const db = getDb();
-  const hydratedDate = params.state.hasHydratedToday
-    ? new Date().toISOString().slice(0, 10)
-    : null;
-  const stageName =
-    params.state.level >= 7
-      ? "Apex Bonobo"
-      : params.state.level >= 5
-        ? "Super Bonobo"
-        : params.state.level >= 3
-          ? "Iron Ape"
-          : "Rookie";
-
-  const extraState = {
-    xpToNextLevel: params.state.xpToNextLevel ?? 100,
-    totalXp: params.state.totalXp ?? params.state.xp,
-    mood: params.state.mood ?? "happy",
-    mode: params.state.mode ?? "gamified",
-    theme: params.state.theme ?? "jungle",
-    equippedHeadwear: params.state.equippedHeadwear ?? "red_headband",
-    equippedProp: params.state.equippedProp ?? "tiny_dumbbell",
-    unlockedHeadwear: params.state.unlockedHeadwear ?? ["none", "red_headband"],
-    unlockedProps: params.state.unlockedProps ?? ["none", "banana", "tiny_dumbbell"],
-    unlockedThemes: params.state.unlockedThemes ?? ["obsidian", "jungle"],
-    selectedForm: params.state.selectedForm ?? "auto",
-    totalBananasEarned: params.state.totalBananasEarned ?? params.state.bananaInventory,
-    snacksFedToday: params.state.snacksFedToday ?? 0,
-    lastFedDate: params.state.lastFedDate ?? new Date().toISOString().slice(0, 10),
-    waterStreakDays: params.state.waterStreakDays ?? 0,
-    hasHydratedToday: Boolean(params.state.hasHydratedToday),
-    dailyXpToday: params.state.dailyXpToday ?? 0,
-    dailyXpGoal: params.state.dailyXpGoal ?? 80,
-    claimedBonusChestWeek: params.state.claimedBonusChestWeek,
-    completedWorkoutDates: params.state.completedWorkoutDates ?? [],
-    protectedRecoveryDates: params.state.protectedRecoveryDates ?? [],
+  return {
+    level: computed.level,
+    xp: computed.xp,
+    xpToNextLevel: computed.xpToNextLevel,
+    totalXp: computed.totalXp,
+    stage: computed.stage,
+    bananaInventory: Math.max(0, row.platanos),
+    streakFreezeCount: Math.max(0, row.rachaEscudos),
+    snacksFedToday: isSameDay && typeof extra.snacksFedToday === "number" ? Math.max(0, extra.snacksFedToday) : 0,
+    dailyXpToday: isSameDay && typeof extra.dailyXpToday === "number" ? Math.max(0, extra.dailyXpToday) : 0,
+    hasHydratedToday: row.hidratadoFecha === todayIso,
+    ...(typeof extra.claimedBonusChestWeek === "string"
+      ? { claimedBonusChestWeek: extra.claimedBonusChestWeek }
+      : {}),
+    unlockedHeadwear: unlocks.unlockedHeadwear,
+    unlockedProps: unlocks.unlockedProps,
+    unlockedThemes: unlocks.unlockedThemes,
+    equippedHeadwear: sanitizeCosmeticEquip(
+      typeof extra.equippedHeadwear === "string" ? extra.equippedHeadwear : undefined,
+      unlocks.unlockedHeadwear,
+      "red_headband"
+    ),
+    equippedProp: sanitizeCosmeticEquip(
+      typeof extra.equippedProp === "string" ? extra.equippedProp : undefined,
+      unlocks.unlockedProps,
+      "tiny_dumbbell"
+    ),
+    theme: sanitizeCosmeticEquip(
+      typeof extra.theme === "string" ? extra.theme : undefined,
+      unlocks.unlockedThemes,
+      "jungle"
+    ),
   };
-
-  await db
-    .insert(bonoboCompanion)
-    .values({
-      futbolistaId: resolved.futbolistaId,
-      nombre: params.state.name || "Barnaby",
-      nivel: params.state.level,
-      xp: params.state.xp,
-      platanos: params.state.bananaInventory,
-      fase: stageName,
-      rachaEscudos: params.state.streakFreezeCount ?? 0,
-      hidratadoFecha: hydratedDate,
-      extraState,
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: bonoboCompanion.futbolistaId,
-      set: {
-        nombre: params.state.name || "Barnaby",
-        nivel: params.state.level,
-        xp: params.state.xp,
-        platanos: params.state.bananaInventory,
-        fase: stageName,
-        rachaEscudos: params.state.streakFreezeCount ?? 0,
-        hidratadoFecha: hydratedDate,
-        extraState,
-        updatedAt: new Date(),
-      },
-    });
-
-  return true;
 }
 
-export interface GrantCompanionRewardResult {
-  granted: boolean;
-  duplicate: boolean;
-  rewardKey: string;
-  xp: number;
-  level: number;
-  bananaInventory: number;
-}
-
-/**
- * Atomically grants companion XP and bananas at most once per `(futbolista_id, reward_key)`
- * enforced by PostgreSQL unique index `uk_reward_tx_athlete_key`.
- */
-export async function grantCompanionRewardOnceInPostgres(params: {
-  session: SessionPayload;
-  rewardKey: string;
-  xpDelta: number;
-  bananasDelta: number;
-  reason: string;
-}): Promise<GrantCompanionRewardResult | null> {
-  const lowerReason = params.reason.toLowerCase();
-  if (
-    lowerReason.includes("injury") ||
-    lowerReason.includes("pain") ||
-    lowerReason.includes("triage")
-  ) {
-    return {
-      granted: false,
-      duplicate: false,
-      rewardKey: params.rewardKey,
-      xp: 0,
-      level: 1,
-      bananaInventory: 0,
-    };
-  }
-
-  await ensureExtendedBackendSchema();
-  const resolved = await resolveAthleteUuidForPostgres(params.session);
-  if (!resolved) return null;
-
+async function ensureCompanionRowInDb(
+  futbolistaId: string
+): Promise<typeof bonoboCompanion.$inferSelect | null> {
   const db = getDb();
-  const safeKey = params.rewardKey.trim().slice(0, 140);
-  const safeXp = Math.max(0, Math.min(100, Math.round(params.xpDelta)));
-  const safeBananas = Math.max(0, Math.min(5, Math.round(params.bananasDelta)));
-
-  const inserted = await db
-    .insert(rewardTransactions)
-    .values({
-      futbolistaId: resolved.futbolistaId,
-      rewardKey: safeKey,
-      xpDelta: safeXp,
-      bananasDelta: safeBananas,
-      reason: params.reason.trim().slice(0, 80),
-    })
-    .onConflictDoNothing({
-      target: [rewardTransactions.futbolistaId, rewardTransactions.rewardKey],
-    })
-    .returning({ id: rewardTransactions.id });
-
   await db
     .insert(bonoboCompanion)
     .values({
-      futbolistaId: resolved.futbolistaId,
+      futbolistaId,
       nombre: "Barnaby",
       nivel: 1,
       xp: 0,
@@ -1466,72 +1511,146 @@ export async function grantCompanionRewardOnceInPostgres(params: {
     })
     .onConflictDoNothing({ target: bonoboCompanion.futbolistaId });
 
-  const [companionRow] = await db
+  const [row] = await db
     .select()
     .from(bonoboCompanion)
-    .where(eq(bonoboCompanion.futbolistaId, resolved.futbolistaId))
+    .where(eq(bonoboCompanion.futbolistaId, futbolistaId))
     .limit(1);
 
-  if (!companionRow) {
-    return null;
-  }
+  return row ?? null;
+}
 
-  if (inserted.length === 0) {
-    return {
-      granted: false,
-      duplicate: true,
-      rewardKey: safeKey,
-      xp: companionRow.xp,
-      level: companionRow.nivel,
-      bananaInventory: companionRow.platanos,
-    };
+async function adjustCompanionBalanceInDb(
+  futbolistaId: string,
+  delta: {
+    xpDelta: number;
+    bananasDelta: number;
+    dailyXpDelta?: number;
+    extraPatch?: Record<string, unknown>;
+    hydratedDate?: string;
+    skipBananaIncrement?: boolean;
   }
+): Promise<ServerCompanionStateSnapshot | null> {
+  const db = getDb();
+  const row = await ensureCompanionRowInDb(futbolistaId);
+  if (!row) return null;
 
   const prevExtra =
-    companionRow.extraState && typeof companionRow.extraState === "object"
-      ? (companionRow.extraState as Record<string, unknown>)
+    row.extraState && typeof row.extraState === "object"
+      ? (row.extraState as Record<string, unknown>)
       : {};
+  const todayIso = getMadridTodayIsoDate();
+  const isSameDay = prevExtra.lastFedDate === todayIso;
+  const prevTotalXp =
+    typeof prevExtra.totalXp === "number" && Number.isFinite(prevExtra.totalXp)
+      ? Math.max(row.xp, prevExtra.totalXp)
+      : row.xp;
+  const computed = computeLevelFromTotalXp(prevTotalXp + delta.xpDelta);
+  const unlocks = mergeLevelUnlockedCosmetics(
+    computed.level,
+    Array.isArray(prevExtra.unlockedHeadwear) ? (prevExtra.unlockedHeadwear as string[]) : [],
+    Array.isArray(prevExtra.unlockedProps) ? (prevExtra.unlockedProps as string[]) : [],
+    Array.isArray(prevExtra.unlockedThemes) ? (prevExtra.unlockedThemes as string[]) : []
+  );
+  const prevDailyXp =
+    isSameDay && typeof prevExtra.dailyXpToday === "number" ? prevExtra.dailyXpToday : 0;
+  const nextDailyXp = Math.max(0, prevDailyXp + (delta.dailyXpDelta ?? 0));
+  const prevTotalBananas =
+    typeof prevExtra.totalBananasEarned === "number" ? prevExtra.totalBananasEarned : row.platanos;
+  const nextTotalBananas =
+    delta.bananasDelta > 0 ? prevTotalBananas + delta.bananasDelta : prevTotalBananas;
 
-  let nextXp = companionRow.xp + safeXp;
-  let nextLevel = companionRow.nivel;
-  let xpToNext =
-    typeof prevExtra.xpToNextLevel === "number" && prevExtra.xpToNextLevel >= 1
-      ? prevExtra.xpToNextLevel
-      : 100;
-
-  while (nextXp >= xpToNext) {
-    nextXp -= xpToNext;
-    nextLevel += 1;
-    xpToNext = Math.round(xpToNext * 1.25);
-  }
-
-  const stageName =
-    nextLevel >= 7
-      ? "Apex Bonobo"
-      : nextLevel >= 5
-        ? "Super Bonobo"
-        : nextLevel >= 3
-          ? "Iron Ape"
-          : "Rookie";
-
-  const nextExtra = {
+  const nextExtra: Record<string, unknown> = {
     ...prevExtra,
-    xpToNextLevel: xpToNext,
-    totalXp:
-      (typeof prevExtra.totalXp === "number" ? prevExtra.totalXp : companionRow.xp) + safeXp,
-    totalBananasEarned:
-      (typeof prevExtra.totalBananasEarned === "number"
-        ? prevExtra.totalBananasEarned
-        : companionRow.platanos) + safeBananas,
+    ...delta.extraPatch,
+    xpToNextLevel: computed.xpToNextLevel,
+    totalXp: computed.totalXp,
+    totalBananasEarned: nextTotalBananas,
+    dailyXpToday: nextDailyXp,
+    lastFedDate: todayIso,
+    unlockedHeadwear: unlocks.unlockedHeadwear,
+    unlockedProps: unlocks.unlockedProps,
+    unlockedThemes: unlocks.unlockedThemes,
   };
 
   const [updated] = await db
     .update(bonoboCompanion)
     .set({
-      nivel: nextLevel,
-      xp: nextXp,
-      platanos: sql`GREATEST(0, ${bonoboCompanion.platanos} + ${safeBananas})`,
-      fase: stageName,
+      nivel: computed.level,
+      xp: computed.xp,
+      ...(delta.skipBananaIncrement
+        ? {}
+        : { platanos: sql`GREATEST(0, ${bonoboCompanion.platanos} + ${delta.bananasDelta})` }),
+      fase: computed.stage,
+      ...(delta.hydratedDate ? { hidratadoFecha: delta.hydratedDate } : {}),
+      extraState: nextExtra,
+      updatedAt: new Date(),
+    })
+    .where(eq(bonoboCompanion.futbolistaId, futbolistaId))
+    .returning();
+
+  return updated ? formatCompanionSnapshot(updated) : null;
+}
+
+/**
+ * Persists strictly non-economic companion cosmetic/display preferences.
+ * Browser-supplied XP, levels, bananas, shields, unlocks, and dates are ignored.
+ */
+export async function upsertCompanionStateInPostgres(params: {
+  session: SessionPayload;
+  state: CompanionStateSyncInput;
+}): Promise<{ persisted: boolean; companion: ServerCompanionStateSnapshot | null }> {
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(params.session);
+  if (!resolved) return { persisted: false, companion: null };
+
+  const existing = await ensureCompanionRowInDb(resolved.futbolistaId);
+  if (!existing) return { persisted: false, companion: null };
+
+  const currentSnapshot = formatCompanionSnapshot(existing);
+  const prevExtra =
+    existing.extraState && typeof existing.extraState === "object"
+      ? (existing.extraState as Record<string, unknown>)
+      : {};
+  const maxStage = maxEvolutionStageForLevel(currentSnapshot.level);
+  const requestedForm = params.state.selectedForm;
+  const safeSelectedForm =
+    requestedForm === "auto" || (typeof requestedForm === "number" && requestedForm <= maxStage)
+      ? requestedForm
+      : prevExtra.selectedForm ?? "auto";
+
+  const nextExtra: Record<string, unknown> = {
+    ...prevExtra,
+    xpToNextLevel: currentSnapshot.xpToNextLevel,
+    totalXp: currentSnapshot.totalXp,
+    mood: params.state.mood ?? (typeof prevExtra.mood === "string" ? prevExtra.mood : "happy"),
+    mode: params.state.mode ?? (prevExtra.mode === "pro_minimalist" ? "pro_minimalist" : "gamified"),
+    theme: sanitizeCosmeticEquip(
+      params.state.theme,
+      currentSnapshot.unlockedThemes,
+      currentSnapshot.theme
+    ),
+    equippedHeadwear: sanitizeCosmeticEquip(
+      params.state.equippedHeadwear,
+      currentSnapshot.unlockedHeadwear,
+      currentSnapshot.equippedHeadwear
+    ),
+    equippedProp: sanitizeCosmeticEquip(
+      params.state.equippedProp,
+      currentSnapshot.unlockedProps,
+      currentSnapshot.equippedProp
+    ),
+    unlockedHeadwear: currentSnapshot.unlockedHeadwear,
+    unlockedProps: currentSnapshot.unlockedProps,
+    unlockedThemes: currentSnapshot.unlockedThemes,
+    selectedForm: safeSelectedForm,
+  };
+
+  const db = getDb();
+  const [updated] = await db
+    .update(bonoboCompanion)
+    .set({
+      nombre: params.state.name || existing.nombre || "Barnaby",
       extraState: nextExtra,
       updatedAt: new Date(),
     })
@@ -1539,11 +1658,412 @@ export async function grantCompanionRewardOnceInPostgres(params: {
     .returning();
 
   return {
+    persisted: Boolean(updated),
+    companion: updated ? formatCompanionSnapshot(updated) : currentSnapshot,
+  };
+}
+
+export interface CompanionActionResult {
+  ok: boolean;
+  code: string;
+  message: string;
+  companion: ServerCompanionStateSnapshot | null;
+}
+
+/**
+ * Performs server-authoritative banana spending (`feed_banana`, `buy_streak_freeze`, `unlock_cosmetic`)
+ * using atomic conditional SQL updates (`WHERE platanos >= cost`) so balances can never go negative
+ * or be forged by the browser.
+ */
+export async function applyCompanionActionInPostgres(params: {
+  session: SessionPayload;
+  input: CompanionActionInput;
+}): Promise<CompanionActionResult> {
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(params.session);
+  if (!resolved) {
+    return { ok: false, code: "ATHLETE_NOT_FOUND", message: "Athlete companion profile not found.", companion: null };
+  }
+
+  const db = getDb();
+  const existing = await ensureCompanionRowInDb(resolved.futbolistaId);
+  if (!existing) {
+    return { ok: false, code: "ATHLETE_NOT_FOUND", message: "Athlete companion profile not found.", companion: null };
+  }
+
+  const current = formatCompanionSnapshot(existing);
+  const prevExtra =
+    existing.extraState && typeof existing.extraState === "object"
+      ? (existing.extraState as Record<string, unknown>)
+      : {};
+  const todayIso = getMadridTodayIsoDate();
+
+  if (params.input.action === "feed_banana") {
+    const deducted = await db
+      .update(bonoboCompanion)
+      .set({
+        platanos: sql`${bonoboCompanion.platanos} - 1`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bonoboCompanion.futbolistaId, resolved.futbolistaId), sql`${bonoboCompanion.platanos} >= 1`))
+      .returning({ futbolistaId: bonoboCompanion.futbolistaId });
+
+    if (deducted.length === 0) {
+      return { ok: false, code: "INSUFFICIENT_BANANAS", message: "No bananas in stash.", companion: current };
+    }
+
+    const updatedSnap = await adjustCompanionBalanceInDb(resolved.futbolistaId, {
+      xpDelta: FEED_BANANA_XP,
+      bananasDelta: 0,
+      dailyXpDelta: FEED_BANANA_XP,
+      skipBananaIncrement: true,
+      extraPatch: {
+        snacksFedToday: current.snacksFedToday + 1,
+        lastFedDate: todayIso,
+        mood: "pumped",
+      },
+    });
+    return { ok: true, code: "OK", message: "Fed banana", companion: updatedSnap };
+  }
+
+  if (params.input.action === "buy_streak_freeze") {
+    const [updated] = await db
+      .update(bonoboCompanion)
+      .set({
+        platanos: sql`${bonoboCompanion.platanos} - ${STREAK_FREEZE_COST}`,
+        rachaEscudos: sql`${bonoboCompanion.rachaEscudos} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(bonoboCompanion.futbolistaId, resolved.futbolistaId),
+          sql`${bonoboCompanion.platanos} >= ${STREAK_FREEZE_COST}`
+        )
+      )
+      .returning();
+
+    if (!updated) {
+      return {
+        ok: false,
+        code: "INSUFFICIENT_BANANAS",
+        message: `Need ${STREAK_FREEZE_COST} bananas for a Streak Freeze shield.`,
+        companion: current,
+      };
+    }
+    return { ok: true, code: "OK", message: "Streak Freeze purchased", companion: formatCompanionSnapshot(updated) };
+  }
+
+  // unlock_cosmetic
+  const { kind, itemId } = params.input;
+  const cost = getCosmeticCost(kind, itemId);
+  if (cost === null) {
+    return { ok: false, code: "INVALID_ITEM", message: "Unknown cosmetic item.", companion: current };
+  }
+
+  const alreadyOwned =
+    kind === "headwear"
+      ? current.unlockedHeadwear.includes(itemId)
+      : kind === "prop"
+        ? current.unlockedProps.includes(itemId)
+        : current.unlockedThemes.includes(itemId);
+
+  if (!alreadyOwned && cost > 0) {
+    const deducted = await db
+      .update(bonoboCompanion)
+      .set({
+        platanos: sql`${bonoboCompanion.platanos} - ${cost}`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bonoboCompanion.futbolistaId, resolved.futbolistaId), sql`${bonoboCompanion.platanos} >= ${cost}`))
+      .returning({ futbolistaId: bonoboCompanion.futbolistaId });
+
+    if (deducted.length === 0) {
+      return {
+        ok: false,
+        code: "INSUFFICIENT_BANANAS",
+        message: `Need ${cost} bananas to unlock.`,
+        companion: current,
+      };
+    }
+  }
+
+  const nextUnlockedHeadwear =
+    kind === "headwear" && !alreadyOwned
+      ? [...current.unlockedHeadwear, itemId]
+      : current.unlockedHeadwear;
+  const nextUnlockedProps =
+    kind === "prop" && !alreadyOwned ? [...current.unlockedProps, itemId] : current.unlockedProps;
+  const nextUnlockedThemes =
+    kind === "theme" && !alreadyOwned
+      ? [...current.unlockedThemes, itemId]
+      : current.unlockedThemes;
+
+  const [updated] = await db
+    .update(bonoboCompanion)
+    .set({
+      extraState: {
+        ...prevExtra,
+        unlockedHeadwear: nextUnlockedHeadwear,
+        unlockedProps: nextUnlockedProps,
+        unlockedThemes: nextUnlockedThemes,
+        equippedHeadwear: kind === "headwear" ? itemId : current.equippedHeadwear,
+        equippedProp: kind === "prop" ? itemId : current.equippedProp,
+        theme: kind === "theme" ? itemId : current.theme,
+        mood: alreadyOwned ? (typeof prevExtra.mood === "string" ? prevExtra.mood : "happy") : "happy",
+      },
+      updatedAt: new Date(),
+    })
+    .where(eq(bonoboCompanion.futbolistaId, resolved.futbolistaId))
+    .returning();
+
+  return {
+    ok: true,
+    code: "OK",
+    message: alreadyOwned ? "Cosmetic equipped" : "Cosmetic unlocked",
+    companion: updated ? formatCompanionSnapshot(updated) : current,
+  };
+}
+
+export interface GrantCompanionRewardResult {
+  granted: boolean;
+  duplicate: boolean;
+  invalidKey?: boolean;
+  preconditionFailed?: boolean;
+  rewardKey: string;
+  xp: number;
+  level: number;
+  bananaInventory: number;
+  companion?: ServerCompanionStateSnapshot | null;
+}
+
+/**
+ * Atomically grants server-determined companion XP and bananas strictly from an allowlisted
+ * `rewardKey` after verifying real Postgres preconditions. Client `xpDelta`/`bananasDelta`/`reason`
+ * values are intentionally ignored.
+ */
+export async function grantCompanionRewardOnceInPostgres(params: {
+  session: SessionPayload;
+  rewardKey: string;
+}): Promise<GrantCompanionRewardResult | null> {
+  const policy = resolveServerRewardPolicy(params.rewardKey);
+  if (!policy) {
+    return {
+      granted: false,
+      duplicate: false,
+      invalidKey: true,
+      rewardKey: params.rewardKey.trim().slice(0, 140),
+      xp: 0,
+      level: 1,
+      bananaInventory: 0,
+      companion: null,
+    };
+  }
+
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(params.session);
+  if (!resolved) return null;
+
+  const db = getDb();
+  const existingRow = await ensureCompanionRowInDb(resolved.futbolistaId);
+  if (!existingRow) return null;
+  const currentSnap = formatCompanionSnapshot(existingRow);
+
+  // Verify real database preconditions per reward type
+  if (policy.type === "workout_complete") {
+    const setsOnDate = await db
+      .select({ id: workoutSets.id })
+      .from(workoutSets)
+      .where(
+        and(
+          eq(workoutSets.futbolistaId, resolved.futbolistaId),
+          sql`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid') = ${policy.date}`
+        )
+      )
+      .limit(1);
+    if (setsOnDate.length === 0) {
+      return {
+        granted: false,
+        duplicate: false,
+        preconditionFailed: true,
+        rewardKey: policy.rewardKey,
+        xp: currentSnap.xp,
+        level: currentSnap.level,
+        bananaInventory: currentSnap.bananaInventory,
+        companion: currentSnap,
+      };
+    }
+  } else if (policy.type === "daily_checkin") {
+    const healthyCheckIn = await db
+      .select({ id: atletaCheckins.id })
+      .from(atletaCheckins)
+      .where(
+        and(
+          eq(atletaCheckins.futbolistaId, resolved.futbolistaId),
+          eq(atletaCheckins.fecha, policy.date),
+          eq(atletaCheckins.hasInjury, false)
+        )
+      )
+      .limit(1);
+    if (healthyCheckIn.length === 0) {
+      return {
+        granted: false,
+        duplicate: false,
+        preconditionFailed: true,
+        rewardKey: policy.rewardKey,
+        xp: currentSnap.xp,
+        level: currentSnap.level,
+        bananaInventory: currentSnap.bananaInventory,
+        companion: currentSnap,
+      };
+    }
+  } else if (policy.type === "bonus_chest") {
+    const distinctDateRows = await db
+      .select({
+        day: sql<string>`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')::text`,
+      })
+      .from(workoutSets)
+      .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
+      .groupBy(sql`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')`)
+      .limit(BONUS_CHEST_MIN_WORKOUT_DAYS);
+    const recentChestRows = await db
+      .select({ id: rewardTransactions.id })
+      .from(rewardTransactions)
+      .where(
+        and(
+          eq(rewardTransactions.futbolistaId, resolved.futbolistaId),
+          like(rewardTransactions.rewardKey, "bonus_chest:%"),
+          sql`${rewardTransactions.createdAt} >= NOW() - INTERVAL '6 days'`
+        )
+      )
+      .limit(1);
+    if (distinctDateRows.length < BONUS_CHEST_MIN_WORKOUT_DAYS || recentChestRows.length > 0) {
+      return {
+        granted: false,
+        duplicate: recentChestRows.length > 0,
+        preconditionFailed: distinctDateRows.length < BONUS_CHEST_MIN_WORKOUT_DAYS,
+        rewardKey: policy.rewardKey,
+        xp: currentSnap.xp,
+        level: currentSnap.level,
+        bananaInventory: currentSnap.bananaInventory,
+        companion: currentSnap,
+      };
+    }
+  }
+
+  const inserted = await db
+    .insert(rewardTransactions)
+    .values({
+      futbolistaId: resolved.futbolistaId,
+      rewardKey: policy.rewardKey,
+      xpDelta: policy.xp,
+      bananasDelta: policy.bananas,
+      reason: policy.reason,
+    })
+    .onConflictDoNothing({
+      target: [rewardTransactions.futbolistaId, rewardTransactions.rewardKey],
+    })
+    .returning({ id: rewardTransactions.id });
+
+  if (inserted.length === 0) {
+    return {
+      granted: false,
+      duplicate: true,
+      rewardKey: policy.rewardKey,
+      xp: currentSnap.xp,
+      level: currentSnap.level,
+      bananaInventory: currentSnap.bananaInventory,
+      companion: currentSnap,
+    };
+  }
+
+  const updatedSnap = await adjustCompanionBalanceInDb(resolved.futbolistaId, {
+    xpDelta: policy.xp,
+    bananasDelta: policy.bananas,
+    dailyXpDelta: policy.xp,
+    ...(policy.type === "hydration" ? { hydratedDate: policy.date } : {}),
+    ...(policy.type === "bonus_chest"
+      ? { extraPatch: { claimedBonusChestWeek: policy.date } }
+      : {}),
+  });
+
+  const finalSnap = updatedSnap || currentSnap;
+  return {
     granted: true,
     duplicate: false,
-    rewardKey: safeKey,
-    xp: updated?.xp ?? nextXp,
-    level: updated?.nivel ?? nextLevel,
-    bananaInventory: updated?.platanos ?? companionRow.platanos + safeBananas,
+    rewardKey: policy.rewardKey,
+    xp: finalSnap.xp,
+    level: finalSnap.level,
+    bananaInventory: finalSnap.bananaInventory,
+    companion: finalSnap,
   };
+}
+
+export async function updateWorkoutSetInPostgres(params: {
+  session: SessionPayload;
+  requestedAthleteId?: string;
+  setId: string;
+  completedWeightKg?: number;
+  completedReps?: number;
+  rpe?: number;
+}): Promise<WorkoutSet | null> {
+  if (!UUID_RE.test(params.setId)) return null;
+  await ensureExtendedBackendSchema();
+  const resolved = await resolveAthleteUuidForPostgres(
+    params.session,
+    params.requestedAthleteId
+  );
+  if (!resolved) return null;
+
+  const patch: Partial<typeof workoutSets.$inferInsert> = {};
+  if (typeof params.completedWeightKg === "number" && Number.isFinite(params.completedWeightKg)) {
+    patch.completedWeightKg = String(Math.max(0, Math.min(1000, params.completedWeightKg)));
+  }
+  if (typeof params.completedReps === "number" && Number.isFinite(params.completedReps)) {
+    patch.completedReps = Math.max(0, Math.min(500, Math.round(params.completedReps)));
+  }
+  if (typeof params.rpe === "number" && Number.isFinite(params.rpe)) {
+    patch.rpe = String(Math.max(1, Math.min(10, params.rpe)));
+  }
+  if (Object.keys(patch).length === 0) return null;
+
+  const db = getDb();
+  const [updated] = await db
+    .update(workoutSets)
+    .set(patch)
+    .where(
+      and(
+        eq(workoutSets.id, params.setId),
+        eq(workoutSets.futbolistaId, resolved.futbolistaId)
+      )
+    )
+    .returning();
+
+  return updated ? mapWorkoutRow(updated) : null;
+}
+
+export async function deleteChatMessageInPostgres(params: {
+  session: SessionPayload;
+  messageId: string;
+}): Promise<{ deleted: boolean; deletedId: string }> {
+  if (!UUID_RE.test(params.messageId)) {
+    return { deleted: false, deletedId: params.messageId };
+  }
+  await ensureExtendedBackendSchema();
+  const userUuid = await resolveUserUuidForPostgres(params.session);
+  if (!userUuid) {
+    return { deleted: false, deletedId: params.messageId };
+  }
+
+  const db = getDb();
+  const deleted = await db
+    .delete(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.id, params.messageId),
+        eq(chatMessages.senderUserId, userUuid)
+      )
+    )
+    .returning({ id: chatMessages.id });
+
+  return { deleted: deleted.length > 0, deletedId: params.messageId };
 }

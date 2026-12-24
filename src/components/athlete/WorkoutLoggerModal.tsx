@@ -47,6 +47,7 @@ import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import { useScreenWakeLock } from "@/lib/wakeLock";
 import { useVisualViewportModalBox } from "@/lib/useVisualViewportModalBox";
 import { useLanguage } from "@/lib/i18n";
+import { useWeightUnit } from "@/lib/useWeightUnit";
 
 const WORKOUT_LOGGER_DRAFT_KEY = "coachpro_draft_workout_logger_v1";
 
@@ -90,7 +91,7 @@ export function WorkoutLoggerModal({
   initialExerciseId,
   initialMode = "batch"
 }: WorkoutLoggerModalProps) {
-  const { state, addWorkoutSets, removeWorkoutSets, completeWorkoutSession } = useAuth();
+  const { state, currentUser, addWorkoutSets, removeWorkoutSets, completeWorkoutSession } = useAuth();
   const { locale, isEs, tx } = useLanguage();
   const { session, prescriptions } = resolveActiveSessionContext(state);
   const exercises = state.exercises || [];
@@ -119,7 +120,7 @@ export function WorkoutLoggerModal({
 
   // Logging values
   const [weight, setWeight] = useState<number>(0);
-  const [weightUnit, setWeightUnit] = useState<"kg" | "lbs">("kg");
+  const [weightUnit, setWeightUnit] = useWeightUnit(currentUser?.id);
   const [isWeightSkipped, setIsWeightSkipped] = useState<boolean>(false);
   const [reps, setReps] = useState<number>(10);
   const [minutes, setMinutes] = useState<number>(1);

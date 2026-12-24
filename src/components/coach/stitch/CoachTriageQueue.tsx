@@ -12,6 +12,7 @@ import {
   Eye,
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { compareAthletesByUrgency, getAthleteUrgency } from "@/lib/coachUrgency";
 
 interface CoachTriageQueueProps {
   onSelectAthlete: (athlete: AthleteProfile) => void;
@@ -34,16 +35,8 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
   const [deloadApplied, setDeloadApplied] = useState(false);
 
   const activeProgram = state.programs[0];
-  const sorted = [...(state.athletes || [])].sort(
-    (a, b) => (a.priorityRank || 99) - (b.priorityRank || 99)
-  );
-  const flaggedAthletes = sorted.filter(
-    (a) =>
-      a.injuryStatus?.hasInjury ||
-      a.fatigueLevel === "high" ||
-      a.fatigueLevel === "severe" ||
-      (a.readinessScore > 0 && a.readinessScore <= 5)
-  );
+  const sorted = [...(state.athletes || [])].sort(compareAthletesByUrgency);
+  const flaggedAthletes = sorted.filter((a) => getAthleteUrgency(a).isFlagged);
   const p1Athlete = flaggedAthletes[0];
   const p2Athlete = flaggedAthletes[1];
   const p3Athlete = sorted.find((a) => a.id !== p1Athlete?.id && a.id !== p2Athlete?.id);

@@ -56,7 +56,11 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
               <Moon className="w-3.5 h-3.5 text-brand" />
             </div>
             <div className="text-xl font-bold text-foreground tabular-nums mt-1">{avgSleepDisplay}</div>
-            <div className="text-[10px] text-muted-foreground mt-0.5">Target: 8.0+ hrs</div>
+            <div className="text-[10px] text-muted-foreground mt-0.5">
+              {sleepEntries.length > 0
+                ? `Based on ${sleepEntries.length} of ${athletes.length} check-ins`
+                : "No sleep check-ins yet"}
+            </div>
           </div>
 
           <div className="p-3 rounded-lg bg-secondary/50 border border-border">
@@ -65,7 +69,11 @@ export function RosterSleepRecoveryCard({ onSelectAthlete, onOpenMessage }: Rost
               <Zap className="w-3.5 h-3.5 text-warning" />
             </div>
             <div className="text-xl font-bold text-foreground tabular-nums mt-1">{avgReadinessDisplay}</div>
-            <div className="text-[10px] text-muted-foreground mt-0.5">Roster average</div>
+            <div className="text-[10px] text-muted-foreground mt-0.5">
+              {readinessEntries.length > 0
+                ? `Based on ${readinessEntries.length} of ${athletes.length} check-ins`
+                : "No readiness check-ins yet"}
+            </div>
           </div>
 
           <div className="p-3 rounded-lg bg-secondary/50 border border-border">

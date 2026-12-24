@@ -1,7 +1,9 @@
+import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
-import { isDatabaseConfigured } from "@/db";
+import { getDb, isDatabaseConfigured } from "@/db";
+import { futbolistas } from "@/db/schema";
 import { createProgramInputSchema } from "@/lib/schemas";
 import { isCoachEmilio } from "@/lib/server/authVault";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
@@ -10,7 +12,7 @@ import {
   fetchProgramsFromPostgres,
   upsertProgramInPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
-import { INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
+import { INITIAL_ATHLETES, INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { localBackendAdapter } from "@/services/localBackendAdapter";
 import type { Program, ProgramDay, User, WeekdayKey } from "@/types";
 
@@ -63,11 +65,37 @@ export const GET = withApiHandler(
 
     if (isDatabaseConfigured()) {
       const programs = await fetchProgramsFromPostgres();
+      if (session.role === "athlete") {
+        let assignedProgramId: string | undefined;
+        if (session.athleteId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session.athleteId)) {
+          const [ath] = await getDb()
+            .select({ assignedProgramId: futbolistas.assignedProgramId })
+            .from(futbolistas)
+            .where(eq(futbolistas.id, session.athleteId))
+            .limit(1);
+          assignedProgramId = ath?.assignedProgramId;
+        }
+        const assigned = assignedProgramId
+          ? programs.filter((p) => p.id === assignedProgramId)
+          : [];
+        return apiSuccess(assigned, requestId, startTime);
+      }
       return apiSuccess(programs, requestId, startTime);
     }
 
     const result = await localBackendAdapter.program.getPrograms();
     const programs = result.data && result.data.length > 0 ? result.data : INITIAL_PROGRAMS;
+    if (session.role === "athlete") {
+      const matched = INITIAL_ATHLETES.find(
+        (a) =>
+          (session.athleteId && a.id === session.athleteId) ||
+          a.name.toLowerCase() === session.name.toLowerCase()
+      );
+      const assigned = matched
+        ? programs.filter((p) => p.id === matched.assignedProgramId)
+        : [];
+      return apiSuccess(assigned, requestId, startTime);
+    }
     return apiSuccess(programs, requestId, startTime);
   },
   {

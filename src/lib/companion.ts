@@ -156,11 +156,45 @@ const STORAGE_KEY = "coachpro_bonobo_state";
 
 let inMemoryCompanionState: CompanionState | null = null;
 let companionServerSyncHandler: ((state: CompanionState) => void) | null = null;
+let companionRewardHandler: ((rewardKey: string) => void) | null = null;
+let companionActionHandler:
+  | ((
+      action:
+        | { action: "feed_banana" }
+        | { action: "buy_streak_freeze" }
+        | { action: "unlock_cosmetic"; kind: "headwear" | "prop" | "theme"; itemId: string }
+    ) => void)
+  | null = null;
 
 export function registerCompanionSyncHandler(
   handler: ((state: CompanionState) => void) | null
 ): void {
   companionServerSyncHandler = handler;
+}
+
+export function registerCompanionEconomyHandlers(handlers: {
+  claimReward: ((rewardKey: string) => void) | null;
+  performAction: typeof companionActionHandler;
+}): void {
+  companionRewardHandler = handlers.claimReward;
+  companionActionHandler = handlers.performAction;
+}
+
+export function notifyServerCompanionReward(rewardKey: string): void {
+  if (companionRewardHandler) {
+    companionRewardHandler(rewardKey);
+  }
+}
+
+export function notifyServerCompanionAction(
+  action:
+    | { action: "feed_banana" }
+    | { action: "buy_streak_freeze" }
+    | { action: "unlock_cosmetic"; kind: "headwear" | "prop" | "theme"; itemId: string }
+): void {
+  if (companionActionHandler) {
+    companionActionHandler(action);
+  }
 }
 
 export function clearCompanionState(): void {
@@ -334,7 +368,8 @@ export function feedBananaToCompanion(): FeedBananaResult {
     lastFedDate: getTodayIsoDate(),
   };
 
-  saveCompanionState(finalState);
+  saveCompanionState(finalState, { skipServerSync: true });
+  notifyServerCompanionAction({ action: "feed_banana" });
 
   return {
     success: true,
@@ -467,7 +502,8 @@ export function buyStreakFreezeWithBananas(cost: number = 3): {
     streakFreezeCount: (current.streakFreezeCount || 0) + 1,
     mood: "happy",
   };
-  saveCompanionState(updated);
+  saveCompanionState(updated, { skipServerSync: true });
+  notifyServerCompanionAction({ action: "buy_streak_freeze" });
   return { success: true, state: updated };
 }
 
@@ -483,15 +519,84 @@ export function recordCompletedWorkoutDate(isoDate: string = getTodayIsoDate()):
   return updated;
 }
 
-/**
- * Reconciles canonical Postgres ledger XP and banana balances into client companion state
- * after atomic `POST /api/companion/reward` calls without looping a duplicate state sync.
- */
-export function applyServerCompanionRewardSnapshot(snapshot: {
+export interface ServerCompanionSnapshot {
   xp?: number;
+  xpToNextLevel?: number;
+  totalXp?: number;
   bananaInventory?: number;
   level?: number;
-}): CompanionState {
+  streakFreezeCount?: number;
+  snacksFedToday?: number;
+  dailyXpToday?: number;
+  hasHydratedToday?: boolean;
+  claimedBonusChestWeek?: string;
+  unlockedHeadwear?: CompanionHeadwear[];
+  unlockedProps?: CompanionProp[];
+  unlockedThemes?: CompanionTheme[];
+  equippedHeadwear?: CompanionHeadwear;
+  equippedProp?: CompanionProp;
+  theme?: CompanionTheme;
+}
+
+export function subtractCompanionXp(amount: number, _reason?: string): FeedResult {
+  void _reason;
+  const current = loadCompanionState();
+  const safeAmount = Math.max(0, Math.round(Number.isFinite(amount) ? amount : 0));
+  if (safeAmount <= 0 || current.mode === "pro_minimalist") {
+    return {
+      state: current,
+      leveledUp: false,
+      newLevel: current.level,
+      xpAdded: 0,
+    };
+  }
+
+  const nextTotalXp = Math.max(0, (current.totalXp || current.xp || 0) - safeAmount);
+  let remaining = nextTotalXp;
+  let level = 1;
+  let xpToNextLevel = 100;
+  while (remaining >= xpToNextLevel && level < 99) {
+    remaining -= xpToNextLevel;
+    level += 1;
+    xpToNextLevel = Math.round(xpToNextLevel * 1.25);
+  }
+
+  const nextDailyXp = Math.max(0, (current.dailyXpToday || 0) - safeAmount);
+  const previousStage = getEvolutionStage(current.level).stage;
+  const newStage = getEvolutionStage(level).stage;
+
+  const updated: CompanionState = {
+    ...current,
+    level,
+    xp: remaining,
+    xpToNextLevel,
+    totalXp: nextTotalXp,
+    dailyXpToday: nextDailyXp,
+    selectedForm:
+      current.selectedForm && current.selectedForm !== "auto" && current.selectedForm > newStage
+        ? newStage
+        : current.selectedForm,
+  };
+
+  saveCompanionState(updated, { skipServerSync: true });
+  return {
+    state: updated,
+    leveledUp: false,
+    newLevel: level,
+    xpAdded: -Math.min(safeAmount, current.totalXp || current.xp || 0),
+    evolved: newStage !== previousStage,
+    previousStage,
+    newStage,
+  };
+}
+
+/**
+ * Reconciles canonical Postgres ledger XP and banana balances into client companion state
+ * after atomic server reward/spend/undo calls without looping a duplicate state sync.
+ */
+export function applyServerCompanionRewardSnapshot(
+  snapshot: ServerCompanionSnapshot
+): CompanionState {
   const current = loadCompanionState();
   const nextBananas =
     typeof snapshot.bananaInventory === "number" && Number.isFinite(snapshot.bananaInventory)
@@ -505,21 +610,55 @@ export function applyServerCompanionRewardSnapshot(snapshot: {
     typeof snapshot.level === "number" && Number.isFinite(snapshot.level)
       ? Math.max(1, Math.min(99, Math.round(snapshot.level)))
       : current.level;
-
-  if (
-    nextBananas === current.bananaInventory &&
-    nextXp === current.xp &&
-    nextLevel === current.level
-  ) {
-    return current;
-  }
+  const nextXpToNext =
+    typeof snapshot.xpToNextLevel === "number" && Number.isFinite(snapshot.xpToNextLevel)
+      ? Math.max(1, Math.round(snapshot.xpToNextLevel))
+      : current.xpToNextLevel;
+  const nextTotalXp =
+    typeof snapshot.totalXp === "number" && Number.isFinite(snapshot.totalXp)
+      ? Math.max(0, Math.round(snapshot.totalXp))
+      : current.totalXp;
+  const nextFreezeCount =
+    typeof snapshot.streakFreezeCount === "number" && Number.isFinite(snapshot.streakFreezeCount)
+      ? Math.max(0, Math.round(snapshot.streakFreezeCount))
+      : current.streakFreezeCount;
+  const nextSnacksFed =
+    typeof snapshot.snacksFedToday === "number" && Number.isFinite(snapshot.snacksFedToday)
+      ? Math.max(0, Math.round(snapshot.snacksFedToday))
+      : current.snacksFedToday;
+  const nextDailyXp =
+    typeof snapshot.dailyXpToday === "number" && Number.isFinite(snapshot.dailyXpToday)
+      ? Math.max(0, Math.round(snapshot.dailyXpToday))
+      : current.dailyXpToday;
 
   const updated: CompanionState = {
     ...current,
     xp: nextXp,
+    xpToNextLevel: nextXpToNext,
+    totalXp: nextTotalXp,
     bananaInventory: nextBananas,
     level: nextLevel,
+    streakFreezeCount: nextFreezeCount,
+    snacksFedToday: nextSnacksFed,
+    dailyXpToday: nextDailyXp,
+    ...(typeof snapshot.hasHydratedToday === "boolean"
+      ? { hasHydratedToday: snapshot.hasHydratedToday }
+      : {}),
+    ...(typeof snapshot.claimedBonusChestWeek === "string"
+      ? { claimedBonusChestWeek: snapshot.claimedBonusChestWeek }
+      : {}),
+    ...(Array.isArray(snapshot.unlockedHeadwear)
+      ? { unlockedHeadwear: snapshot.unlockedHeadwear }
+      : {}),
+    ...(Array.isArray(snapshot.unlockedProps) ? { unlockedProps: snapshot.unlockedProps } : {}),
+    ...(Array.isArray(snapshot.unlockedThemes)
+      ? { unlockedThemes: snapshot.unlockedThemes }
+      : {}),
+    ...(snapshot.equippedHeadwear ? { equippedHeadwear: snapshot.equippedHeadwear } : {}),
+    ...(snapshot.equippedProp ? { equippedProp: snapshot.equippedProp } : {}),
+    ...(snapshot.theme ? { theme: snapshot.theme } : {}),
   };
+
   saveCompanionState(updated, { skipServerSync: true });
   return updated;
 }
@@ -551,7 +690,8 @@ export function claimBonusPathChest(
     ...xpResult.state,
     claimedBonusChestWeek: weekKey,
   };
-  saveCompanionState(updated);
+  saveCompanionState(updated, { skipServerSync: true });
+  notifyServerCompanionReward(`bonus_chest:${weekKey}`);
   return { claimed: true, state: updated };
 }
 
@@ -601,9 +741,10 @@ export function unlockCosmeticWithBananas(
       kind === "theme" && !alreadyUnlocked
         ? [...safeThemes, itemId as CompanionTheme]
         : safeThemes,
-    mood: "happy",
+    mood: alreadyUnlocked ? current.mood : "happy",
   };
 
-  saveCompanionState(updated);
+  saveCompanionState(updated, { skipServerSync: true });
+  notifyServerCompanionAction({ action: "unlock_cosmetic", kind, itemId });
   return { success: true, state: updated };
 }

@@ -1,14 +1,20 @@
 import { NextRequest } from "next/server";
+import { z } from "zod";
 import { withApiHandler, apiSuccess, apiError } from "@/lib/api/handler";
 import { isDatabaseConfigured } from "@/db";
 import { chatMessageInputSchema, markMessagesReadInputSchema } from "@/lib/schemas";
 import { canAccessAthleteData } from "@/lib/server/apiGuards";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
 import {
+  deleteChatMessageInPostgres,
   fetchChatMessagesFromPostgres,
   markChatMessagesReadInPostgres,
   persistChatMessageToPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
+
+const deleteMessageSchema = z.object({
+  messageId: z.string().trim().min(1).max(120),
+});
 
 export const GET = withApiHandler(
   async (req: NextRequest, { requestId, startTime }) => {
@@ -106,5 +112,45 @@ export const PATCH = withApiHandler(
   },
   {
     rateLimit: { maxRequests: 90, windowMs: 60 * 1000 },
+  }
+);
+
+export const DELETE = withApiHandler(
+  async (req: NextRequest, { requestId, startTime }) => {
+    const session = await getSessionFromRequestAsync(req);
+    if (!session) {
+      return apiError("Authentication required", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
+    }
+
+    const json = await req.json().catch(() => ({}));
+    const parsed = deleteMessageSchema.parse(json);
+
+    if (isDatabaseConfigured()) {
+      const res = await deleteChatMessageInPostgres({
+        session,
+        messageId: parsed.messageId,
+      });
+      if (!res.deleted) {
+        return apiError(
+          "Message not found or you do not have permission to delete it.",
+          "MESSAGE_DELETE_FORBIDDEN",
+          404,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
+      return apiSuccess(res, requestId, startTime, 200);
+    }
+
+    return apiSuccess(
+      { deleted: true, deletedId: parsed.messageId, localFallback: true },
+      requestId,
+      startTime,
+      200
+    );
+  },
+  {
+    rateLimit: { maxRequests: 60, windowMs: 60 * 1000 },
   }
 );

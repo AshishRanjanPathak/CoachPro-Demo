@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveHistorySets } from "@/lib/store";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
-import { Printer, Download, Share2, Award, Calendar, CheckCircle2 } from "lucide-react";
+import { downloadAthleteReportPdf } from "@/lib/pdfExport";
+import { Printer, Download, Award } from "lucide-react";
 
 interface ClientReportModalProps {
   open: boolean;
@@ -20,27 +21,94 @@ interface ClientReportModalProps {
 export function ClientReportModal({ open, onOpenChange, athlete, program }: ClientReportModalProps) {
   const { state } = useAuth();
   const reportRef = useRef<HTMLDivElement>(null);
-  const [reportDateStr, setReportDateStr] = React.useState("");
 
   const historySets = resolveHistorySets(state);
   const athleteSets = React.useMemo(
     () =>
       historySets.filter(
-        (s) => !s.athleteId || s.athleteId === athlete.id
+        (s) => s.athleteId === athlete.id || (!s.athleteId && state.activeSession?.athleteId === athlete.id)
       ),
-    [historySets, athlete.id]
+    [historySets, athlete.id, state.activeSession?.athleteId]
   );
   const topPrs = React.useMemo(
     () => buildPersonalRecordsFromSets(athleteSets).slice(0, 3),
     [athleteSets]
   );
 
-  React.useEffect(() => {
-    setReportDateStr(new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }));
-  }, []);
+  const activeProgram =
+    program || state.programs.find((p) => p.id === athlete.assignedProgramId) || state.programs[0];
+  const periodLabel = activeProgram?.targetWeeks
+    ? `${activeProgram.targetWeeks} Weeks`
+    : "Active Block";
+
+  const activeInjurySummary = athlete.injuryStatus?.hasInjury
+    ? athlete.injuryStatus.injuryLocation || "Active injury flagged"
+    : "No active injuries";
+
+  const assessmentLines = React.useMemo(() => {
+    const lines: string[] = [];
+    if (athlete.totalWorkoutsCompleted > 0) {
+      lines.push(
+        `${athlete.name} has completed ${athlete.totalWorkoutsCompleted} logged session(s) with ${athlete.adherencePercentage}% adherence under ${athlete.assignedProgramTitle || "the current program"}.`
+      );
+    } else {
+      lines.push(
+        `${athlete.name} has not yet completed logged sessions in the current tracking window.`
+      );
+    }
+    if (topPrs.length > 0) {
+      const best = topPrs[0];
+      const bestStr =
+        best.weight > 0
+          ? `${best.exercise} (${best.weight} kg × ${best.reps} reps, est. 1RM ${best.est1Rm} kg)`
+          : `${best.exercise} (${best.reps} reps)`;
+      lines.push(`Highest recorded peak performance: ${bestStr}.`);
+    }
+    if (athlete.injuryStatus?.hasInjury) {
+      lines.push(
+        `Current medical flag: ${activeInjurySummary} (${athlete.injuryStatus.severity}). Continue load modification until cleared.`
+      );
+    } else if (athlete.readinessScore > 0) {
+      lines.push(
+        `Latest check-in readiness: ${athlete.readinessScore}/10 with ${athlete.fatigueLevel} fatigue.`
+      );
+    } else {
+      lines.push("No recent wellness check-in submitted; request a check-in before adjusting peak loads.");
+    }
+    return lines;
+  }, [athlete, topPrs, activeInjurySummary]);
+
+  const reportDateStr = React.useMemo(
+    () =>
+      open
+        ? new Date().toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          })
+        : "",
+    [open]
+  );
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = () => {
+    downloadAthleteReportPdf({
+      athleteName: athlete.name,
+      athleteEmail: athlete.email,
+      coachName: athlete.assignedCoachName || "Head Coach",
+      squad: athlete.squad || "Club Squad",
+      programTitle: activeProgram?.title || athlete.assignedProgramTitle || "Active Program",
+      periodLabel,
+      generatedDate: reportDateStr || new Date().toISOString().slice(0, 10),
+      adherencePct: athlete.adherencePercentage,
+      workoutsCompleted: athlete.totalWorkoutsCompleted,
+      activeInjurySummary,
+      prs: topPrs,
+      assessmentLines,
+    });
   };
 
   return (
@@ -88,16 +156,16 @@ export function ClientReportModal({ open, onOpenChange, athlete, program }: Clie
             <div>
               <span className="text-muted-foreground uppercase tracking-wider block font-medium">Head Coach</span>
               <span className="font-bold text-foreground text-sm mt-0.5 block">{athlete.assignedCoachName}</span>
-              <span className="text-muted-foreground">RcTraining • Verin FC</span>
+              <span className="text-muted-foreground">{athlete.squad || "RcTraining • Verin FC"}</span>
             </div>
             <div>
               <span className="text-muted-foreground uppercase tracking-wider block font-medium">Active Block</span>
-              <span className="font-bold text-foreground text-sm mt-0.5 block">{athlete.assignedProgramTitle}</span>
-              <span className="text-muted-foreground">Period: 4 Weeks</span>
+              <span className="font-bold text-foreground text-sm mt-0.5 block">{activeProgram?.title || athlete.assignedProgramTitle}</span>
+              <span className="text-muted-foreground">Period: {periodLabel}</span>
             </div>
             <div>
               <span className="text-muted-foreground uppercase tracking-wider block font-medium">Compliance Rate</span>
-              <span className="font-bold text-success text-sm mt-0.5 block">{athlete.adherencePercentage}% Target</span>
+              <span className="font-bold text-success text-sm mt-0.5 block">{athlete.adherencePercentage}%</span>
               <span className="text-muted-foreground">{athlete.totalWorkoutsCompleted} Sessions Done</span>
             </div>
           </div>
@@ -107,23 +175,25 @@ export function ClientReportModal({ open, onOpenChange, athlete, program }: Clie
             <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
               <Award className="w-4 h-4 text-brand" /> Verified Peak Performances this Period
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-3 rounded-lg border border-border bg-card">
-                <span className="text-xs text-muted-foreground block">Barbell Back Squat</span>
-                <span className="text-lg font-bold text-brand tabular-nums block mt-0.5">142.5 kg × 5 reps</span>
-                <span className="text-[11px] text-muted-foreground">Est. 1RM: 166.2 kg (+12.5kg Δ)</span>
+            {topPrs.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {topPrs.map((pr) => (
+                  <div key={pr.exercise} className="p-3 rounded-lg border border-border bg-card">
+                    <span className="text-xs text-muted-foreground block truncate">{pr.exercise}</span>
+                    <span className="text-lg font-bold text-brand tabular-nums block mt-0.5">
+                      {pr.weight > 0 ? `${pr.weight} kg × ${pr.reps} reps` : `${pr.reps} reps`}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {pr.weight > 0 ? `Est. 1RM: ${pr.est1Rm} kg` : "Bodyweight"} • {pr.date}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <div className="p-3 rounded-lg border border-border bg-card">
-                <span className="text-xs text-muted-foreground block">Barbell Bench Press</span>
-                <span className="text-lg font-bold text-brand tabular-nums block mt-0.5">105.0 kg × 6 reps</span>
-                <span className="text-[11px] text-muted-foreground">Est. 1RM: 125.9 kg (+5.0kg Δ)</span>
+            ) : (
+              <div className="p-4 rounded-lg border border-dashed border-border bg-secondary/20 text-xs text-muted-foreground">
+                No verified workout sets or personal records have been logged for {athlete.name} yet.
               </div>
-              <div className="p-3 rounded-lg border border-border bg-card">
-                <span className="text-xs text-muted-foreground block">Conventional Deadlift</span>
-                <span className="text-lg font-bold text-brand tabular-nums block mt-0.5">185.0 kg × 3 reps</span>
-                <span className="text-[11px] text-muted-foreground">Est. 1RM: 203.4 kg (+7.5kg Δ)</span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Head Coach Evaluation */}
@@ -131,15 +201,14 @@ export function ClientReportModal({ open, onOpenChange, athlete, program }: Clie
             <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Coach Assessment & Periodization Outlook
             </h4>
-            <p className="text-xs text-foreground leading-relaxed">
-              “Alex demonstrated exceptional technical consistency throughout this undulating volume block.
-              Bar trajectory on both squat and bench press remained stable under heavy submaximal loads.
-              Adherence at 94% puts the athlete in an optimal position to transition directly into the
-              peaking block next month. Recovery markers indicate readiness for continued progressive overload.”
-            </p>
+            <div className="space-y-1.5 text-xs text-foreground leading-relaxed">
+              {assessmentLines.map((line, i) => (
+                <p key={i}>{line}</p>
+              ))}
+            </div>
             <div className="pt-2 text-[11px] text-muted-foreground flex justify-between items-center">
               <span>Evaluated by: {athlete.assignedCoachName}</span>
-              <span className="font-mono">Signature: Certified CSCS Verified</span>
+              <span className="font-mono">{athlete.squad || "Club Telemetry"}</span>
             </div>
           </div>
         </div>
@@ -150,9 +219,9 @@ export function ClientReportModal({ open, onOpenChange, athlete, program }: Clie
           </Button>
           <div className="flex gap-2">
             <Button variant="outline" onClick={handlePrint} className="gap-1.5 min-h-[44px]">
-              <Printer className="w-4 h-4" /> Print / PDF
+              <Printer className="w-4 h-4" /> Print
             </Button>
-            <Button variant="default" onClick={handlePrint} className="gap-1.5 min-h-[44px]">
+            <Button variant="default" onClick={handleDownloadPdf} className="gap-1.5 min-h-[44px]">
               <Download className="w-4 h-4" /> Save PDF Report
             </Button>
           </div>

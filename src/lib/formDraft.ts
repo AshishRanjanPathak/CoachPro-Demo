@@ -53,3 +53,27 @@ export function clearFormDraft(key: string): void {
     // Ignore storage failures
   }
 }
+
+const LOGOUT_DRAFT_PREFIXES = [
+  "coachpro_draft_",
+  "coachpro_mem_",
+  "coachpro_bonobo_chat_",
+];
+
+export function clearAllFormDrafts(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && LOGOUT_DRAFT_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}

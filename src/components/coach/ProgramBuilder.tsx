@@ -293,6 +293,8 @@ export function ProgramBuilder() {
     const nextDayNum = days.length + 1;
     const newDayId = `day-${Date.now()}`;
     const defaultWeekday: WeekdayKey = ALL_WEEKDAYS[(nextDayNum - 1) % ALL_WEEKDAYS.length];
+    const defaultEx = state.exercises[0];
+    const defaults = buildDefaultPrescriptionForExercise(defaultEx);
     const newDay: ProgramDay = {
       id: newDayId,
       name: `Day ${nextDayNum}: Strength Focus`,
@@ -301,13 +303,7 @@ export function ProgramBuilder() {
       prescriptions: [
         {
           id: `rx-${Date.now()}`,
-          exerciseId: state.exercises[0].id,
-          exerciseName: state.exercises[0].name,
-          sets: 3,
-          repTarget: "8-10",
-          targetLoadKg: 100,
-          targetRpe: 8,
-          restSeconds: 120
+          ...defaults,
         }
       ]
     };
@@ -542,7 +538,10 @@ export function ProgramBuilder() {
       setTimeout(() => {
         setSavedNotice(false);
         setActiveView("library");
-        handleOpenAssignModal(newProg);
+        setAssignSuccessNotice(
+          `Program "${newProg.title}" saved. Click "Assign" on the card when you are ready to assign athletes.`
+        );
+        setTimeout(() => setAssignSuccessNotice(null), 5000);
       }, 1200);
     }
   };

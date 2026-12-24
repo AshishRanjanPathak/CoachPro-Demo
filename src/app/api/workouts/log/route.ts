@@ -5,7 +5,10 @@ import { isDatabaseConfigured } from "@/db";
 import { workoutSetInputSchema } from "@/lib/schemas";
 import { canAccessAthleteData, resolveScopedAthleteId } from "@/lib/server/apiGuards";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
-import { persistWorkoutSetsToPostgres } from "@/lib/server/repositories/postgresDataRepository";
+import {
+  persistWorkoutSetsToPostgres,
+  updateWorkoutSetInPostgres,
+} from "@/lib/server/repositories/postgresDataRepository";
 import { localBackendAdapter } from "@/services/localBackendAdapter";
 
 const scopedWorkoutLogSchema = workoutSetInputSchema.and(
@@ -56,6 +59,63 @@ export const POST = withApiHandler(
     }
 
     return apiSuccess(result.data, requestId, startTime, 201);
+  },
+  {
+    rateLimit: { maxRequests: 60, windowMs: 60 * 1000 },
+  }
+);
+
+const patchWorkoutSetSchema = z.object({
+  setId: z.string().trim().min(1).max(120),
+  athleteId: z.string().min(1).optional(),
+  completedWeightKg: z.number().min(0).max(1000).optional(),
+  completedReps: z.number().int().min(0).max(500).optional(),
+  rpe: z.number().min(1).max(10).optional(),
+});
+
+export const PATCH = withApiHandler(
+  async (req: NextRequest, { requestId, startTime }) => {
+    const session = await getSessionFromRequestAsync(req);
+    if (!session) {
+      return apiError("Authentication required", "UNAUTHENTICATED", 401, requestId, undefined, startTime);
+    }
+
+    const json = await req.json();
+    const parsed = patchWorkoutSetSchema.parse(json);
+
+    if (!canAccessAthleteData(session, parsed.athleteId)) {
+      return apiError("Forbidden: cannot edit sets for another athlete.", "FORBIDDEN", 403, requestId, undefined, startTime);
+    }
+
+    const scopedAthleteId = resolveScopedAthleteId(session, parsed.athleteId);
+
+    if (isDatabaseConfigured()) {
+      const updated = await updateWorkoutSetInPostgres({
+        session,
+        requestedAthleteId: scopedAthleteId,
+        setId: parsed.setId,
+        completedWeightKg: parsed.completedWeightKg,
+        completedReps: parsed.completedReps,
+        rpe: parsed.rpe,
+      });
+      if (!updated) {
+        return apiError("Workout set not found.", "SET_NOT_FOUND", 404, requestId, undefined, startTime);
+      }
+      return apiSuccess(updated, requestId, startTime, 200);
+    }
+
+    return apiSuccess(
+      {
+        id: parsed.setId,
+        completedWeightKg: parsed.completedWeightKg,
+        completedReps: parsed.completedReps,
+        rpe: parsed.rpe,
+        localFallback: true,
+      },
+      requestId,
+      startTime,
+      200
+    );
   },
   {
     rateLimit: { maxRequests: 60, windowMs: 60 * 1000 },

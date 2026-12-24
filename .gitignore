@@ -62,3 +62,6 @@ AGENTS.md
 *.pdf
 scratch/
 tmp/
+
+# Raw SQL dumps (never commit club/athlete exports)
+database/*.sql

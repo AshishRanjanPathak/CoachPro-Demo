@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { AthleteProfile, Program, ProgramDay, ExercisePrescription, WeekdayKey } from "@/types";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext, resolveHistorySets } from "@/lib/store";
-import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel } from "@/lib/coachSchedule";
+import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel, toCalendarDateIso } from "@/lib/coachSchedule";
 import {
   getExerciseIndex,
   resolveExerciseMeta,
@@ -45,7 +45,7 @@ interface AthleteProfileViewProps {
 }
 
 export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProfileViewProps) {
-  const { state, addProgram, updateProgram, addCoachNote, updateAthleteStatus, updateAthleteProfile, resolveInjury, currentUser } = useAuth();
+  const { state, addProgram, updateProgram, addCoachNote, updateAthleteStatus, updateAthleteProfile, resolveInjury, removeWorkoutSets, currentUser } = useAuth();
   const { locale } = useLanguage();
   const athlete = state.athletes.find((a) => a.id === athleteProp.id) || athleteProp;
   const fullExerciseOptions = React.useMemo(() => {
@@ -428,31 +428,63 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                     set.athleteId === athlete.id ||
                     (!set.athleteId && state.activeSession.athleteId === athlete.id)
                 );
-                const athleteDayCtx = resolveActiveSessionContext({
-                  ...state,
-                  activeSession: { ...state.activeSession, athleteId: athlete.id },
-                });
-                return athleteSets.length > 0 ? (
-                <div className="border border-border rounded-lg overflow-hidden">
-                  <div className="p-3 bg-secondary/60 border-b border-border flex justify-between items-center text-xs">
-                    <span className="font-semibold text-foreground">{athleteDayCtx.session.dayName}</span>
-                    <span className="text-muted-foreground">Recorded Sets</span>
-                  </div>
-                  <div className="divide-y divide-border">
-                    {athleteSets.map((set) => (
-                      <div key={set.id} className="p-3 flex items-center justify-between text-xs bg-card">
-                        <div>
-                          <span className="font-semibold text-foreground">{set.exerciseName}</span>
-                          <span className="text-muted-foreground ml-2">Set {set.setNumber}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-bold tabular-nums text-foreground">{set.completedWeightKg} kg × {set.completedReps} reps</span>
-                          <span className="text-muted-foreground">RPE {set.rpe}</span>
-                          {set.isPr && <Badge variant="outline" className="text-[10px] py-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">PR</Badge>}
-                        </div>
+                const setsByDate = new Map<string, typeof athleteSets>();
+                for (const s of athleteSets) {
+                  const dateKey = (s.completedAt ? toCalendarDateIso(s.completedAt) : "") || "Undated";
+                  const group = setsByDate.get(dateKey) || [];
+                  group.push(s);
+                  setsByDate.set(dateKey, group);
+                }
+                const groupedDates = Array.from(setsByDate.entries()).sort(([a], [b]) =>
+                  a === "Undated" ? 1 : b === "Undated" ? -1 : b.localeCompare(a)
+                );
+                return groupedDates.length > 0 ? (
+                <div className="space-y-4">
+                  {groupedDates.map(([dateKey, daySets]) => (
+                    <div key={dateKey} className="border border-border rounded-lg overflow-hidden">
+                      <div className="p-3 bg-secondary/60 border-b border-border flex justify-between items-center text-xs">
+                        <span className="font-semibold text-foreground">
+                          {dateKey === "Undated"
+                            ? "Undated Session"
+                            : new Date(`${dateKey}T12:00:00Z`).toLocaleDateString(undefined, {
+                                weekday: "short",
+                                month: "short",
+                                day: "numeric",
+                              })}
+                        </span>
+                        <span className="text-muted-foreground font-mono tabular-nums">
+                          {daySets.length} set{daySets.length === 1 ? "" : "s"}
+                        </span>
                       </div>
-                    ))}
-                  </div>
+                      <div className="divide-y divide-border">
+                        {daySets.map((set) => (
+                          <div key={set.id} className="p-3 flex items-center justify-between text-xs bg-card gap-2">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-foreground">{set.exerciseName}</span>
+                              <span className="text-muted-foreground ml-2">Set {set.setNumber}</span>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <span className="font-bold tabular-nums text-foreground">
+                                {set.completedWeightKg > 0
+                                  ? `${set.completedWeightKg} kg × ${set.completedReps} reps`
+                                  : `${set.completedReps} reps`}
+                              </span>
+                              <span className="text-muted-foreground">RPE {set.rpe}</span>
+                              {set.isPr && <Badge variant="outline" className="text-[10px] py-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">PR</Badge>}
+                              <button
+                                type="button"
+                                onClick={() => removeWorkoutSets([set.id], athlete.id)}
+                                aria-label={`Delete ${set.exerciseName} set`}
+                                className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground py-6 text-center">

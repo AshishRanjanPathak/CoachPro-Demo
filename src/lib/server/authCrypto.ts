@@ -144,12 +144,44 @@ export const GDPR_POLICY_VERSION = "2026-12-eu-v1";
 
 export const COACH_EMILIO_ID = "usr-coach-1";
 export const COACH_EMILIO_EMAIL = "pazosseoaneemilio@gmail.com";
+export const DEFAULT_DEMO_COACH_EMAIL = "coach.demo@coachpro.local";
+export const DEFAULT_DEMO_ATHLETE_EMAIL = "athlete.demo@coachpro.local";
+
+export function getDemoCoachEmail(): string {
+  return (process.env.DEMO_COACH_EMAIL || DEFAULT_DEMO_COACH_EMAIL).trim().toLowerCase();
+}
+
+export function getDemoAthleteEmail(): string {
+  return (process.env.DEMO_ATHLETE_EMAIL || DEFAULT_DEMO_ATHLETE_EMAIL).trim().toLowerCase();
+}
+
+/**
+ * Demo coach authority is enabled automatically only outside production/Vercel.
+ * In production, it stays strictly disabled unless ENABLE_DEMO_ACCOUNTS="true" is explicitly set.
+ */
+export function isDemoAccountsEnabled(): boolean {
+  const isProd = process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
+  return isProd
+    ? process.env.ENABLE_DEMO_ACCOUNTS === "true"
+    : process.env.ENABLE_DEMO_ACCOUNTS !== "false";
+}
+
+export function isAuthorizedCoachIdentity(role: UserRole, email: string): boolean {
+  if (role !== "coach") return false;
+  const clean = email.trim().toLowerCase();
+  if (clean === COACH_EMILIO_EMAIL) return true;
+  return isDemoAccountsEnabled() && clean === getDemoCoachEmail();
+}
 export const MAX_LOGIN_FAILURES = 5;
 export const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
 export const SESSION_TTL_SEC = 14 * 24 * 60 * 60;
 export const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 export const INVITE_CLAIM_TTL_SEC = 15 * 60;
 export const MAX_OTP_ATTEMPTS = 3;
+
+const globalForAuthSecret = globalThis as typeof globalThis & {
+  __coachproEphemeralVaultKey?: string;
+};
 
 function getMasterSecretMaterial(): string {
   const configured =
@@ -159,12 +191,15 @@ function getMasterSecretMaterial(): string {
   if (configured && configured.length >= 16) {
     return configured;
   }
-  if (process.env.VERCEL === "1" && process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1") {
     throw new Error(
       "AUTH_SESSION_SECRET is missing or shorter than 16 chars in production environment."
     );
   }
-  return "coachpro-verin-emilio-pazos-pre-hostinger-vault-key-2026";
+  if (!globalForAuthSecret.__coachproEphemeralVaultKey) {
+    globalForAuthSecret.__coachproEphemeralVaultKey = crypto.randomBytes(32).toString("hex");
+  }
+  return globalForAuthSecret.__coachproEphemeralVaultKey;
 }
 
 function deriveKey(purpose: string): Buffer {
@@ -293,11 +328,7 @@ export function computeInviteStatus(
 }
 
 export function hasCoachEmilioAuthority(session: SessionPayload | null): boolean {
-  return Boolean(
-    session &&
-      session.role === "coach" &&
-      session.email.toLowerCase() === COACH_EMILIO_EMAIL
-  );
+  return Boolean(session && isAuthorizedCoachIdentity(session.role, session.email));
 }
 
 export function isCoachEmilio(session: SessionPayload | null): session is SessionPayload {

@@ -33,15 +33,36 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
   const [dateRange, setDateRange] = useState<"1M" | "3M" | "6M" | "ALL">("3M");
   const [exerciseSearch, setExerciseSearch] = useState("");
 
+  const historySets = resolveHistorySets(state);
   const allKnownExercises = useMemo(() => {
     const repDb = getExerciseIndex();
-    return [
+    const base = [
       ...state.exercises,
       ...repDb.filter(
         (r) => !state.exercises.some((e) => e.id === r.id || e.name === r.name)
       ),
     ];
-  }, [state.exercises]);
+    const seen = new Set(base.map((e) => e.name.toLowerCase()));
+    const customFromLogs = historySets
+      .filter((s) => !seen.has(s.exerciseName.trim().toLowerCase()))
+      .reduce<Array<{ id: string; name: string; category: string; trackingMethod: "weight_reps" }>>(
+        (acc, s) => {
+          const key = s.exerciseName.trim().toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            acc.push({
+              id: s.exerciseId || `custom-${key}`,
+              name: s.exerciseName,
+              category: "custom",
+              trackingMethod: "weight_reps",
+            });
+          }
+          return acc;
+        },
+        []
+      );
+    return [...base, ...customFromLogs];
+  }, [state.exercises, historySets]);
 
   const filteredExerciseList = useMemo(() => {
     const q = exerciseSearch.trim().toLowerCase();
@@ -64,23 +85,29 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
   const volumeRef = useRef<HTMLSpanElement | null>(null);
 
   // Derive progression telemetry strictly from logged workout sets for this athlete
-  const historySets = resolveHistorySets(state);
   const analyticsData = useMemo(() => {
     const setsForAthlete = historySets.filter(
       (s) => s.athleteId === athlete.id || (!s.athleteId && state.activeSession?.athleteId === athlete.id)
     );
+    let runningBest = 0;
     const fullDataset = buildExerciseHistoryFromSets(
       setsForAthlete,
       selectedExercise?.id || "ex-1",
       selectedExercise?.trackingMethod,
       selectedExercise?.name
-    ).map((pt) => ({
-      date: pt.date,
-      weight: pt.weight,
-      reps: pt.reps,
-      est1rm: pt.est1rm,
-      volume: pt.tonnage,
-    }));
+    ).map((pt) => {
+      const score = pt.est1rm > 0 ? pt.est1rm : pt.reps;
+      const isTruePr = score > runningBest;
+      if (isTruePr) runningBest = score;
+      return {
+        date: pt.date,
+        weight: pt.weight,
+        reps: pt.reps,
+        est1rm: pt.est1rm,
+        volume: pt.tonnage,
+        isTruePr,
+      };
+    });
 
     if (dateRange === "1M") return fullDataset.slice(-4);
     if (dateRange === "3M") return fullDataset.slice(-8);
@@ -240,11 +267,43 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
 
         <Card className="p-4 border-border shadow-xs bg-card">
           <div className="text-xs text-muted-foreground uppercase font-medium">Period Net Progress</div>
-          <div className="text-2xl font-bold text-success tabular-nums mt-1 flex items-baseline gap-1">
-            <span ref={deltaKgRef}>{progressDeltaKg >= 0 ? `+${progressDeltaKg}` : progressDeltaKg}</span>
-            <span className="text-sm font-normal text-muted-foreground">kg</span>
+          <div
+            className={`text-2xl font-bold tabular-nums mt-1 flex items-baseline gap-1 ${
+              analyticsData.length < 2 || progressDeltaKg === 0
+                ? "text-foreground"
+                : progressDeltaKg > 0
+                  ? "text-success"
+                  : "text-destructive"
+            }`}
+          >
+            <span ref={deltaKgRef}>
+              {analyticsData.length < 2
+                ? "—"
+                : progressDeltaKg > 0
+                  ? `+${progressDeltaKg}`
+                  : `${progressDeltaKg}`}
+            </span>
+            {analyticsData.length >= 2 && (
+              <span className="text-sm font-normal text-muted-foreground">kg</span>
+            )}
           </div>
-          <div className="text-[11px] text-success font-medium mt-0.5">+{progressPct}% Overload gain</div>
+          <div
+            className={`text-[11px] font-medium mt-0.5 ${
+              analyticsData.length < 2 || progressDeltaKg === 0
+                ? "text-muted-foreground"
+                : progressDeltaKg > 0
+                  ? "text-success"
+                  : "text-destructive"
+            }`}
+          >
+            {analyticsData.length < 2
+              ? "Need 2+ sessions"
+              : progressPct > 0
+                ? `+${progressPct}% Overload gain`
+                : progressPct < 0
+                  ? `${progressPct}% Change`
+                  : "0% Flat"}
+          </div>
         </Card>
 
         <Card className="p-4 border-border shadow-xs bg-card">
@@ -438,8 +497,10 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
                     <TableCell className="font-semibold text-brand tabular-nums">{row.est1rm} kg</TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">{row.volume} kg</TableCell>
                     <TableCell>
-                      {i === analyticsData.length - 1 ? (
-                        <Badge variant="default" className="text-[10px] py-0">Latest PR</Badge>
+                      {row.isTruePr ? (
+                        <Badge variant="default" className="text-[10px] py-0">PR</Badge>
+                      ) : i === analyticsData.length - 1 ? (
+                        <Badge variant="outline" className="text-[10px] py-0">Latest</Badge>
                       ) : (
                         <Badge variant="secondary" className="text-[10px] py-0">Verified</Badge>
                       )}

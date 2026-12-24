@@ -17,6 +17,11 @@ import {
   resolveAthleteSessionForWeekday,
   toCalendarDateIso,
 } from "@/lib/coachSchedule";
+import {
+  compareAthletesByUrgency,
+  deduplicateAthletesByIdentity,
+  getAthleteUrgency,
+} from "@/lib/coachUrgency";
 import { severityFromIntensity, summarizeActiveInjuries } from "@/lib/injuryUtils";
 import type { SessionPayload } from "@/lib/server/authCrypto";
 import {
@@ -36,7 +41,7 @@ import {
   INITIAL_WORKOUT_SESSION,
 } from "@/lib/server/seedCatalog";
 import type { CoachProState } from "@/lib/store";
-import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
+import { buildPersonalRecordsFromSets, computeQualifyingWorkoutDates } from "@/lib/workoutAnalytics";
 import type { AthleteProfile, CheckIn, User, UserRole, WeekdayKey, WorkoutSet } from "@/types";
 
 export interface BootstrapTimingMetrics {
@@ -83,6 +88,17 @@ function mapAuditStatus(rawStatus: string): "success" | "warning" | "denied" {
   if (rawStatus === "warning") return "warning";
   if (rawStatus === "error" || rawStatus === "denied") return "denied";
   return "success";
+}
+
+function isAuthPrivacyAuditAction(action: string): boolean {
+  const upper = action.toUpperCase();
+  return (
+    upper.startsWith("LOGIN_") ||
+    upper.startsWith("LOGOUT_") ||
+    upper.startsWith("ACCOUNT_LOCKED") ||
+    upper.startsWith("PASSWORD_") ||
+    upper.startsWith("SESSION_")
+  );
 }
 
 function parseWeekdays(raw: string | null | undefined, squad: string): WeekdayKey[] {
@@ -143,13 +159,7 @@ function computeAthleteTelemetryStats(
     };
   }
 
-  const distinctDates = Array.from(
-    new Set(
-      sets
-        .map((s) => (s.completedAt ? toCalendarDateIso(s.completedAt) : ""))
-        .filter(Boolean)
-    )
-  ).sort();
+  const distinctDates = computeQualifyingWorkoutDates(sets);
 
   const totalWorkoutsCompleted = distinctDates.length;
   const lastWorkoutDate =
@@ -414,7 +424,7 @@ async function buildBootstrapFromPostgresWithMetrics(
       const coachDisplayUser: User = {
         id: "usr-coach-1",
         name: coachUserRow?.nombre || "Emilio Pazos",
-        email: "coach@rctraining.internal",
+        email: "",
         role: "coach",
         avatarUrl:
           coachUserRow?.avatarUrl ||
@@ -488,7 +498,7 @@ async function buildBootstrapFromPostgresWithMetrics(
             users: [selfUser, coachDisplayUser],
             athletes: [selfAthlete],
             exercises: INITIAL_EXERCISES,
-            programs: programsList,
+            programs: assignedProgram ? [assignedProgram] : [],
             workoutHistory: persistedSets,
             activeSession: {
               ...INITIAL_WORKOUT_SESSION,
@@ -578,7 +588,7 @@ async function buildBootstrapFromPostgresWithMetrics(
           })
           .from(auditLogs)
           .orderBy(desc(auditLogs.creadoEn))
-          .limit(30),
+          .limit(60),
         fetchAllRecentWorkoutSetsFromPostgres(400, rosterIds),
         fetchChatMessagesFromPostgres(session, undefined, rosterIds).catch(() => []),
         fetchCoachNotesFromPostgres(session, undefined, rosterIds).catch(() => []),
@@ -613,7 +623,7 @@ async function buildBootstrapFromPostgresWithMetrics(
         organizationName: orgName,
       }));
 
-      const mappedAthletes: AthleteProfile[] = dbAthletes.map((ath, idx) => {
+      const rawMappedAthletes: AthleteProfile[] = dbAthletes.map((ath) => {
         const catalogBase = resolveMatchedCatalogAthlete(ath.email, ath.nombreCompleto);
         const latestChk = dbCheckIns.find((c) => c.futbolistaId === ath.id);
         const unresolvedInjuries = dbInjuries.filter(
@@ -645,7 +655,7 @@ async function buildBootstrapFromPostgresWithMetrics(
           (ath.email ? avatarByEmail.get(ath.email.toLowerCase()) : undefined) ||
           createInitialsAvatarDataUrl(ath.nombreCompleto);
 
-        return {
+        const profileDraft: AthleteProfile = {
           id: ath.id,
           name: ath.nombreCompleto,
           email: ath.email || "",
@@ -674,9 +684,17 @@ async function buildBootstrapFromPostgresWithMetrics(
           readinessScore: latestChk?.readinessScore ?? 0,
           activeInjuries: mappedActiveInjuries,
           injuryStatus: injurySummary,
-          priorityRank: injurySummary.hasInjury ? 1 : idx + 2,
+          priorityRank: 5,
+        };
+        return {
+          ...profileDraft,
+          priorityRank: getAthleteUrgency(profileDraft).priorityRank,
         };
       });
+
+      const mappedAthletes = deduplicateAthletesByIdentity(rawMappedAthletes).sort(
+        compareAthletesByUrgency
+      );
 
       const todayIso = getMadridTodayIsoDate();
       const coachTodaySets = filterSetsForDate(allRecentSets, todayIso);
@@ -720,14 +738,25 @@ async function buildBootstrapFromPostgresWithMetrics(
             }),
             messages: persistedMessages,
             invoices: [],
-            auditLogs: dbAudits.map((row) => ({
-              id: row.id,
-              timestamp: row.creadoEn.toISOString(),
-              actorName: row.actorEmail || "System",
-              action: row.accion,
-              target: row.objetivo || "-",
-              status: mapAuditStatus(row.status),
-            })),
+            auditLogs: dbAudits
+              .filter((row) => !isAuthPrivacyAuditAction(row.accion))
+              .map((row) => {
+                const emailKey = (row.actorEmail || "").trim().toLowerCase();
+                const matchedUser = emailKey
+                  ? mappedUsers.find((u) => u.email.toLowerCase() === emailKey)
+                  : undefined;
+                return {
+                  id: row.id,
+                  timestamp: row.creadoEn.toISOString(),
+                  actorName: matchedUser?.name || "System",
+                  action: row.accion,
+                  target:
+                    row.objetivo && row.objetivo.includes("@")
+                      ? "Account"
+                      : row.objetivo || "-",
+                  status: mapAuditStatus(row.status),
+                };
+              }),
           },
         },
       };
@@ -860,7 +889,7 @@ function buildBootstrapFromCatalog(session: SessionPayload): BootstrapPayload {
     const coachSummary: User = {
       id: "usr-coach-1",
       name: "Emilio Pazos",
-      email: "coach@rctraining.internal",
+      email: "",
       role: "coach",
       avatarUrl: createInitialsAvatarDataUrl("Emilio Pazos"),
       organizationId: session.organizationId,
@@ -874,16 +903,20 @@ function buildBootstrapFromCatalog(session: SessionPayload): BootstrapPayload {
       todayMatch?.program ||
       INITIAL_PROGRAMS.find((p) => p.id === matchedAthlete.assignedProgramId) ||
       INITIAL_PROGRAMS[0];
-    const plannedDay = isRestDay ? undefined : todayMatch.programDay || assignedProg.days[0];
+    const plannedDay = isRestDay ? undefined : todayMatch?.programDay || assignedProg.days[0];
+    const scopedAthleteProfile: AthleteProfile = {
+      ...matchedAthlete,
+      email: session.email,
+    };
 
     return {
       dataSource: "local-vault",
       state: {
         currentRole: "athlete",
         users: [selfUser, coachSummary],
-        athletes: [matchedAthlete],
+        athletes: [scopedAthleteProfile],
         exercises: INITIAL_EXERCISES,
-        programs: INITIAL_PROGRAMS,
+        programs: assignedProg ? [assignedProg] : [],
         workoutHistory: [],
         activeSession: {
           ...INITIAL_WORKOUT_SESSION,

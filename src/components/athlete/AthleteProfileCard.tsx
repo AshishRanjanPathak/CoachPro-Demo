@@ -20,6 +20,8 @@ import {
   Check
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { useWeightUnit } from "@/lib/useWeightUnit";
+import { convertWeight, localizeGoalText } from "@/lib/utils";
 
 interface AthleteProfileCardProps {
   onOpenMessages?: () => void;
@@ -27,7 +29,8 @@ interface AthleteProfileCardProps {
 
 export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) {
   const { state, currentUser, updateAthleteProfile } = useAuth();
-  const { tx } = useLanguage();
+  const { locale, tx } = useLanguage();
+  const [weightUnit] = useWeightUnit(currentUser?.id);
 
   // Find active athlete profile corresponding to current logged in user
   const athlete = resolveActiveAthlete(state, currentUser?.id);
@@ -176,12 +179,12 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
               </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-xl sm:text-2xl font-extrabold text-foreground tabular-nums">
-                  {athlete?.weightKg ?? 75}
+                  {convertWeight(athlete?.weightKg ?? 75, weightUnit)}
                 </span>
-                <span className="text-[11px] text-muted-foreground font-medium">kg</span>
+                <span className="text-[11px] text-muted-foreground font-medium">{weightUnit}</span>
               </div>
               <span className="text-[10px] text-muted-foreground/80 mt-0.5">
-                {weightLbs} lbs
+                {weightUnit === "lbs" ? `${athlete?.weightKg ?? 75} kg` : `${weightLbs} lbs`}
               </span>
             </div>
 
@@ -208,7 +211,9 @@ export function AthleteProfileCard({ onOpenMessages }: AthleteProfileCardProps) 
             <div className="flex items-center gap-2">
               <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
               <p className="text-xs text-foreground/90 leading-relaxed">
-                <span className="font-semibold text-brand">{tx("Goal:", "Objetivo:")}</span> {athlete?.trainingGoal || tx("Build strength while preserving joint health.", "Ganar fuerza cuidando la salud articular.")}
+                <span className="font-semibold text-brand">{tx("Goal:", "Objetivo:")}</span>{" "}
+                {localizeGoalText(athlete?.trainingGoal, locale) ||
+                  tx("Build strength while preserving joint health.", "Ganar fuerza cuidando la salud articular.")}
               </p>
             </div>
             <span className="text-[11px] text-muted-foreground shrink-0 font-medium">

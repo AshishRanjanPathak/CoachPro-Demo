@@ -17,6 +17,7 @@ import {
   getEvolutionStage,
   getNextEvolutionStage,
   loadCompanionState,
+  notifyServerCompanionReward,
   resolveDisplayStage,
   saveCompanionState,
   unlockCosmeticWithBananas,
@@ -279,8 +280,9 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
       hasHydratedToday: true,
       waterStreakDays: (companion.waterStreakDays || 0) + 1,
     };
-    saveCompanionState(updated);
+    saveCompanionState(updated, { skipServerSync: true });
     addCompanionXp(15, "Hydration Complete");
+    notifyServerCompanionReward(`hydration:${todayIso}`);
     setCompanion(loadCompanionState());
   };
 
@@ -631,10 +633,14 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
             <span className="text-muted-foreground">
               {nextStage
                 ? `${tx("Next", "Siguiente")}: ${tx("Stage", "Etapa")} ${nextStage.stage} • ${nextStageName}`
-                : tx("Max Evolution Reached", "Evolución Máxima")}
+                : tx(
+                    `Max Evolution • Level ${companion.level}`,
+                    `Evolución Máxima • Nivel ${companion.level}`
+                  )}
             </span>
             <span className="font-mono text-foreground tabular-nums">
-              <CountUp to={companion.xp} /> / {companion.xpToNextLevel} Bond XP
+              <CountUp to={companion.xp} /> / {companion.xpToNextLevel}{" "}
+              {tx(`XP to Lv.${companion.level + 1}`, `XP a Nv.${companion.level + 1}`)}
             </span>
           </div>
           <div className="w-full h-2.5 rounded-full bg-background overflow-hidden border border-border">

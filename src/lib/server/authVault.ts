@@ -15,11 +15,14 @@ import {
   createSignedSessionToken,
   getClientIpFromHeaders,
   GDPR_POLICY_VERSION,
+  getDemoAthleteEmail,
+  getDemoCoachEmail,
   hasCoachEmilioAuthority,
   hashPasswordScrypt,
   INVITE_CLAIM_COOKIE_NAME,
   INVITE_TTL_MS,
   isCoachEmilio,
+  isDemoAccountsEnabled,
   LOGIN_LOCKOUT_MS,
   MAX_LOGIN_FAILURES,
   MAX_OTP_ATTEMPTS,
@@ -102,50 +105,81 @@ interface AuthVaultStore {
 
 const VAULT_FILE_PATH = path.join(os.tmpdir(), "coachpro-bonobo-auth-vault-v1.json");
 
-const SEEDED_ATHLETES: Array<{
+const DEFAULT_VAULT_ATHLETES: Array<{
   athleteId: string;
   name: string;
   email: string;
   squad: string;
 }> = [
-  { athleteId: "usr-athlete-1", name: "Pablo Pazos", email: "p.pablopazos@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-2", name: "Miguel Gandara", email: "miguelcelanova@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-3", name: "Iago", email: "rodrigueziago6@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-4", name: "Vilachá", email: "mvilacha98@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-5", name: "Miguel López", email: "miguellopez0065@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-6", name: "Daniel Dos Santos (Bufalo)", email: "danimandin416@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-7", name: "Jorge Aires Blanco (Keyta)", email: "jorgeairesblanco5@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-8", name: "Cristian Salgado", email: "cristiansalgadoverin@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-9", name: "Victor", email: "vitifernandez2008@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-10", name: "Pablo Salgado", email: "pablosalgadoalvar@gmail.com", squad: "RcTraining" },
-  { athleteId: "ath-11", name: "Aitor Toro", email: "aitorblancoo55@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-12", name: "Sergio", email: "sergio630748582@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-13", name: "Alejandro", email: "alejandrodapiasanchez@gmail.com", squad: "RcTraining" },
-  { athleteId: "ath-14", name: "Adri", email: "paradaferreiraadrian@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-15", name: "Alvarito", email: "alvaroparadaferreira@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-16", name: "Diego Alvarez", email: "dalvarezbarja@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-17", name: "Junior", email: "juniorhuaca97@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-18", name: "Mociño", email: "adrianmocinodecelis@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-19", name: "Enio", email: "eniomagrojunior@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-20", name: "Mellado", email: "alvaromelladogarcia@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-21", name: "Ivan Bousés", email: "fernandezfernandezi30@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-22", name: "Pepi", email: "gargildav@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-23", name: "Borja", email: "boorjaprzzzzz@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-24", name: "Adri Martinez", email: "adrianmartinez130206@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-25", name: "Paulo Rodrigues", email: "pvfaioes2006@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-26", name: "Joao Victor", email: "jvbsjoaovictorbatista12345@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-27", name: "Elias", email: "barrioselias001@gmail.com", squad: "RcTraining" },
-  { athleteId: "ath-28", name: "Rogerio Pinto", email: "rogeriopinto823@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-29", name: "Lucas Ventura López", email: "lopesjogador30@gmail.com", squad: "Verin FC" },
-  { athleteId: "ath-30", name: "Raúl Toro", email: "rsalgadotoro@gmail.com", squad: "Verin FC" },
+  { athleteId: "usr-athlete-1", name: "Pablo Pazos", email: "athlete-1@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-2", name: "Miguel Gandara", email: "athlete-2@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-3", name: "Iago", email: "athlete-3@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-4", name: "Vilachá", email: "athlete-4@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-5", name: "Miguel López", email: "athlete-5@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-6", name: "Daniel Dos Santos (Bufalo)", email: "athlete-6@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-7", name: "Jorge Aires Blanco (Keyta)", email: "athlete-7@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-8", name: "Cristian Salgado", email: "athlete-8@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-9", name: "Victor", email: "athlete-9@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-10", name: "Pablo Salgado", email: "athlete-10@demo.invalid", squad: "RcTraining" },
+  { athleteId: "ath-11", name: "Aitor Toro", email: "athlete-11@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-12", name: "Sergio", email: "athlete-12@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-13", name: "Alejandro", email: "athlete-13@demo.invalid", squad: "RcTraining" },
+  { athleteId: "ath-14", name: "Adri", email: "athlete-14@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-15", name: "Alvarito", email: "athlete-15@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-16", name: "Diego Alvarez", email: "athlete-16@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-17", name: "Junior", email: "athlete-17@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-18", name: "Mociño", email: "athlete-18@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-19", name: "Enio", email: "athlete-19@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-20", name: "Mellado", email: "athlete-20@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-21", name: "Ivan Bousés", email: "athlete-21@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-22", name: "Pepi", email: "athlete-22@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-23", name: "Borja", email: "athlete-23@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-24", name: "Adri Martinez", email: "athlete-24@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-25", name: "Paulo Rodrigues", email: "athlete-25@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-26", name: "Joao Victor", email: "athlete-26@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-27", name: "Elias", email: "athlete-27@demo.invalid", squad: "RcTraining" },
+  { athleteId: "ath-28", name: "Rogerio Pinto", email: "athlete-28@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-29", name: "Lucas Ventura López", email: "athlete-29@demo.invalid", squad: "Verin FC" },
+  { athleteId: "ath-30", name: "Raúl Toro", email: "athlete-30@demo.invalid", squad: "Verin FC" },
 ];
 
-const INITIAL_DEMO_PW = process.env.SEED_DEFAULT_PASSWORD || "password123";
+function getSeededVaultAthletes() {
+  const raw = process.env.SEED_ROSTER_JSON;
+  if (!raw) return DEFAULT_VAULT_ATHLETES;
+  try {
+    const parsed = JSON.parse(raw) as Array<{
+      athleteId?: string;
+      name?: string;
+      email?: string;
+      squad?: string;
+    }>;
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_VAULT_ATHLETES;
+    return parsed
+      .filter((item) => item && item.name && item.email)
+      .map((item, idx) => ({
+        athleteId: item.athleteId || (idx === 0 ? "usr-athlete-1" : `ath-${idx + 1}`),
+        name: String(item.name).trim(),
+        email: String(item.email).trim().toLowerCase(),
+        squad: item.squad === "RcTraining" ? "RcTraining" : "Verin FC",
+      }));
+  } catch {
+    return DEFAULT_VAULT_ATHLETES;
+  }
+}
 
 function createInitialVaultStore(): AuthVaultStore {
   const nowIso = new Date().toISOString();
-  const seedDemoAccounts = process.env.SEED_DEMO_ACCOUNTS !== "false";
-  const seedHash = hashPasswordScrypt(INITIAL_DEMO_PW);
+  const isProd = process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
+  const seedDemoAccounts = isProd
+    ? process.env.SEED_DEMO_ACCOUNTS === "true"
+    : process.env.SEED_DEMO_ACCOUNTS !== "false";
+  const configuredSeedPassword = process.env.SEED_DEFAULT_PASSWORD?.trim() || null;
+  const seedHash = configuredSeedPassword ? hashPasswordScrypt(configuredSeedPassword) : null;
+  const demoPassword =
+    process.env.DEMO_ACCOUNT_PASSWORD?.trim() || configuredSeedPassword;
+  const demoEnabled = isDemoAccountsEnabled() && Boolean(demoPassword);
+  const demoHash = demoEnabled && demoPassword ? hashPasswordScrypt(demoPassword) : null;
+  const seededAthletes = getSeededVaultAthletes();
 
   const users: VaultUserRecord[] = [
     {
@@ -157,12 +191,12 @@ function createInitialVaultStore(): AuthVaultStore {
       organizationName: "RcTraining • Verin FC",
       passwordHash: seedHash,
       passwordVersion: 1,
-      accessStatus: "active",
+      accessStatus: seedHash ? "active" : "invited",
       locale: "es",
       onboardingCompletedAt: "2026-06-16T11:52:48.000Z",
       failedLoginAttempts: 0,
       lockedUntil: null,
-      passwordUpdatedAt: nowIso,
+      passwordUpdatedAt: seedHash ? nowIso : null,
       createdAt: "2026-06-16T11:52:48.000Z",
     },
     {
@@ -174,12 +208,12 @@ function createInitialVaultStore(): AuthVaultStore {
       organizationName: "RcTraining • Verin FC",
       passwordHash: seedHash,
       passwordVersion: 1,
-      accessStatus: "active",
+      accessStatus: seedHash ? "active" : "invited",
       locale: "es",
       onboardingCompletedAt: "2026-06-16T11:42:58.000Z",
       failedLoginAttempts: 0,
       lockedUntil: null,
-      passwordUpdatedAt: nowIso,
+      passwordUpdatedAt: seedHash ? nowIso : null,
       createdAt: "2026-06-16T11:42:58.000Z",
     },
     {
@@ -191,15 +225,15 @@ function createInitialVaultStore(): AuthVaultStore {
       organizationName: "CoachPRO • RcTraining",
       passwordHash: seedHash,
       passwordVersion: 1,
-      accessStatus: "active",
+      accessStatus: seedHash ? "active" : "invited",
       locale: "es",
       onboardingCompletedAt: "2026-06-16T11:42:58.000Z",
       failedLoginAttempts: 0,
       lockedUntil: null,
-      passwordUpdatedAt: nowIso,
+      passwordUpdatedAt: seedHash ? nowIso : null,
       createdAt: "2026-06-16T11:42:58.000Z",
     },
-    ...SEEDED_ATHLETES.map(
+    ...seededAthletes.map(
       (ath): VaultUserRecord => ({
         id: ath.athleteId === "usr-athlete-1" ? "usr-athlete-1" : `usr-${ath.athleteId}`,
         name: ath.name,
@@ -209,17 +243,57 @@ function createInitialVaultStore(): AuthVaultStore {
         squad: ath.squad,
         organizationId: "org-1",
         organizationName: "RcTraining • Verin FC",
-        passwordHash: seedDemoAccounts ? seedHash : null,
+        passwordHash: seedDemoAccounts && seedHash ? seedHash : null,
         passwordVersion: 1,
-        accessStatus: seedDemoAccounts ? "active" : "invited",
+        accessStatus: seedDemoAccounts && seedHash ? "active" : "invited",
         locale: "es",
-        onboardingCompletedAt: seedDemoAccounts ? nowIso : null,
+        onboardingCompletedAt: seedDemoAccounts && seedHash ? nowIso : null,
         failedLoginAttempts: 0,
         lockedUntil: null,
-        passwordUpdatedAt: seedDemoAccounts ? nowIso : null,
+        passwordUpdatedAt: seedDemoAccounts && seedHash ? nowIso : null,
         createdAt: nowIso,
       })
     ),
+    ...(demoEnabled && demoHash
+      ? [
+          {
+            id: "usr-demo-coach",
+            name: "Demo Coach",
+            email: getDemoCoachEmail(),
+            role: "coach" as const,
+            organizationId: "org-1",
+            organizationName: "CoachPRO Demo Sandbox",
+            passwordHash: demoHash,
+            passwordVersion: 1,
+            accessStatus: "active" as const,
+            locale: "en" as const,
+            onboardingCompletedAt: nowIso,
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+            passwordUpdatedAt: nowIso,
+            createdAt: nowIso,
+          },
+          {
+            id: "usr-demo-athlete",
+            name: "Demo Athlete",
+            email: getDemoAthleteEmail(),
+            role: "athlete" as const,
+            athleteId: "usr-athlete-1",
+            squad: "Demo FC",
+            organizationId: "org-1",
+            organizationName: "CoachPRO Demo Sandbox",
+            passwordHash: demoHash,
+            passwordVersion: 1,
+            accessStatus: "active" as const,
+            locale: "en" as const,
+            onboardingCompletedAt: nowIso,
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+            passwordUpdatedAt: nowIso,
+            createdAt: nowIso,
+          },
+        ]
+      : []),
   ];
 
   return {
@@ -385,35 +459,27 @@ export async function authenticateWithCredentials(
   }
 
   return withVaultTransaction((vault) => {
+    const genericAuthFailure: AuthenticateResult = {
+      ok: false,
+      status: 401,
+      code: "INVALID_CREDENTIALS",
+      message: "Invalid email or password. If you were invited, activate your account with your 6-digit code.",
+    };
+
     const user = vault.users.find((u) => u.email.toLowerCase() === email);
     if (!user) {
       appendAudit(vault, null, email, "LOGIN_REJECTED_UNINVITED", email, ipAddress, "warning");
-      return {
-        ok: false,
-        status: 401,
-        code: "INVALID_CREDENTIALS",
-        message: "Account not active or invalid credentials. Ask Coach Emilio Pazos for an invite.",
-      };
+      return genericAuthFailure;
     }
 
     if (user.accessStatus === "revoked" || user.accessStatus === "suspended") {
       appendAudit(vault, user.id, user.email, "LOGIN_BLOCKED_REVOKED", user.accessStatus, ipAddress, "warning");
-      return {
-        ok: false,
-        status: 403,
-        code: "ACCESS_REVOKED",
-        message: "Your access has been paused or revoked by Coach Emilio Pazos.",
-      };
+      return genericAuthFailure;
     }
 
     if (user.accessStatus === "invited" || !user.passwordHash) {
       appendAudit(vault, user.id, user.email, "LOGIN_PENDING_INVITE", user.email, ipAddress, "warning");
-      return {
-        ok: false,
-        status: 403,
-        code: "INVITE_ACTIVATION_REQUIRED",
-        message: "Please activate your invitation with your 6-digit code before signing in.",
-      };
+      return genericAuthFailure;
     }
 
     if (user.lockedUntil && Date.now() < Date.parse(user.lockedUntil)) {

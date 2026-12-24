@@ -13,6 +13,7 @@ import { buildStreakCalendarWeek } from "@/lib/athleteQuests";
 import { getCurrentWeekDates, getMadridTodayIsoDate, getMadridWeekdayKey } from "@/lib/coachSchedule";
 import { soundController } from "@/lib/audio";
 import { useLanguage } from "@/lib/i18n";
+import { convertWeight } from "@/lib/utils";
 import { AthleteStatusBar } from "@/components/athlete/AthleteStatusBar";
 import { AthleteProgressView } from "@/components/athlete/AthleteProgressView";
 import {
@@ -274,8 +275,17 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-base sm:text-lg font-extrabold text-foreground tabular-nums">
-                <CountUp to={weightKg} decimals={1} durationMs={260} /> kg{" "}
-                <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
+                {prefs.weightUnit === "lbs" ? (
+                  <>
+                    <CountUp to={convertWeight(weightKg, "lbs")} decimals={1} durationMs={260} /> lbs{" "}
+                    <span className="text-xs font-normal text-muted-foreground">/ {weightKg} kg</span>
+                  </>
+                ) : (
+                  <>
+                    <CountUp to={weightKg} decimals={1} durationMs={260} /> kg{" "}
+                    <span className="text-xs font-normal text-muted-foreground">/ ~{weightLbs} lbs</span>
+                  </>
+                )}
               </div>
               <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium mt-0.5">
                 {tx("Synced with Coach Emilio", "Sincronizado con Coach Emilio")}

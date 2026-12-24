@@ -62,14 +62,29 @@ export function CoachTelemetryCharts() {
     }));
   }, [athletes, state.programs, state.activeSession, todayIso, historySets, locale]);
 
-  // 2. Squad Fatigue & Readiness Breakdown
+  // 2. Squad Fatigue & Readiness Breakdown (exclude non-checked-in athletes from "Low Fatigue")
   const fatigueStats = useMemo(() => {
     const total = athletes.length;
-    const low = athletes.filter((a) => a.fatigueLevel === "low").length;
-    const moderate = athletes.filter((a) => a.fatigueLevel === "moderate").length;
-    const highOrSevere = athletes.filter(
-      (a) => a.fatigueLevel === "high" || a.fatigueLevel === "severe"
+    const checkedInOrInjured = athletes.filter(
+      (a) => (a.readinessScore ?? 0) > 0 || (a.sleepHours ?? 0) > 0 || Boolean(a.injuryStatus?.hasInjury)
+    );
+    const highOrSevere = checkedInOrInjured.filter(
+      (a) =>
+        Boolean(a.injuryStatus?.hasInjury) ||
+        a.fatigueLevel === "high" ||
+        a.fatigueLevel === "severe"
     ).length;
+    const moderate = checkedInOrInjured.filter(
+      (a) =>
+        !a.injuryStatus?.hasInjury &&
+        a.fatigueLevel === "moderate"
+    ).length;
+    const low = checkedInOrInjured.filter(
+      (a) =>
+        !a.injuryStatus?.hasInjury &&
+        a.fatigueLevel === "low"
+    ).length;
+    const noCheckIn = Math.max(0, total - checkedInOrInjured.length);
 
     const checkedIn = athletes.filter((a) => (a.readinessScore ?? 0) > 0);
     const avgReadiness =
@@ -82,6 +97,7 @@ export function CoachTelemetryCharts() {
       low,
       moderate,
       highOrSevere,
+      noCheckIn,
       checkedInCount: checkedIn.length,
       avgReadiness: Math.round(avgReadiness * 10) / 10,
       lowPct: total > 0 ? Math.round((low / total) * 100) : 0,
@@ -294,6 +310,15 @@ export function CoachTelemetryCharts() {
                 </span>
                 <span className="font-mono font-bold text-destructive tabular-nums">
                   <CountUp to={fatigueStats.highOrSevere} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-muted-foreground truncate">
+                  <span className="w-2 h-2 rounded-full bg-muted-foreground/40 shrink-0" />
+                  {tx("No check-in", "Sin chequeo")}
+                </span>
+                <span className="font-mono font-bold text-muted-foreground tabular-nums">
+                  <CountUp to={fatigueStats.noCheckIn} />
                 </span>
               </div>
             </div>

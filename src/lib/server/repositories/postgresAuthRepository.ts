@@ -225,6 +225,13 @@ export async function pgAuthenticateWithCredentials(
     .where(eq(users.email, email))
     .limit(1);
 
+  const genericAuthFailure: AuthenticateResult = {
+    ok: false,
+    status: 401,
+    code: "INVALID_CREDENTIALS",
+    message: "Invalid email or password. If you were invited, activate your account with your 6-digit code.",
+  };
+
   if (!userRow) {
     await logAudit({
       actorUserId: null,
@@ -234,12 +241,7 @@ export async function pgAuthenticateWithCredentials(
       ipAddress,
       status: "warning",
     });
-    return {
-      ok: false,
-      status: 401,
-      code: "INVALID_CREDENTIALS",
-      message: "Account not active or invalid credentials. Ask Coach Emilio Pazos for an invite.",
-    };
+    return genericAuthFailure;
   }
 
   if (userRow.accessStatus === "revoked" || userRow.accessStatus === "suspended") {
@@ -251,12 +253,7 @@ export async function pgAuthenticateWithCredentials(
       ipAddress,
       status: "warning",
     });
-    return {
-      ok: false,
-      status: 403,
-      code: "ACCESS_REVOKED",
-      message: "Your access has been paused or revoked by Coach Emilio Pazos.",
-    };
+    return genericAuthFailure;
   }
 
   if (userRow.accessStatus === "invited" || !userRow.passwordHash) {
@@ -268,12 +265,7 @@ export async function pgAuthenticateWithCredentials(
       ipAddress,
       status: "warning",
     });
-    return {
-      ok: false,
-      status: 403,
-      code: "INVITE_ACTIVATION_REQUIRED",
-      message: "Please activate your invitation with your 6-digit code before signing in.",
-    };
+    return genericAuthFailure;
   }
 
   if (userRow.lockedUntil && Date.now() < userRow.lockedUntil.getTime()) {

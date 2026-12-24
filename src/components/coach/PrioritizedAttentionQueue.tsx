@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { NumericField } from "@/components/shared/NumericField";
 import { AlertTriangle, ShieldAlert, HeartPulse, MessageSquare, Wrench, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { compareAthletesByUrgency, getAthleteUrgency } from "@/lib/coachUrgency";
 
 interface PrioritizedAttentionQueueProps {
   onSelectAthlete: (athlete: AthleteProfile) => void;
@@ -21,8 +22,8 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
   const { state, adjustPrescription } = useAuth();
   const { tx } = useLanguage();
 
-  // Sorting athletes: Injured first (priorityRank 1), then high fatigue (priorityRank 2), then normal
-  const sortedQueue = [...state.athletes].sort((a, b) => a.priorityRank - b.priorityRank);
+  // Unified triage sort: injuries -> high fatigue / low readiness -> moderate -> optimal -> no check-in
+  const sortedQueue = [...state.athletes].sort(compareAthletesByUrgency);
 
   // Quick Prescription Adjustment Modal State
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
@@ -91,8 +92,10 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
       {/* Priority Queue Cards */}
       <div className="space-y-3">
         {sortedQueue.map((ath, idx) => {
-          const isInjured = ath.injuryStatus?.hasInjury;
-          const isHighFatigue = ath.fatigueLevel === "high" || ath.fatigueLevel === "severe";
+          const urgency = getAthleteUrgency(ath);
+          const isInjured = urgency.tier === "urgent";
+          const isHighFatigue = urgency.tier === "high";
+          const hasCheckIn = urgency.hasCheckIn;
 
           return (
             <Card
@@ -143,6 +146,10 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
                         <Badge variant="outline" className="text-[10px] py-0 font-bold flex items-center gap-1 border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400">
                           <HeartPulse className="w-3 h-3" /> {tx("Elevated Fatigue", "Fatiga Elevada")} ({ath.fatigueLevel})
                         </Badge>
+                      ) : !hasCheckIn ? (
+                        <Badge variant="secondary" className="text-[10px] py-0 text-muted-foreground">
+                          {tx("No check-in yet", "Sin chequeo aún")}
+                        </Badge>
                       ) : (
                         <Badge variant="outline" className="text-[10px] py-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                           {tx("Optimal Readiness", "Preparación Óptima")}
@@ -158,11 +165,16 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
                     )}
 
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground mt-1.5">
-                      <span>{tx("Readiness:", "Preparación:")} <strong className="text-foreground">{ath.readinessScore}/10</strong></span>
+                      <span>
+                        {tx("Readiness:", "Preparación:")}{" "}
+                        <strong className="text-foreground">
+                          {ath.readinessScore > 0 ? `${ath.readinessScore}/10` : tx("No check-in", "Sin chequeo")}
+                        </strong>
+                      </span>
                       <span>•</span>
                       <span>{tx("Adherence:", "Adherencia:")} <strong className="text-foreground">{ath.adherencePercentage}%</strong></span>
                       <span>•</span>
-                      <span>{tx("Last Workout:", "Último Entreno:")} {ath.lastWorkoutDate}</span>
+                      <span>{tx("Last Workout:", "Último Entreno:")} {ath.lastWorkoutDate || tx("None", "Ninguno")}</span>
                     </div>
                   </div>
                 </div>
