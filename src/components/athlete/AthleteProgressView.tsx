@@ -10,6 +10,7 @@ import {
 import { useLanguage } from "@/lib/i18n";
 import { useWeightUnit } from "@/lib/useWeightUnit";
 import { convertWeight } from "@/lib/utils";
+import type { WorkoutSet } from "@/types";
 import { BarChart3, Check, ChevronDown, Dumbbell, Pencil, Trash2, TrendingUp, Trophy, X } from "lucide-react";
 import {
   AnimatedContent,
@@ -59,13 +60,19 @@ function generateBezierPath(points: { x: number; y: number }[]): string {
 }
 
 export function AthleteProgressView() {
-  const { state, currentUser, updateWorkoutSet, removeWorkoutSets } = useAuth();
+  const { state, currentUser, updateWorkoutSet, removeWorkoutSets, addWorkoutSets } = useAuth();
   const { tx, locale } = useLanguage();
   const [weightUnit] = useWeightUnit(currentUser?.id);
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [editWeight, setEditWeight] = useState<string>("");
   const [editReps, setEditReps] = useState<string>("");
   const [editRpe, setEditRpe] = useState<string>("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [confirmDeleteSetId, setConfirmDeleteSetId] = useState<string | null>(null);
+  const [deletedSetUndo, setDeletedSetUndo] = useState<{
+    set: WorkoutSet;
+    timerId: number;
+  } | null>(null);
   const athlete = resolveActiveAthlete(state, currentUser?.id);
   const { prescriptions } = resolveActiveSessionContext(state);
 
@@ -778,6 +785,57 @@ export function AthleteProgressView() {
               </span>
             </div>
             <div className="divide-y divide-border/70">
+              {editError && (
+                <div
+                  role="alert"
+                  className="px-4 py-2 bg-destructive/10 text-destructive text-xs font-semibold"
+                >
+                  {editError}
+                </div>
+              )}
+              {deletedSetUndo && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="px-4 py-2 bg-secondary/70 text-foreground text-xs flex items-center justify-between gap-2"
+                >
+                  <span>
+                    {tx(
+                      `Deleted ${deletedSetUndo.set.exerciseName} set.`,
+                      `Serie de ${deletedSetUndo.set.exerciseName} borrada.`
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.clearTimeout(deletedSetUndo.timerId);
+                      const s = deletedSetUndo.set;
+                      addWorkoutSets([
+                        {
+                          athleteId: s.athleteId,
+                          exerciseId: s.exerciseId,
+                          exerciseName: s.exerciseName,
+                          setNumber: s.setNumber,
+                          prescribedWeightKg: s.prescribedWeightKg,
+                          prescribedReps: s.prescribedReps,
+                          prescribedMinutes: s.prescribedMinutes,
+                          completedWeightKg: s.completedWeightKg,
+                          completedReps: s.completedReps,
+                          completedMinutes: s.completedMinutes,
+                          completedDistanceKm: s.completedDistanceKm,
+                          isBodyweightOnly: s.isBodyweightOnly,
+                          rpe: s.rpe,
+                          isPr: s.isPr,
+                        },
+                      ]);
+                      setDeletedSetUndo(null);
+                    }}
+                    className="font-bold text-brand underline cursor-pointer shrink-0"
+                  >
+                    {tx("Undo", "Deshacer")}
+                  </button>
+                </div>
+              )}
               {[...athleteSets].reverse().slice(0, 10).map((s) => {
                 const isEditing = editingSetId === s.id;
                 return (
@@ -820,10 +878,49 @@ export function AthleteProgressView() {
                         <button
                           type="button"
                           onClick={() => {
+                            const rawW = editWeight.trim();
+                            const rawR = editReps.trim();
+                            const rawRpe = editRpe.trim();
+                            const parsedW = rawW === "" ? NaN : Number(rawW);
+                            const parsedR = rawR === "" ? NaN : Number(rawR);
+                            const parsedRpe = rawRpe === "" ? NaN : Number(rawRpe);
+                            if (!Number.isFinite(parsedW) || parsedW < 0 || parsedW > 1000) {
+                              setEditError(
+                                tx(
+                                  "Enter a valid weight (0 or more).",
+                                  "Introduce un peso válido (0 o mayor)."
+                                )
+                              );
+                              return;
+                            }
+                            if (
+                              !Number.isFinite(parsedR) ||
+                              !Number.isInteger(parsedR) ||
+                              parsedR < 1 ||
+                              parsedR > 500
+                            ) {
+                              setEditError(
+                                tx(
+                                  "Enter at least 1 whole rep.",
+                                  "Introduce al menos 1 repetición entera."
+                                )
+                              );
+                              return;
+                            }
+                            if (!Number.isFinite(parsedRpe) || parsedRpe < 1 || parsedRpe > 10) {
+                              setEditError(
+                                tx(
+                                  "RPE must be between 1 and 10.",
+                                  "El RPE debe estar entre 1 y 10."
+                                )
+                              );
+                              return;
+                            }
+                            setEditError(null);
                             void updateWorkoutSet(s.id, {
-                              completedWeightKg: Math.max(0, Number(editWeight) || 0),
-                              completedReps: Math.max(0, Math.round(Number(editReps) || 0)),
-                              rpe: Math.max(1, Math.min(10, Number(editRpe) || 8)),
+                              completedWeightKg: parsedW,
+                              completedReps: parsedR,
+                              rpe: parsedRpe,
                             });
                             setEditingSetId(null);
                           }}
@@ -834,7 +931,10 @@ export function AthleteProgressView() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEditingSetId(null)}
+                          onClick={() => {
+                            setEditError(null);
+                            setEditingSetId(null);
+                          }}
                           aria-label={tx("Cancel edit", "Cancelar")}
                           className="p-1.5 rounded border border-border text-muted-foreground cursor-pointer"
                         >
@@ -846,11 +946,13 @@ export function AthleteProgressView() {
                         <span className="font-bold font-mono tabular-nums text-foreground">
                           {s.completedWeightKg > 0
                             ? `${convertWeight(s.completedWeightKg, weightUnit)} ${weightUnit} × ${s.completedReps}`
-                            : `${s.completedReps} reps`}
+                            : `${tx("BW", "PC")} × ${s.completedReps} reps`}
                         </span>
                         <button
                           type="button"
                           onClick={() => {
+                            setEditError(null);
+                            setConfirmDeleteSetId(null);
                             setEditingSetId(s.id);
                             setEditWeight(String(s.completedWeightKg));
                             setEditReps(String(s.completedReps));
@@ -861,14 +963,41 @@ export function AthleteProgressView() {
                         >
                           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => removeWorkoutSets([s.id])}
-                          aria-label={tx(`Delete ${s.exerciseName} set`, `Borrar serie de ${s.exerciseName}`)}
-                          className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
+                        {confirmDeleteSetId === s.id ? (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (deletedSetUndo) window.clearTimeout(deletedSetUndo.timerId);
+                                const timerId = window.setTimeout(() => {
+                                  setDeletedSetUndo(null);
+                                }, 5000);
+                                setDeletedSetUndo({ set: s, timerId });
+                                setConfirmDeleteSetId(null);
+                                removeWorkoutSets([s.id]);
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-destructive text-destructive-foreground text-[11px] font-bold cursor-pointer"
+                            >
+                              {tx("Confirm", "Borrar")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSetId(null)}
+                              className="px-1 py-0.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              {tx("Cancel", "No")}
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSetId(s.id)}
+                            aria-label={tx(`Delete ${s.exerciseName} set`, `Borrar serie de ${s.exerciseName}`)}
+                            className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

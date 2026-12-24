@@ -34,6 +34,7 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
   const { isEs, tx } = useLanguage();
   const [inputText, setInputText] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const quickReplies = isEs ? ATHLETE_QUICK_REPLIES_ES : ATHLETE_QUICK_REPLIES_EN;
 
   useEffect(() => {
@@ -341,25 +342,40 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
                     className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}
                   >
                     <div
-                      className={`max-w-[85%] sm:max-w-[80%] rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs shadow-xs ${
+                      className={`max-w-[85%] sm:max-w-[80%] min-w-0 overflow-hidden rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs shadow-xs ${
                         isMine
                           ? "bg-brand text-brand-foreground rounded-br-xs font-medium"
                           : "bg-card border border-border text-foreground rounded-bl-xs"
                       }`}
                     >
-                      <p className="leading-relaxed">{msg.content}</p>
+                      <p className="leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {msg.content}
+                      </p>
                     </div>
                     <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground mt-1 px-1">
                       <span>{msg.timestamp}</span>
                       {isMine && <CheckCheck className="w-3 h-3 text-brand" />}
-                      {isMine && (
-                        confirmDeleteId === msg.id ? (
+                      {isMine &&
+                        (msg.id.startsWith("msg-") ? (
+                          <span className="ml-1 text-muted-foreground/60">
+                            {tx("Sending…", "Enviando…")}
+                          </span>
+                        ) : confirmDeleteId === msg.id ? (
                           <span className="inline-flex items-center gap-1 ml-1">
                             <button
                               type="button"
-                              onClick={() => {
-                                void deleteMessage(msg.id);
+                              onClick={async () => {
+                                setDeleteError(null);
                                 setConfirmDeleteId(null);
+                                const ok = await deleteMessage(msg.id);
+                                if (!ok) {
+                                  setDeleteError(
+                                    tx(
+                                      "Could not delete that message. Please try again.",
+                                      "No se pudo borrar el mensaje. Inténtalo de nuevo."
+                                    )
+                                  );
+                                }
                               }}
                               className="text-destructive font-semibold underline cursor-pointer"
                             >
@@ -376,14 +392,16 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(msg.id)}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setConfirmDeleteId(msg.id);
+                            }}
                             aria-label={tx("Delete message", "Borrar mensaje")}
                             className="ml-1 text-muted-foreground/70 hover:text-destructive transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" aria-hidden="true" />
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   </div>
                 );
@@ -433,12 +451,18 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
             </div>
           )}
 
+          {deleteError && (
+            <p role="alert" className="text-[11px] font-semibold text-destructive px-0.5">
+              {deleteError}
+            </p>
+          )}
           <form onSubmit={handleSend} className="flex gap-2 w-full">
             <Input
               type="text"
               name="chatMessage"
               autoComplete="off"
               enterKeyHint="send"
+              maxLength={2000}
               aria-label={tx(
                 `Message to ${activeRecipient?.name || "Coach"}`,
                 `Mensaje para ${activeRecipient?.name || "Coach"}`
@@ -462,6 +486,11 @@ export function MessagingView({ initialRecipientId }: MessagingViewProps) {
               <span className="hidden sm:inline">{tx("Send", "Enviar")}</span>
             </Button>
           </form>
+          {inputText.length >= 1800 && (
+            <p className="text-[10px] font-mono text-muted-foreground text-right tabular-nums">
+              {inputText.length}/2000
+            </p>
+          )}
         </CardFooter>
       </Card>
     </div>

@@ -155,7 +155,10 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
 const STORAGE_KEY = "coachpro_bonobo_state";
 
 let inMemoryCompanionState: CompanionState | null = null;
-let companionServerSyncHandler: ((state: CompanionState) => void) | null = null;
+let companionServerSyncHandler:
+  | ((state: CompanionState, options?: { immediate?: boolean }) => void)
+  | null = null;
+let companionSyncCancelHandler: (() => void) | null = null;
 let companionRewardHandler: ((rewardKey: string) => void) | null = null;
 let companionActionHandler:
   | ((
@@ -166,10 +169,47 @@ let companionActionHandler:
     ) => void)
   | null = null;
 
+function computeMinimumTotalXp(level: number, currentXpInLevel = 0): number {
+  const safeLevel = Math.max(1, Math.min(99, Math.round(Number.isFinite(level) ? level : 1)));
+  let total = Math.max(0, Math.round(Number.isFinite(currentXpInLevel) ? currentXpInLevel : 0));
+  let threshold = 100;
+  for (let lv = 1; lv < safeLevel; lv++) {
+    total += threshold;
+    threshold = Math.round(threshold * 1.25);
+  }
+  return total;
+}
+
+function deriveLevelFromTotalXp(rawTotalXp: number): {
+  level: number;
+  xp: number;
+  xpToNextLevel: number;
+  totalXp: number;
+} {
+  const totalXp = Math.max(0, Math.round(Number.isFinite(rawTotalXp) ? rawTotalXp : 0));
+  let remaining = totalXp;
+  let level = 1;
+  let xpToNextLevel = 100;
+  while (remaining >= xpToNextLevel && level < 99) {
+    remaining -= xpToNextLevel;
+    level += 1;
+    xpToNextLevel = Math.round(xpToNextLevel * 1.25);
+  }
+  return { level, xp: remaining, xpToNextLevel, totalXp };
+}
+
 export function registerCompanionSyncHandler(
-  handler: ((state: CompanionState) => void) | null
+  handler: ((state: CompanionState, options?: { immediate?: boolean }) => void) | null,
+  cancelHandler?: (() => void) | null
 ): void {
   companionServerSyncHandler = handler;
+  companionSyncCancelHandler = cancelHandler ?? null;
+}
+
+export function cancelPendingCompanionSync(): void {
+  if (companionSyncCancelHandler) {
+    companionSyncCancelHandler();
+  }
 }
 
 export function registerCompanionEconomyHandlers(handlers: {
@@ -230,7 +270,7 @@ export function loadCompanionState(): CompanionState {
 
 export function saveCompanionState(
   state: CompanionState,
-  options?: { skipServerSync?: boolean }
+  options?: { skipServerSync?: boolean; immediate?: boolean }
 ): void {
   inMemoryCompanionState = state;
   if (typeof window !== "undefined") {
@@ -242,7 +282,7 @@ export function saveCompanionState(
     }
   }
   if (!options?.skipServerSync && companionServerSyncHandler) {
-    companionServerSyncHandler(state);
+    companionServerSyncHandler(state, { immediate: options?.immediate });
   }
 }
 
@@ -287,11 +327,25 @@ export function hydrateCompanionFromSeed(seed?: {
   const extraFedDate = typeof extra.lastFedDate === "string" ? extra.lastFedDate : today;
   const isSameDay = extraFedDate === today;
 
+  // Derive level, xp, and xpToNextLevel strictly from one canonical totalXp so they can never disagree
+  const seedTotalFloor = computeMinimumTotalXp(seed.level || 1, seed.xp || 0);
+  const seedTotalXp =
+    typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
+      ? Math.max(seedTotalFloor, Math.round(extra.totalXp))
+      : seedTotalFloor;
+  const currentTotalFloor = computeMinimumTotalXp(current.level || 1, current.xp || 0);
+  const currentTotalXp = Math.max(currentTotalFloor, Math.round(current.totalXp || 0));
+  const useSeedProgression =
+    seedTotalXp > 0 || seed.level > 1 || seed.xp > 0 || Object.keys(extra).length > 0;
+  const derived = deriveLevelFromTotalXp(useSeedProgression ? seedTotalXp : currentTotalXp);
+
   const hydrated: CompanionState = {
     ...current,
     ...(extra as Partial<CompanionState>),
-    level: Math.max(seed.level || 1, current.xp === 0 && current.level === 1 ? seed.level : current.level),
-    xp: current.xp === 0 && current.level === 1 ? seed.xp : current.xp,
+    level: derived.level,
+    xp: derived.xp,
+    xpToNextLevel: derived.xpToNextLevel,
+    totalXp: derived.totalXp,
     bananaInventory:
       current.xp === 0 && current.level === 1 && current.bananaInventory === 0
         ? seed.bananas
@@ -403,18 +457,14 @@ export function addCompanionXp(amount: number, reason: string): FeedResult {
     };
   }
 
-  let xp = current.xp + amount;
-  let level = current.level;
-  let xpToNext = current.xpToNextLevel;
-  let leveledUp = false;
+  const currentTotal = Math.max(
+    computeMinimumTotalXp(current.level, current.xp),
+    Math.round(Number.isFinite(current.totalXp) ? current.totalXp : 0)
+  );
+  const derived = deriveLevelFromTotalXp(currentTotal + amount);
+  const { level, xp, xpToNextLevel: xpToNext, totalXp } = derived;
+  const leveledUp = level > current.level;
   const previousStage = getEvolutionStage(current.level).stage;
-
-  while (xp >= xpToNext) {
-    xp -= xpToNext;
-    level += 1;
-    xpToNext = Math.round(xpToNext * 1.25);
-    leveledUp = true;
-  }
 
   const newStageInfo = getEvolutionStage(level);
   const newStage = newStageInfo.stage;
@@ -445,7 +495,7 @@ export function addCompanionXp(amount: number, reason: string): FeedResult {
     level,
     xp,
     xpToNextLevel: xpToNext,
-    totalXp: current.totalXp + amount,
+    totalXp,
     dailyXpToday: (current.dailyXpToday || 0) + amount,
     mood: evolved ? "celebrating" : "pumped",
     unlockedHeadwear,
@@ -551,15 +601,13 @@ export function subtractCompanionXp(amount: number, _reason?: string): FeedResul
     };
   }
 
-  const nextTotalXp = Math.max(0, (current.totalXp || current.xp || 0) - safeAmount);
-  let remaining = nextTotalXp;
-  let level = 1;
-  let xpToNextLevel = 100;
-  while (remaining >= xpToNextLevel && level < 99) {
-    remaining -= xpToNextLevel;
-    level += 1;
-    xpToNextLevel = Math.round(xpToNextLevel * 1.25);
-  }
+  const currentTotal = Math.max(
+    computeMinimumTotalXp(current.level, current.xp),
+    Math.round(Number.isFinite(current.totalXp) ? current.totalXp : 0)
+  );
+  const { level, xp: remaining, xpToNextLevel, totalXp: nextTotalXp } = deriveLevelFromTotalXp(
+    currentTotal - safeAmount
+  );
 
   const nextDailyXp = Math.max(0, (current.dailyXpToday || 0) - safeAmount);
   const previousStage = getEvolutionStage(current.level).stage;
@@ -597,27 +645,34 @@ export function subtractCompanionXp(amount: number, _reason?: string): FeedResul
 export function applyServerCompanionRewardSnapshot(
   snapshot: ServerCompanionSnapshot
 ): CompanionState {
+  // Authoritative server response cancels any queued stale state sync so old data cannot overwrite it
+  cancelPendingCompanionSync();
   const current = loadCompanionState();
   const nextBananas =
     typeof snapshot.bananaInventory === "number" && Number.isFinite(snapshot.bananaInventory)
       ? Math.max(0, Math.round(snapshot.bananaInventory))
       : current.bananaInventory;
-  const nextXp =
-    typeof snapshot.xp === "number" && Number.isFinite(snapshot.xp)
-      ? Math.max(0, Math.round(snapshot.xp))
-      : current.xp;
-  const nextLevel =
-    typeof snapshot.level === "number" && Number.isFinite(snapshot.level)
-      ? Math.max(1, Math.min(99, Math.round(snapshot.level)))
-      : current.level;
-  const nextXpToNext =
-    typeof snapshot.xpToNextLevel === "number" && Number.isFinite(snapshot.xpToNextLevel)
-      ? Math.max(1, Math.round(snapshot.xpToNextLevel))
-      : current.xpToNextLevel;
-  const nextTotalXp =
+  const hasSnapshotProgression =
+    typeof snapshot.totalXp === "number" ||
+    typeof snapshot.level === "number" ||
+    typeof snapshot.xp === "number";
+  const snapshotTotalFloor = computeMinimumTotalXp(
+    typeof snapshot.level === "number" ? snapshot.level : current.level,
+    typeof snapshot.xp === "number" ? snapshot.xp : current.xp
+  );
+  const snapshotTotalXp =
     typeof snapshot.totalXp === "number" && Number.isFinite(snapshot.totalXp)
-      ? Math.max(0, Math.round(snapshot.totalXp))
-      : current.totalXp;
+      ? Math.max(snapshotTotalFloor, Math.round(snapshot.totalXp))
+      : snapshotTotalFloor;
+  const derived = hasSnapshotProgression
+    ? deriveLevelFromTotalXp(snapshotTotalXp)
+    : deriveLevelFromTotalXp(
+        Math.max(computeMinimumTotalXp(current.level, current.xp), current.totalXp || 0)
+      );
+  const nextXp = derived.xp;
+  const nextLevel = derived.level;
+  const nextXpToNext = derived.xpToNextLevel;
+  const nextTotalXp = derived.totalXp;
   const nextFreezeCount =
     typeof snapshot.streakFreezeCount === "number" && Number.isFinite(snapshot.streakFreezeCount)
       ? Math.max(0, Math.round(snapshot.streakFreezeCount))
@@ -744,6 +799,7 @@ export function unlockCosmeticWithBananas(
     mood: alreadyUnlocked ? current.mood : "happy",
   };
 
+  cancelPendingCompanionSync();
   saveCompanionState(updated, { skipServerSync: true });
   notifyServerCompanionAction({ action: "unlock_cosmetic", kind, itemId });
   return { success: true, state: updated };

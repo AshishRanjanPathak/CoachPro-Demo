@@ -213,6 +213,7 @@ export function WorkoutLessonRunner({
   const [praiseMessage, setPraiseMessage] = useState<string | null>(null);
   const [sessionXpEarned, setSessionXpEarned] = useState<number>(0);
   const [showVictory, setShowVictory] = useState<boolean>(startInVictory);
+  const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [effortSent, setEffortSent] = useState<"easy" | "solid" | "brutal" | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
@@ -702,17 +703,43 @@ export function WorkoutLessonRunner({
                 >
                   {tx("Review Sets", "Revisar Series")}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetWorkoutSession();
-                    setShowVictory(false);
-                  }}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                  <span>{tx("Reset Session", "Reiniciar Sesión")}</span>
-                </button>
+                {confirmReset ? (
+                  <span className="inline-flex items-center gap-2 text-xs">
+                    <span className="text-destructive font-semibold">
+                      {tx(
+                        `Delete ${totalSetsDone} logged sets?`,
+                        `¿Borrar ${totalSetsDone} series de hoy?`
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetWorkoutSession();
+                        setConfirmReset(false);
+                        setShowVictory(false);
+                      }}
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-destructive text-destructive-foreground font-bold cursor-pointer"
+                    >
+                      {tx("Delete & Reset", "Borrar")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      className="min-h-[36px] px-2 py-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      {tx("Cancel", "No")}
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>{tx("Reset Session", "Reiniciar Sesión")}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

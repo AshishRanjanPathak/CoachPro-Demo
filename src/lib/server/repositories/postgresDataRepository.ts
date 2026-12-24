@@ -2095,15 +2095,37 @@ export async function deleteChatMessageInPostgres(params: {
   }
 
   const db = getDb();
-  const deleted = await db
-    .delete(chatMessages)
-    .where(
-      and(
-        eq(chatMessages.id, params.messageId),
-        eq(chatMessages.senderUserId, userUuid)
+  const isCoach = params.session.role === "coach";
+  let deleted: Array<{ id: string }> = [];
+
+  if (isCoach) {
+    deleted = await db
+      .delete(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.id, params.messageId),
+          eq(chatMessages.senderRole, "coach"),
+          or(eq(chatMessages.senderUserId, userUuid), sql`${chatMessages.senderUserId} IS NULL`)
+        )
       )
-    )
-    .returning({ id: chatMessages.id });
+      .returning({ id: chatMessages.id });
+  } else {
+    const resolved = await resolveAthleteUuidForPostgres(params.session);
+    if (!resolved) {
+      return { deleted: false, deletedId: params.messageId };
+    }
+    deleted = await db
+      .delete(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.id, params.messageId),
+          eq(chatMessages.futbolistaId, resolved.futbolistaId),
+          eq(chatMessages.senderRole, "athlete"),
+          or(eq(chatMessages.senderUserId, userUuid), sql`${chatMessages.senderUserId} IS NULL`)
+        )
+      )
+      .returning({ id: chatMessages.id });
+  }
 
   return { deleted: deleted.length > 0, deletedId: params.messageId };
 }

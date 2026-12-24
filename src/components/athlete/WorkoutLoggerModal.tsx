@@ -484,6 +484,15 @@ export function WorkoutLoggerModal({
   // Save / Commit execution (works for both Single-Set Quick Mode and Batch Mode)
   const handleCommitLogs = (countToLog: number) => {
     if (isSubmitting) return; // Prevent duplicate submission
+    if (!isTimedExercise && !isCardio) {
+      const invalidCustom =
+        isCustomizingSets &&
+        customSets.length > 0 &&
+        customSets.some((cSet) => !Number.isFinite(cSet.reps) || cSet.reps < 1);
+      if (invalidCustom || (!isCustomizingSets && (!Number.isFinite(reps) || reps < 1))) {
+        return;
+      }
+    }
     setIsSubmitting(true);
 
     try {
@@ -1076,6 +1085,7 @@ export function WorkoutLoggerModal({
                   <div className="relative flex-1 max-w-[144px] sm:max-w-[160px] min-w-[96px]">
                     <NumericField
                       id={repsInputId}
+                      min={1}
                       enterKeyHint="done"
                       value={reps}
                       onValueChange={(val) => setReps(Math.max(0, val))}
@@ -1693,11 +1703,16 @@ export function WorkoutLoggerModal({
                       <div className="relative flex-1 max-w-[136px] sm:max-w-[160px] min-w-[84px]">
                         <NumericField
                           id={repsInputId}
+                          min={1}
                           enterKeyHint="next"
                           value={reps}
                           onValueChange={(val) => setReps(Math.max(0, val))}
-                          onEnter={() => setStep(4)}
-                          className="w-full pr-11 text-center font-extrabold text-2xl sm:text-4xl tabular-nums h-14 sm:h-18 bg-card rounded-xl border-border"
+                          onEnter={() => {
+                            if (reps >= 1) setStep(4);
+                          }}
+                          className={`w-full pr-11 text-center font-extrabold text-2xl sm:text-4xl tabular-nums h-14 sm:h-18 bg-card rounded-xl ${
+                            reps < 1 ? "border-destructive" : "border-border"
+                          }`}
                           aria-label="Repetitions completed"
                         />
                         <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-muted-foreground pointer-events-none">
@@ -1726,6 +1741,11 @@ export function WorkoutLoggerModal({
                         +5
                       </Button>
                     </div>
+                    {reps < 1 && (
+                      <p role="alert" className="text-xs font-semibold text-destructive text-center pt-1">
+                        {tx("Enter at least 1 rep to continue.", "Ingresa al menos 1 repetición para continuar.")}
+                      </p>
+                    )}
 
                     {/* Quick Rep Preset Chips */}
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2" role="group" aria-label="Common rep targets">
@@ -2211,13 +2231,16 @@ export function WorkoutLoggerModal({
               type="button"
               variant="default"
               size="sm"
+              disabled={step === 3 && !isTimedExercise && !isCardio && reps < 1}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 if (step === 2) setStep(3);
-                else if (step === 3) setStep(4);
-                else setStep(5);
+                else if (step === 3) {
+                  if (!isTimedExercise && !isCardio && reps < 1) return;
+                  setStep(4);
+                } else setStep(5);
               }}
-              className="gap-1.5 font-bold text-xs sm:text-sm min-h-[44px] px-4 sm:px-5 rounded-xl cursor-pointer"
+              className="gap-1.5 font-bold text-xs sm:text-sm min-h-[44px] px-4 sm:px-5 rounded-xl cursor-pointer disabled:opacity-50"
             >
               <span>
                 {step === 2

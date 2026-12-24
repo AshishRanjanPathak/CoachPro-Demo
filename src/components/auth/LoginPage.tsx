@@ -96,8 +96,8 @@ export function LoginPage() {
         setErrorMsg(
           json?.error?.message ||
             tx(
-              "Invalid email or password. If you were invited, activate your account with your 6-digit code.",
-              "Correo o contraseña incorrectos. Si tienes una invitación, activa tu cuenta con tu código de 6 dígitos."
+              "Invalid email or password.",
+              "Correo o contraseña incorrectos."
             )
         );
         return;
@@ -260,14 +260,26 @@ export function LoginPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const cleanEmail = email.trim();
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                      setInfoNotice(null);
+                      setErrorMsg(
+                        tx(
+                          "Enter a valid email address first.",
+                          "Introduce primero un correo electrónico válido."
+                        )
+                      );
+                      return;
+                    }
+                    setErrorMsg(null);
                     setInfoNotice(
                       tx(
-                        "Password reset link sent to registered email.",
-                        "Enlace de recuperación enviado al correo registrado."
+                        "Password resets are managed by your coach. Contact Coach Emilio for a reset link.",
+                        "Los restablecimientos de contraseña los gestiona tu entrenador. Contacta con Emilio para recibir un enlace."
                       )
-                    )
-                  }
+                    );
+                  }}
                   className="text-xs font-semibold text-brand hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-hidden rounded"
                 >
                   {tx("Forgot password?", "¿Olvidaste tu contraseña?")}

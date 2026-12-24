@@ -169,7 +169,10 @@ export function withApiHandler(handler: ApiRouteHandler, options?: ApiHandlerOpt
           path: req.nextUrl.pathname,
           issues: err.flatten(),
         });
-        return apiError("Request payload failed schema validation", "VALIDATION_ERROR", 400, requestId, err.flatten(), startTime);
+        const firstIssueMessage =
+          err.issues.find((i) => typeof i.message === "string" && i.message.trim().length > 0)
+            ?.message || "Please check your entries and try again.";
+        return apiError(firstIssueMessage, "VALIDATION_ERROR", 400, requestId, err.flatten(), startTime);
       }
 
       reqLogger.error("Unhandled API exception", { path: req.nextUrl.pathname }, err);

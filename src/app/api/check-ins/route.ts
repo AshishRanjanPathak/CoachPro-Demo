@@ -5,8 +5,10 @@ import { isDatabaseConfigured } from "@/db";
 import { checkInInputSchema } from "@/lib/schemas";
 import { canAccessAthleteData, resolveScopedAthleteId } from "@/lib/server/apiGuards";
 import { getSessionFromRequestAsync } from "@/lib/server/cookies";
+import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import {
   fetchCheckInsFromPostgres,
+  grantCompanionRewardOnceInPostgres,
   persistCheckInToPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
 import { localBackendAdapter } from "@/services/localBackendAdapter";
@@ -85,7 +87,27 @@ export const POST = withApiHandler(
         input: checkInData,
       });
       if (saved) {
-        return apiSuccess(saved, requestId, startTime, 201);
+        let companionSnapshot = null;
+        if (!checkInData.hasInjury && session.role === "athlete") {
+          try {
+            const todayIso = getMadridTodayIsoDate();
+            const rewardRes = await grantCompanionRewardOnceInPostgres({
+              session,
+              rewardKey: `daily_checkin:${todayIso}`,
+            });
+            if (rewardRes && !rewardRes.invalidKey && !rewardRes.preconditionFailed && rewardRes.companion) {
+              companionSnapshot = rewardRes.companion;
+            }
+          } catch {
+            // Never fail check-in persistence if reward ledger encounters a transient error
+          }
+        }
+        return apiSuccess(
+          companionSnapshot ? { ...saved, companion: companionSnapshot } : saved,
+          requestId,
+          startTime,
+          201
+        );
       }
     }
 

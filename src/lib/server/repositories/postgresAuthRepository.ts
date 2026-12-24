@@ -229,7 +229,7 @@ export async function pgAuthenticateWithCredentials(
     ok: false,
     status: 401,
     code: "INVALID_CREDENTIALS",
-    message: "Invalid email or password. If you were invited, activate your account with your 6-digit code.",
+    message: "Invalid email or password.",
   };
 
   if (!userRow) {

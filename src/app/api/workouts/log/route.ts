@@ -68,9 +68,9 @@ export const POST = withApiHandler(
 const patchWorkoutSetSchema = z.object({
   setId: z.string().trim().min(1).max(120),
   athleteId: z.string().min(1).optional(),
-  completedWeightKg: z.number().min(0).max(1000).optional(),
-  completedReps: z.number().int().min(0).max(500).optional(),
-  rpe: z.number().min(1).max(10).optional(),
+  completedWeightKg: z.number().min(0, "Weight cannot be negative").max(1000).optional(),
+  completedReps: z.number().int("Reps must be a whole number").min(1, "Enter at least 1 rep").max(500).optional(),
+  rpe: z.number().min(1, "RPE must be between 1 and 10").max(10, "RPE must be between 1 and 10").optional(),
 });
 
 export const PATCH = withApiHandler(

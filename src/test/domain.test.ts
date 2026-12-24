@@ -3470,6 +3470,168 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     }
   }
 
+  // Test 63: All 12 athlete-side bug fixes + atomic check-in reward regression suite
+  {
+    const {
+      applyServerCompanionRewardSnapshot,
+      hydrateCompanionFromSeed,
+      registerCompanionSyncHandler,
+      saveCompanionState: saveComp,
+      clearCompanionState: clearComp,
+    } = await import("../lib/companion");
+
+    const memStore = new Map<string, string>();
+    const prevWin = (globalThis as Record<string, unknown>).window;
+    const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+    (globalThis as Record<string, unknown>).window = {
+      dispatchEvent: () => true,
+      location: { href: "http://localhost:3000/" },
+    };
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => (memStore.has(k) ? memStore.get(k)! : null),
+      setItem: (k: string, v: string) => memStore.set(k, v),
+      removeItem: (k: string) => memStore.delete(k),
+      clear: () => memStore.clear(),
+    };
+
+    try {
+      // #1 Identical invalid credentials message for unknown, invited, and wrong-password logins
+      resetAuthVaultForTest();
+      const unknownAuth = await authenticateWithCredentials("nobody@example.com", "wrong123", "10.0.0.81");
+      const invitedAuth = await authenticateWithCredentials("athlete-1@demo.invalid", "wrong123", "10.0.0.82");
+      const coachWrongPw = await authenticateWithCredentials("pazosseoaneemilio@gmail.com", "wrong123", "10.0.0.83");
+      const identicalLoginErr =
+        unknownAuth.status === 401 &&
+        invitedAuth.status === 401 &&
+        coachWrongPw.status === 401 &&
+        unknownAuth.message === "Invalid email or password." &&
+        invitedAuth.message === unknownAuth.message &&
+        coachWrongPw.message === unknownAuth.message;
+
+      // #2 Canonical XP/level derivation: 1500 totalXp is ALWAYS Lv 7 (375/381); 1525 is ALWAYS Lv 8 (19/476)
+      clearComp();
+      addCompanionXp(1500, "Reach Lv 7");
+      const hydratedConflict = hydrateCompanionFromSeed({
+        level: 8,
+        xp: 19,
+        bananas: 2,
+        streakShields: 1,
+        hydratedDate: null,
+        extraState: { totalXp: 1525, xpToNextLevel: 381, equippedHeadwear: "red_headband" },
+      });
+      const canonicalLv8 =
+        hydratedConflict.level === 8 &&
+        hydratedConflict.xp === 19 &&
+        hydratedConflict.xpToNextLevel === 476 &&
+        hydratedConflict.totalXp === 1525;
+
+      // #8 Immediate sync & cancelPrevSync prevents stale debounce from overwriting red_headband
+      let cancelledCount = 0;
+      let immediateFlag = false;
+      registerCompanionSyncHandler(
+        (_st, opts) => {
+          immediateFlag = Boolean(opts?.immediate);
+        },
+        () => {
+          cancelledCount += 1;
+        }
+      );
+      saveComp({ ...hydratedConflict, equippedHeadwear: "red_headband" }, { immediate: true });
+      applyServerCompanionRewardSnapshot({ equippedHeadwear: "red_headband" });
+      registerCompanionSyncHandler(null, null);
+
+      // #7 Bonobo AI treats PR/history questions as chat (never logs 3 sets)
+      const q1 = parseBonoboNaturalLanguage("What was my best back squat?", undefined, "en");
+      const q2 = parseBonoboNaturalLanguage("¿Cuál fue mi mejor sentadilla?", undefined, "es");
+      const q3 = parseBonoboNaturalLanguage("How much did I bench last week?", undefined, "en");
+      const noFalseWorkoutCards =
+        q1.intent === "chat" &&
+        !q1.workoutData &&
+        q2.intent === "chat" &&
+        !q2.workoutData &&
+        q3.intent === "chat" &&
+        !q3.workoutData;
+
+      // Source guards for #3, #4, #5, #6, #9, #10, #11, #12, and Bonus atomic check-in reward
+      const loggerSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/athlete/WorkoutLoggerModal.tsx"),
+        "utf8"
+      );
+      const progressSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/athlete/AthleteProgressView.tsx"),
+        "utf8"
+      );
+      const logRouteSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/app/api/workouts/log/route.ts"),
+        "utf8"
+      );
+      const lessonSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/athlete/WorkoutLessonRunner.tsx"),
+        "utf8"
+      );
+      const authCtxSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/domains/auth/AuthContext.tsx"),
+        "utf8"
+      );
+      const pgRepoSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/lib/server/repositories/postgresDataRepository.ts"),
+        "utf8"
+      );
+      const msgSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/shared/MessagingView.tsx"),
+        "utf8"
+      );
+      const handlerSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/lib/api/handler.ts"),
+        "utf8"
+      );
+      const inviteSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/auth/InviteOnboardingFlow.tsx"),
+        "utf8"
+      );
+      const loginSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/auth/LoginPage.tsx"),
+        "utf8"
+      );
+      const checkInRouteSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/app/api/check-ins/route.ts"),
+        "utf8"
+      );
+
+      assert(
+        identicalLoginErr &&
+          canonicalLv8 &&
+          immediateFlag &&
+          cancelledCount >= 1 &&
+          noFalseWorkoutCards &&
+          loggerSrc.includes("Enter at least 1 rep to continue.") &&
+          loggerSrc.includes("step === 3 && !isTimedExercise && !isCardio && reps < 1") &&
+          progressSrc.includes("Enter at least 1 whole rep.") &&
+          progressSrc.includes("deletedSetUndo") &&
+          progressSrc.includes("confirmDeleteSetId") &&
+          logRouteSrc.includes('min(1, "Enter at least 1 rep")') &&
+          lessonSrc.includes("confirmReset") &&
+          authCtxSrc.includes("removeWorkoutSets(todaySetIds)") &&
+          authCtxSrc.includes('messageId.startsWith("msg-")') &&
+          pgRepoSrc.includes("sql`${chatMessages.senderUserId} IS NULL`") &&
+          msgSrc.includes("overflow-wrap:anywhere") &&
+          msgSrc.includes("maxLength={2000}") &&
+          msgSrc.includes('msg.id.startsWith("msg-")') &&
+          !handlerSrc.includes("Request payload failed schema validation") &&
+          inviteSrc.includes("!/^\\d{6}$/.test(cleanedOtp)") &&
+          loginSrc.includes("Enter a valid email address first.") &&
+          !loginSrc.includes("Password reset link sent to registered email.") &&
+          checkInRouteSrc.includes("grantCompanionRewardOnceInPostgres"),
+        "All 12 athlete-side bug fixes + atomic check-in reward pass: generic auth 401, canonical XP/level math, immediate cosmetic sync, PR questions, rep validation, reset delete, chat delete/wrap, friendly Zod errors, forgot-password check, and set delete confirm+undo"
+      );
+    } finally {
+      registerCompanionSyncHandler(null, null);
+      (globalThis as Record<string, unknown>).window = prevWin;
+      (globalThis as Record<string, unknown>).localStorage = prevStorage;
+      resetAuthVaultForTest();
+    }
+  }
+
   return { passed, failed, results };
 }
 

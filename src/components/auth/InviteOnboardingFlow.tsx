@@ -245,6 +245,16 @@ export function InviteOnboardingFlow({
   const handleVerifyInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    const cleanedOtp = otp.replace(/\s|-/g, "");
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setErrorMsg(
+        tx(
+          "Enter the full 6-digit invitation code.",
+          "Introduce el código de invitación completo de 6 dígitos."
+        )
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/invites/verify", {
@@ -253,7 +263,7 @@ export function InviteOnboardingFlow({
         credentials: "same-origin",
         body: JSON.stringify({
           email,
-          otp: otp.replace(/\s|-/g, ""),
+          otp: cleanedOtp,
           ...(token ? { token } : {}),
         }),
       });

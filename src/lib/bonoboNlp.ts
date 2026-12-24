@@ -373,6 +373,30 @@ export function parseBonoboNaturalLanguage(
     };
   }
 
+  // 2b. Check for PR / workout history questions (MUST NOT offer to log sets)
+  const hasExplicitLogVerb =
+    /\b(log|logged|did|done|completed|finished|hit|hice|registr[aeo]|complet[eé]|saqu[eé]|termin[eé])\b/i.test(
+      lower
+    );
+  const isHistoryOrPrQuestion =
+    /\b(what\s+(?:was|is|are|were)|what['’]s\s+my|how\s+much\s+did\s+i|how\s+many|my\s+best|personal\s+record|\bpr\b|\b1rm\b|last\s+time\s+i|when\s+did\s+i|cu[aá]l\s+(?:fue|es)|mi\s+mejor|cu[aá]nto\s+(?:levant[eé]|hice|tir[eé])|r[eé]cord\s+personal)\b/i.test(
+      lower
+    ) ||
+    (cleanInput.trim().endsWith("?") && !hasExplicitLogVerb);
+
+  if (isHistoryOrPrQuestion) {
+    return {
+      intent: "chat",
+      rawInput: cleanInput,
+      summary: locale === "es" ? "Consulta de récords y progreso" : "PR & Progress Question",
+      requiresConfirmation: false,
+      chatResponse:
+        locale === "es"
+          ? "Para consultar tu mejor marca exacta (PR / 1RM estimado) y todo tu historial por ejercicio, abre la pestaña Perfil y Récords. Cuando quieras registrar una serie nueva, escríbela con series y repeticiones (ej: '3 series sentadilla 100kg x 5 reps')."
+          : "To check your exact best lift (PR / estimated 1RM) and full exercise history, open the Profile & PRs tab. When you want to log a new set, include sets and reps (e.g. '3 sets squat 100kg x 5 reps').",
+    };
+  }
+
   // 3. Check for Hypothetical / Planning input
   const isHypothetical = HYPOTHETICAL_TRIGGERS.some(trigger => lower.includes(trigger));
   if (isHypothetical) {

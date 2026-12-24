@@ -241,28 +241,28 @@ export function BonoboCompanionCard({ onOpenAssistant }: BonoboCompanionCardProp
   const equipHeadwear = (item: CompanionHeadwear) => {
     const updated = { ...companion, equippedHeadwear: item };
     setCompanion(updated);
-    saveCompanionState(updated);
+    saveCompanionState(updated, { immediate: true });
     soundController.playPop();
   };
 
   const equipProp = (item: CompanionProp) => {
     const updated = { ...companion, equippedProp: item };
     setCompanion(updated);
-    saveCompanionState(updated);
+    saveCompanionState(updated, { immediate: true });
     soundController.playPop();
   };
 
   const selectTheme = (theme: CompanionTheme) => {
     const updated = { ...companion, theme };
     setCompanion(updated);
-    saveCompanionState(updated);
+    saveCompanionState(updated, { immediate: true });
     soundController.playPop();
   };
 
   const selectForm = (form: EvolutionStageNumber | "auto") => {
     const updated = { ...companion, selectedForm: form };
     setCompanion(updated);
-    saveCompanionState(updated);
+    saveCompanionState(updated, { immediate: true });
     soundController.playPop();
   };
 

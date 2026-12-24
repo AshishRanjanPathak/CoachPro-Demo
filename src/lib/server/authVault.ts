@@ -463,7 +463,7 @@ export async function authenticateWithCredentials(
       ok: false,
       status: 401,
       code: "INVALID_CREDENTIALS",
-      message: "Invalid email or password. If you were invited, activate your account with your 6-digit code.",
+      message: "Invalid email or password.",
     };
 
     const user = vault.users.find((u) => u.email.toLowerCase() === email);

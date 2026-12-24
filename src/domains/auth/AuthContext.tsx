@@ -230,23 +230,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
-    registerCompanionSyncHandler((compState: CompanionState) => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        void fetch("/api/companion/state", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify(compState),
+    const cancelSync = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const sendCompanionSync = (compState: CompanionState, immediate = false) => {
+      void fetch("/api/companion/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        keepalive: immediate,
+        body: JSON.stringify(compState),
+      })
+        .then(async (res) => {
+          if (handleUnauthorizedResponse(res) || !res.ok) return;
+          const json = await res.json();
+          const serverComp = json?.data?.companion;
+          if (immediate && serverComp && typeof serverComp === "object") {
+            applyServerCompanionRewardSnapshot(serverComp);
+          }
         })
-          .then((res) => {
-            handleUnauthorizedResponse(res);
-          })
-          .catch(() => {
-            // Retain local companion state offline
-          });
-      }, 350);
-    });
+        .catch(() => {
+          // Retain local companion state offline
+        });
+    };
+    registerCompanionSyncHandler(
+      (compState: CompanionState, options?: { immediate?: boolean }) => {
+        cancelSync();
+        if (options?.immediate) {
+          sendCompanionSync(compState, true);
+          return;
+        }
+        timer = setTimeout(() => {
+          timer = null;
+          sendCompanionSync(compState, false);
+        }, 350);
+      },
+      cancelSync
+    );
     registerCompanionEconomyHandlers({
       claimReward: (rewardKey) => {
         void fetch("/api/companion/reward", {
@@ -294,8 +317,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     });
     return () => {
-      if (timer) clearTimeout(timer);
-      registerCompanionSyncHandler(null);
+      cancelSync();
+      registerCompanionSyncHandler(null, null);
       registerCompanionEconomyHandlers({ claimReward: null, performAction: null });
     };
   }, [isAuthenticated, state.currentRole, handleUnauthorizedResponse]);
@@ -884,6 +907,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const deleteMessage = async (messageId: string): Promise<boolean> => {
     const previous = state.messages.find((m) => m.id === messageId);
     if (!previous || previous.senderId !== currentUser.id) return false;
+    if (messageId.startsWith("msg-")) {
+      // Wait for POST /api/messages to swap tempId with the persisted DB UUID before deleting
+      return false;
+    }
 
     setState((prev) => ({
       ...prev,
@@ -900,11 +927,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (handleUnauthorizedResponse(res)) return false;
       if (!res.ok) {
-        setState((prev) => ({ ...prev, messages: [...prev.messages, previous] }));
+        setState((prev) => ({
+          ...prev,
+          messages: prev.messages.some((m) => m.id === previous.id)
+            ? prev.messages
+            : [...prev.messages, previous],
+        }));
         return false;
       }
       return true;
     } catch {
+      setState((prev) => ({
+        ...prev,
+        messages: prev.messages.some((m) => m.id === previous.id)
+          ? prev.messages
+          : [...prev.messages, previous],
+      }));
       return false;
     }
   };
@@ -1117,6 +1155,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const resetWorkoutSession = () => {
+    const todaySetIds = (state.activeSession.sets || []).map((s) => s.id).filter(Boolean);
+    if (todaySetIds.length > 0) {
+      removeWorkoutSets(todaySetIds);
+    }
     setState(prev => {
       const ctx = resolveActiveSessionContext(prev);
       return {
@@ -1330,8 +1372,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(async (res) => {
           if (!res.ok) return;
           const json = await res.json();
-          // Claim daily check-in reward only after the check-in row is committed in Postgres
-          if (!data.hasInjury && currentUser.role === "athlete") {
+          const serverCheckIn = json?.data as
+            | (CheckIn & { activeInjuries?: ActiveInjuryEntry[]; companion?: CompanionState })
+            | undefined;
+          // Apply atomic companion reward returned directly by POST /api/check-ins (no 2nd round-trip wait)
+          if (serverCheckIn?.companion && typeof serverCheckIn.companion === "object") {
+            applyServerCompanionRewardSnapshot(serverCheckIn.companion);
+          } else if (!data.hasInjury && currentUser.role === "athlete") {
             void fetch("/api/companion/reward", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -1358,7 +1405,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 // Retain offline reward state
               });
           }
-          const serverCheckIn = json?.data as (CheckIn & { activeInjuries?: ActiveInjuryEntry[] }) | undefined;
           const serverInjuries = serverCheckIn?.activeInjuries;
           setState((prev) => ({
             ...prev,
