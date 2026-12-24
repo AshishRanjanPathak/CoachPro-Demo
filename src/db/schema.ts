@@ -184,6 +184,8 @@ export const atletaCheckins = pgTable(
     fatigueLevel: varchar("fatigue_level", { length: 20 }).notNull().default("low"),
     sleepHours: numeric("sleep_hours", { precision: 4, scale: 1 }).notNull().default("7.5"),
     hasInjury: boolean("has_injury").notNull().default(false),
+    injuryLocation: text("injury_location"),
+    injurySeverity: varchar("injury_severity", { length: 20 }),
     notes: text("notes"),
     creadoEn: timestamp("creado_en", { withTimezone: true }).defaultNow().notNull(),
   },

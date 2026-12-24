@@ -748,3 +748,38 @@ export function unlockCosmeticWithBananas(
   notifyServerCompanionAction({ action: "unlock_cosmetic", kind, itemId });
   return { success: true, state: updated };
 }
+
+const localGrantedSetXpById = new Map<string, number>();
+
+/**
+ * Tracks the exact local XP awarded for specific set IDs so undoing a set
+ * reverses only what was actually granted (never over-subtracting across LessonRunner/AI/Logger).
+ */
+export function recordGrantedXpForSets(setIds: string[], totalXpAwarded: number): void {
+  const safeTotal = Math.max(0, Math.round(Number.isFinite(totalXpAwarded) ? totalXpAwarded : 0));
+  if (setIds.length === 0 || safeTotal <= 0) return;
+  const base = Math.floor(safeTotal / setIds.length);
+  let remainder = safeTotal - base * setIds.length;
+  for (const id of setIds) {
+    if (!id) continue;
+    const share = base + (remainder > 0 ? 1 : 0);
+    if (remainder > 0) remainder -= 1;
+    localGrantedSetXpById.set(id, share);
+  }
+}
+
+export function consumeGrantedXpForSets(setIds: string[]): number {
+  let total = 0;
+  for (const id of setIds) {
+    const awarded = localGrantedSetXpById.get(id);
+    if (awarded !== undefined) {
+      total += awarded;
+      localGrantedSetXpById.delete(id);
+    }
+  }
+  return total;
+}
+
+export function clearGrantedSetXpMap(): void {
+  localGrantedSetXpById.clear();
+}

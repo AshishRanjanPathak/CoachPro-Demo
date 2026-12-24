@@ -42,7 +42,7 @@ import {
   formatPrescriptionTarget,
 } from "@/lib/exercises";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
-import { addCompanionXp } from "@/lib/companion";
+import { addCompanionXp, recordGrantedXpForSets } from "@/lib/companion";
 import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
 import { useScreenWakeLock } from "@/lib/wakeLock";
 import { useVisualViewportModalBox } from "@/lib/useVisualViewportModalBox";
@@ -570,7 +570,9 @@ export function WorkoutLoggerModal({
       // Save to store via AuthContext
       const createdIds = addWorkoutSets(setsToRecord);
       setLastLoggedSetIds(createdIds);
-      addCompanionXp(25 * countToLog, `Logged ${countToLog} set(s)`);
+      const totalXpGain = 25 * countToLog;
+      addCompanionXp(totalXpGain, `Logged ${countToLog} set(s)`);
+      recordGrantedXpForSets(createdIds, totalXpGain);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("coachpro_fly_snack", { detail: { emoji: "🍌" } }));
       }

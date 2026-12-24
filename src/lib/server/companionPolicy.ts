@@ -173,6 +173,21 @@ export function maxEvolutionStageForLevel(level: number): 1 | 2 | 3 | 4 {
 }
 
 /**
+ * Computes the cumulative total XP floor implied by a stored (level, xp-in-level) pair.
+ * Prevents older rows created before `extraState.totalXp` was tracked from collapsing to Level 1 on undo.
+ */
+export function computeMinimumTotalXpForLevel(level: number, currentXpInLevel = 0): number {
+  const safeLevel = Math.max(1, Math.min(99, Math.round(Number.isFinite(level) ? level : 1)));
+  let total = Math.max(0, Math.round(Number.isFinite(currentXpInLevel) ? currentXpInLevel : 0));
+  let threshold = 100;
+  for (let lv = 1; lv < safeLevel; lv++) {
+    total += threshold;
+    threshold = Math.round(threshold * 1.25);
+  }
+  return total;
+}
+
+/**
  * Deterministic level curve matching client `companion.ts`:
  * Level 1 needs 100 XP; each subsequent level threshold scales by `Math.round(prev * 1.25)`.
  * Works symmetrically for XP gains and XP reversals (undoing sets cleanly demotes across level boundaries).

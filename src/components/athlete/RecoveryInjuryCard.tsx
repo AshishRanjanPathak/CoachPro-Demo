@@ -80,6 +80,14 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
     currentAthlete?.id,
     todayIso
   );
+  const latestSavedCheckIn = (state.checkIns || [])
+    .filter(
+      (c) =>
+        c.athleteId === currentUser.id ||
+        (currentAthlete?.id ? c.athleteId === currentAthlete.id : false) ||
+        (state.athletes?.length === 1 && currentUser.role === "athlete")
+    )
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0] || null;
 
   useEffect(() => {
     const saved = readFormDraft<{
@@ -366,6 +374,33 @@ export function RecoveryInjuryCard({ onSubmitted }: RecoveryInjuryCardProps = {}
             {hasCheckedInToday ? tx("Logged Today", "Registrado Hoy") : tx("Today", "Hoy")}
           </span>
         </div>
+
+        {latestSavedCheckIn && (
+          <div
+            data-testid="latest-saved-checkin"
+            className="rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs space-y-1"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-foreground">
+                {tx("Last saved check-in", "Último chequeo guardado")} ({latestSavedCheckIn.date})
+              </span>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {latestSavedCheckIn.readinessScore}/10 • {latestSavedCheckIn.sleepHours}h • {latestSavedCheckIn.fatigueLevel}
+              </span>
+            </div>
+            {latestSavedCheckIn.hasInjury && latestSavedCheckIn.injuryLocation && (
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-[#ffb95f]">
+                {tx("Pain area:", "Zona de molestia:")} {latestSavedCheckIn.injuryLocation}
+                {latestSavedCheckIn.injurySeverity ? ` (${latestSavedCheckIn.injurySeverity})` : ""}
+              </p>
+            )}
+            {latestSavedCheckIn.notes && (
+              <p className="text-[11px] text-muted-foreground break-words">
+                {tx("Notes:", "Notas:")} “{latestSavedCheckIn.notes}”
+              </p>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Fatigue Level 4-Pill Selector */}

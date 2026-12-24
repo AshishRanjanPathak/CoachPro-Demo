@@ -38,6 +38,7 @@ const MOOD_IMAGE_MAP: Record<CompanionMood, string> = {
 };
 
 const HEADWEAR_ICON: Partial<Record<CompanionHeadwear, string>> = {
+  red_headband: "🔴",
   beanie: "🧶",
   scouter: "🟢",
   gold_crown: "👑",
@@ -125,18 +126,56 @@ export function BonoboAvatar({
       } ${bouncing ? "scale-[1.05]" : ""} ${evolveBurst ? "bonobo-evolve-burst" : ""} ${className}`}
       style={{ width: size, height: size }}
     >
-      <Image
-        src={imgSrc}
-        alt="Barnaby the Bonobo"
-        width={size}
-        height={size}
-        sizes={`${size}px`}
-        priority={priority}
-        draggable={false}
-        className={`w-full h-full object-cover object-top transition-transform duration-300 ${zoomScale} ${
-          lockedSilhouette ? "brightness-0 opacity-30" : ""
-        }`}
-      />
+      <div className={`relative w-full h-full transition-transform duration-300 ${zoomScale}`}>
+        <Image
+          src={imgSrc}
+          alt="Barnaby the Bonobo"
+          width={size}
+          height={size}
+          sizes={`${size}px`}
+          priority={priority}
+          draggable={false}
+          className={`w-full h-full object-cover object-top ${
+            lockedSilhouette ? "brightness-0 opacity-30" : ""
+          }`}
+        />
+
+        {/* Retro Red Headband rendered directly across the mascot forehead */}
+        {headwear === "red_headband" && !lockedSilhouette && (
+          <svg
+            viewBox="0 0 100 100"
+            aria-hidden="true"
+            data-headwear="red_headband"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          >
+            <path
+              d="M35.5 29.2 Q50 25.8 64.5 29.2 L65.2 32.8 Q50 29.5 34.8 32.8 Z"
+              fill="#dc2626"
+              stroke="#7f1d1d"
+              strokeWidth="0.8"
+            />
+            <path
+              d="M36 30.2 Q50 27.1 64 30.2"
+              fill="none"
+              stroke="#fecaca"
+              strokeWidth="0.7"
+              strokeOpacity="0.85"
+            />
+            <path
+              d="M64.2 30.4 L71.5 32.8 L70.2 35.4 L64.5 32.6 Z"
+              fill="#b91c1c"
+              stroke="#7f1d1d"
+              strokeWidth="0.6"
+            />
+            <path
+              d="M64.2 31.8 L70.4 37.8 L67.8 39.2 L63.5 33 Z"
+              fill="#ef4444"
+              stroke="#7f1d1d"
+              strokeWidth="0.6"
+            />
+          </svg>
+        )}
+      </div>
 
       {/* Equipped Headwear Badge (for unlockable gear) */}
       {headwearEmoji && size >= 64 && (

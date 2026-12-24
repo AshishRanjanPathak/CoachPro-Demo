@@ -12,6 +12,7 @@ import {
 } from "@/lib/exercises";
 import {
   addCompanionXp,
+  recordGrantedXpForSets,
   loadCompanionState,
   resolveDisplayStage,
 } from "@/lib/companion";
@@ -382,6 +383,7 @@ export function WorkoutLessonRunner({
       soundController.playChime();
       const xpGain = 15;
       addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
+      recordGrantedXpForSets(created, xpGain);
       setSessionXpEarned((p) => p + xpGain);
       setCompanion(loadCompanionState());
       setLastLoggedIds(created);
@@ -458,6 +460,7 @@ export function WorkoutLessonRunner({
       const created = addWorkoutSets(batch);
       const xpGain = remaining * 12;
       addCompanionXp(xpGain, `Logged ${remaining} sets for ${currentRx.exerciseName}`);
+      recordGrantedXpForSets(created, xpGain);
       setSessionXpEarned((p) => p + xpGain);
       setCompanion(loadCompanionState());
       setLastLoggedIds(created);

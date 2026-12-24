@@ -3364,6 +3364,112 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     );
   }
 
+  // Test 62: Regression tests for the 4 reported bugs
+  {
+    const {
+      recordGrantedXpForSets,
+      consumeGrantedXpForSets,
+      clearGrantedSetXpMap,
+      subtractCompanionXp,
+    } = await import("../lib/companion");
+    const { computeMinimumTotalXpForLevel } = await import("../lib/server/companionPolicy");
+
+    const memStore = new Map<string, string>();
+    const prevWin = (globalThis as Record<string, unknown>).window;
+    const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+    (globalThis as Record<string, unknown>).window = {
+      dispatchEvent: () => true,
+      location: { href: "http://localhost:3000/" },
+    };
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => (memStore.has(k) ? memStore.get(k)! : null),
+      setItem: (k: string, v: string) => memStore.set(k, v),
+      removeItem: (k: string) => memStore.delete(k),
+      clear: () => memStore.clear(),
+    };
+
+    try {
+      // 1. Exact XP reversal never drops below starting level/XP; legacy row level floor prevents Lv1 collapse
+      clearCompanionState();
+      addCompanionXp(100, "Reach Level 2");
+      clearGrantedSetXpMap();
+      addCompanionXp(15, "LessonRunner set");
+      recordGrantedXpForSets(["set-lesson-1"], 15);
+      const reversedLessonXp = consumeGrantedXpForSets(["set-lesson-1"]);
+      const afterExactUndo = subtractCompanionXp(reversedLessonXp, "Undo LessonRunner set");
+      const legacyLv2Floor = computeMinimumTotalXpForLevel(2, 10);
+      const legacyLv3Floor = computeMinimumTotalXpForLevel(3, 5);
+
+      // 2. Readiness pain area & notes persisted in schema/migrations/repository/bootstrap and displayed in UI
+      const schemaSrc = fs.readFileSync(path.join(process.cwd(), "src/db/schema.ts"), "utf8");
+      const ensureSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/lib/server/repositories/ensureSchema.ts"),
+        "utf8"
+      );
+      const pgRepoSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/lib/server/repositories/postgresDataRepository.ts"),
+        "utf8"
+      );
+      const bootstrapSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/lib/server/bootstrapService.ts"),
+        "utf8"
+      );
+      const recoverySrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/athlete/RecoveryInjuryCard.tsx"),
+        "utf8"
+      );
+
+      // 3. Empty reps never silently default to 8
+      const nlpMissingReps = parseBonoboNaturalLanguage("Did 3 sets bench press 80kg", undefined, "en");
+      const assistantSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/companion/BonoboAssistantSheet.tsx"),
+        "utf8"
+      );
+      const microWinSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/companion/DailyMicroWin.tsx"),
+        "utf8"
+      );
+      const coachLiveSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/coach/CoachLiveActivityCard.tsx"),
+        "utf8"
+      );
+
+      // 4. Red Headband renders visibly on BonoboAvatar
+      const avatarSrc = fs.readFileSync(
+        path.join(process.cwd(), "src/components/companion/BonoboAvatar.tsx"),
+        "utf8"
+      );
+
+      assert(
+        reversedLessonXp === 15 &&
+          afterExactUndo.newLevel === 2 &&
+          afterExactUndo.state.totalXp === 100 &&
+          legacyLv2Floor === 110 &&
+          legacyLv3Floor === 230 &&
+          schemaSrc.includes('injuryLocation: text("injury_location")') &&
+          ensureSrc.includes("ALTER TABLE atleta_checkins ADD COLUMN IF NOT EXISTS injury_location TEXT") &&
+          pgRepoSrc.includes("injuryLocation: summaryLocation") &&
+          pgRepoSrc.includes("computeMinimumTotalXpForLevel") &&
+          bootstrapSrc.includes("c.injuryLocation ||") &&
+          recoverySrc.includes('data-testid="latest-saved-checkin"') &&
+          recoverySrc.includes("latestSavedCheckIn.notes") &&
+          recoverySrc.includes("latestSavedCheckIn.injuryLocation") &&
+          nlpMissingReps.workoutData?.exercises?.[0]?.reps === "" &&
+          !assistantSrc.includes("parseInt(String(ex.reps)) || 8") &&
+          !microWinSrc.includes('rx.repTarget || "8"') &&
+          !microWinSrc.includes("parseInt(String(rx.repTarget), 10) || 8") &&
+          !coachLiveSrc.includes('rx.repTarget || "8"') &&
+          avatarSrc.includes('red_headband: "🔴"') &&
+          avatarSrc.includes('data-headwear="red_headband"'),
+        "Regression suite passes: exact set XP reversal & level floor, persisted/displayed readiness pain area & notes, no silent 8-rep fallback, and Red Headband rendered on BonoboAvatar"
+      );
+    } finally {
+      (globalThis as Record<string, unknown>).window = prevWin;
+      (globalThis as Record<string, unknown>).localStorage = prevStorage;
+      clearGrantedSetXpMap();
+    }
+  }
+
   return { passed, failed, results };
 }
 

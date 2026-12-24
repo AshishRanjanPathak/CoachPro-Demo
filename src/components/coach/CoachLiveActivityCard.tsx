@@ -29,7 +29,7 @@ export function CoachLiveActivityCard() {
       (state.programs[0]?.days || [])
         .flatMap((d) => d.prescriptions)
         .reduce((sum, rx) => {
-          const repsNum = parseInt(String(rx.repTarget || "8").split("-")[0], 10) || 8;
+          const repsNum = parseInt(String(rx.repTarget ?? "").split("-")[0], 10) || 0;
           return sum + (rx.targetLoadKg || 0) * rx.sets * repsNum;
         }, 0)
     )

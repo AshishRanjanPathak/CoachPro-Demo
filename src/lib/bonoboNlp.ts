@@ -596,8 +596,8 @@ function extractWorkoutExercises(
       }
     }
 
-    // 4. Extract Reps (e.g. "5 reps", "for 5 reps", "5r", "8-10 reps")
-    let reps: number | string = 8;
+    // 4. Extract Reps (e.g. "5 reps", "for 5 reps", "5r", "8-10 reps") — never guess 8 when omitted
+    let reps: number | string = "";
     const repsMatch = s.match(/(\d+(?:-\d+)?)\s*(?:reps|rep|r\b)/i);
     if (repsMatch) {
       reps = repsMatch[1];
@@ -605,7 +605,7 @@ function extractWorkoutExercises(
       // Check pattern like "140kg for 5" or "4x5"
       const forRepsMatch = s.match(/(?:for|x)\s*(\d+)\b/i);
       if (forRepsMatch) {
-        reps = parseInt(forRepsMatch[1]);
+        reps = parseInt(forRepsMatch[1], 10);
       }
     }
 

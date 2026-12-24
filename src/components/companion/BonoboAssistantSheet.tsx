@@ -11,7 +11,7 @@ import {
 } from "@/lib/bonoboNlp";
 import { mergeExerciseCatalog } from "@/lib/exercises";
 import { AthleteProfile } from "@/types";
-import { loadCompanionState, saveCompanionState, addCompanionXp, resolveDisplayStage, CompanionState, CompanionMode } from "@/lib/companion";
+import { loadCompanionState, saveCompanionState, addCompanionXp, recordGrantedXpForSets, resolveDisplayStage, CompanionState, CompanionMode } from "@/lib/companion";
 import { useLanguage } from "@/lib/i18n";
 import { soundController } from "@/lib/audio";
 import { speechController } from "@/lib/speech";
@@ -428,30 +428,64 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     });
   };
 
+  const handleUpdateParsedReps = (msgId: string, exId: string, nextReps: string) => {
+    const clean = nextReps.replace(/[^0-9-]/g, "");
+    setMessages((prev) => {
+      const next = prev.map((m) => {
+        if (m.id !== msgId || !m.nlpResult?.workoutData) return m;
+        return {
+          ...m,
+          nlpResult: {
+            ...m.nlpResult,
+            workoutData: {
+              ...m.nlpResult.workoutData,
+              exercises: m.nlpResult.workoutData.exercises.map((ex) =>
+                ex.id === exId ? { ...ex, reps: clean } : ex
+              ),
+            },
+          },
+        };
+      });
+      saveLocalBonoboChat(currentUser?.id, next);
+      return next;
+    });
+  };
+
   // Athlete Confirms Workout Logging
   const handleConfirmWorkout = (msgId: string, exercises: ParsedWorkoutExercise[]) => {
+    const hasMissingReps = exercises.some((ex) => {
+      const parsed = parseInt(String(ex.reps ?? "").trim(), 10);
+      return !Number.isFinite(parsed) || parsed <= 0;
+    });
+    if (hasMissingReps) {
+      return;
+    }
+
     soundController.playLevelUp();
 
-    const setsToCreate = exercises.flatMap(ex => {
+    const setsToCreate = exercises.flatMap((ex) => {
       const items = [];
       const numSets = ex.sets || 3;
+      const parsedReps = parseInt(String(ex.reps).trim(), 10);
       for (let i = 1; i <= numSets; i++) {
         items.push({
           exerciseId: ex.exerciseId,
           exerciseName: ex.exerciseName,
           setNumber: i,
           completedWeightKg: ex.weightKg || 0,
-          completedReps: parseInt(String(ex.reps)) || 8,
-          rpe: 8
+          completedReps: parsedReps,
+          rpe: 8,
         });
       }
       return items;
     });
 
-    addWorkoutSets(setsToCreate);
+    const createdIds = addWorkoutSets(setsToCreate);
 
     if (companion.mode === "gamified") {
-      addCompanionXp(setsToCreate.length * 10, "Completed workout sets");
+      const xpGain = setsToCreate.length * 10;
+      addCompanionXp(xpGain, "Completed workout sets");
+      recordGrantedXpForSets(createdIds, xpGain);
     }
 
     setMessages((prev) => {
@@ -768,27 +802,57 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
                   </CardHeader>
 
                   <CardContent className="p-3 space-y-2">
-                    {msg.nlpResult.workoutData.exercises.map(ex => (
-                      <div
-                        key={ex.id}
-                        className="p-2.5 rounded-xl bg-secondary/30 border border-border/60 flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <span className="font-bold text-foreground block">{ex.exerciseName}</span>
-                          <span className="text-[10px] text-muted-foreground">
-                            Prescription match: {ex.matchedFrom}
-                          </span>
+                    {msg.nlpResult.workoutData.exercises.map((ex) => {
+                      const parsedReps = parseInt(String(ex.reps ?? "").trim(), 10);
+                      const isMissingReps = !Number.isFinite(parsedReps) || parsedReps <= 0;
+                      return (
+                        <div
+                          key={ex.id}
+                          className="p-2.5 rounded-xl bg-secondary/30 border border-border/60 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-foreground block truncate">{ex.exerciseName}</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              Prescription match: {ex.matchedFrom}
+                            </span>
+                          </div>
+                          <div className="text-right font-mono font-bold text-xs text-foreground shrink-0">
+                            {!msg.confirmed ? (
+                              <label className="inline-flex items-center gap-1.5">
+                                <span>{ex.sets} sets ×</span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={String(ex.reps ?? "")}
+                                  onChange={(e) => handleUpdateParsedReps(msg.id, ex.id, e.target.value)}
+                                  placeholder="reps"
+                                  aria-label={`Reps for ${ex.exerciseName}`}
+                                  className={`w-14 h-7 px-1.5 rounded-md bg-background border text-center text-xs font-mono text-foreground focus:outline-none focus:ring-1 ${
+                                    isMissingReps
+                                      ? "border-amber-500/80 focus:ring-amber-500"
+                                      : "border-border focus:ring-brand"
+                                  }`}
+                                />
+                              </label>
+                            ) : (
+                              <span>
+                                {ex.sets} sets × {ex.reps} reps
+                              </span>
+                            )}
+                            {ex.weightKg > 0 && <span className="text-brand block">@ {ex.weightKg} kg</span>}
+                          </div>
                         </div>
-                        <div className="text-right font-mono font-bold text-xs text-foreground">
-                          {ex.sets} sets × {ex.reps} reps
-                          {ex.weightKg > 0 && <span className="text-brand block">@ {ex.weightKg} kg</span>}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
 
                     <p className="text-[11px] text-muted-foreground flex items-center gap-1 pt-1">
                       <Info className="w-3 h-3 text-brand" />
-                      Check the sets above, then tap Confirm to save them.
+                      {msg.nlpResult.workoutData.exercises.some((ex) => {
+                        const parsed = parseInt(String(ex.reps ?? "").trim(), 10);
+                        return !Number.isFinite(parsed) || parsed <= 0;
+                      })
+                        ? "Enter reps for every exercise before confirming."
+                        : "Check the sets above, then tap Confirm to save them."}
                     </p>
                   </CardContent>
 
@@ -814,10 +878,14 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
                           type="button"
                           variant="default"
                           size="sm"
+                          disabled={msg.nlpResult!.workoutData!.exercises.some((ex) => {
+                            const parsed = parseInt(String(ex.reps ?? "").trim(), 10);
+                            return !Number.isFinite(parsed) || parsed <= 0;
+                          })}
                           onClick={() =>
                             handleConfirmWorkout(msg.id, msg.nlpResult!.workoutData!.exercises)
                           }
-                          className="text-xs font-bold gap-1.5 min-h-[38px] px-4 cursor-pointer shadow-xs"
+                          className="text-xs font-bold gap-1.5 min-h-[38px] px-4 cursor-pointer shadow-xs disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Confirm &amp; Log to Workout</span>

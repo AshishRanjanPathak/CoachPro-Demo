@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { Droplets, Moon, CheckCircle2, Zap, Sparkles } from "lucide-react";
 import { soundController } from "@/lib/audio";
-import { addCompanionXp, loadCompanionState, saveCompanionState } from "@/lib/companion";
+import { addCompanionXp, loadCompanionState, recordGrantedXpForSets, saveCompanionState } from "@/lib/companion";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
 import { useLanguage } from "@/lib/i18n";
@@ -80,22 +80,31 @@ export function DailyMicroWin() {
     }
     triggerOptimizedConfetti({ particleCount: 30, spread: 60, origin: { y: 0.6 } });
 
-    // Prepare sets from coach prescriptions
-    const setsToLog = prescriptions.map((rx, idx) => ({
-      exerciseId: rx.exerciseId,
-      exerciseName: rx.exerciseName,
-      setNumber: idx + 1,
-      prescribedWeightKg: rx.targetLoadKg || 40,
-      prescribedReps: rx.repTarget || "8",
-      completedWeightKg: rx.targetLoadKg || 40,
-      completedReps: parseInt(String(rx.repTarget), 10) || 8,
-      rpe: rx.targetRpe || 8,
-      notes: "1-Tap Quick Log"
-    }));
+    // Prepare sets from coach prescriptions (skip entries without an explicit positive rep target)
+    const setsToLog = prescriptions
+      .map((rx, idx) => {
+        const parsedReps = parseInt(String(rx.repTarget ?? "").split("-")[0], 10);
+        if (!Number.isFinite(parsedReps) || parsedReps <= 0) return null;
+        return {
+          exerciseId: rx.exerciseId,
+          exerciseName: rx.exerciseName,
+          setNumber: idx + 1,
+          prescribedWeightKg: rx.targetLoadKg || 40,
+          prescribedReps: String(rx.repTarget),
+          completedWeightKg: rx.targetLoadKg || 40,
+          completedReps: parsedReps,
+          rpe: rx.targetRpe || 8,
+          notes: "1-Tap Quick Log",
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
 
-    addWorkoutSets(setsToLog);
+    if (setsToLog.length === 0) return;
+
+    const createdIds = addWorkoutSets(setsToLog);
     setWorkoutLogged(true);
     addCompanionXp(40, "1-Tap Workout Completed");
+    recordGrantedXpForSets(createdIds, 40);
   };
 
   return (

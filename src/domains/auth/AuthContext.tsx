@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { UserRole, User, WorkoutSet, CoachNote, CheckIn, Program, Message, AthleteProfile, AuditEvent } from "@/types";
+import { UserRole, User, WorkoutSet, CoachNote, CheckIn, Program, Message, AthleteProfile, AuditEvent, ActiveInjuryEntry } from "@/types";
 import {
   clearSavedState,
   createDefaultState,
@@ -17,6 +17,8 @@ import {
   applyServerCompanionRewardSnapshot,
   awardEarnedBananas,
   clearCompanionState,
+  clearGrantedSetXpMap,
+  consumeGrantedXpForSets,
   hydrateCompanionFromSeed,
   loadCompanionState,
   recordCompletedWorkoutDate,
@@ -200,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (res.status !== 401) return false;
     clearSavedState();
     clearCompanionState();
+    clearGrantedSetXpMap();
     clearAllFormDrafts();
     offlineSyncManager.clearQueue();
     setState(createDefaultState());
@@ -589,6 +592,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearSavedState();
     clearCompanionState();
+    clearGrantedSetXpMap();
     clearAllFormDrafts();
     offlineSyncManager.clearQueue();
     setState(createDefaultState());
@@ -758,9 +762,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const removeWorkoutSets = (setIds: string[], targetAthleteId?: string) => {
     if (setIds.length === 0) return;
     const idsSet = new Set(setIds);
-    const localRemovedCount = resolveHistorySets(state).filter((s) => idsSet.has(s.id)).length;
-    if (currentUser.role === "athlete" && localRemovedCount > 0) {
-      subtractCompanionXp(25 * localRemovedCount, "Undid Logged Set");
+    const localXpToReverse = consumeGrantedXpForSets(setIds);
+    if (currentUser.role === "athlete" && localXpToReverse > 0) {
+      subtractCompanionXp(localXpToReverse, "Undid Logged Set");
     }
     setState((prev) => {
       const updatedSets = prev.activeSession.sets.filter((s) => !idsSet.has(s.id));
@@ -1354,24 +1358,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 // Retain offline reward state
               });
           }
-          const serverInjuries = json?.data?.activeInjuries;
-          if (!Array.isArray(serverInjuries)) return;
-          const serverSummary = summarizeActiveInjuries(serverInjuries);
+          const serverCheckIn = json?.data as (CheckIn & { activeInjuries?: ActiveInjuryEntry[] }) | undefined;
+          const serverInjuries = serverCheckIn?.activeInjuries;
           setState((prev) => ({
             ...prev,
-            athletes: prev.athletes.map((ath) => {
-              const isSelfMatch =
-                ath.id === currentUser.id ||
-                ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
-                (currentUser.role === "athlete" && prev.athletes.length === 1);
-              if (!isSelfMatch) return ath;
-              return {
-                ...ath,
-                status: serverSummary.hasInjury ? ("needs_attention" as const) : ("active" as const),
-                activeInjuries: serverInjuries,
-                injuryStatus: serverSummary,
-              };
-            }),
+            checkIns: serverCheckIn?.id
+              ? prev.checkIns.map((c) =>
+                  c.id === newCheckIn.id
+                    ? {
+                        ...c,
+                        id: serverCheckIn.id,
+                        athleteId: serverCheckIn.athleteId || c.athleteId,
+                        injuryLocation: serverCheckIn.injuryLocation ?? c.injuryLocation,
+                        injuryLocations: serverCheckIn.injuryLocations ?? c.injuryLocations,
+                        injuries: serverCheckIn.injuries ?? c.injuries,
+                        injurySeverity: serverCheckIn.injurySeverity ?? c.injurySeverity,
+                        notes: serverCheckIn.notes ?? c.notes,
+                      }
+                    : c
+                )
+              : prev.checkIns,
+            athletes: Array.isArray(serverInjuries)
+              ? prev.athletes.map((ath) => {
+                  const isSelfMatch =
+                    ath.id === currentUser.id ||
+                    ath.email.toLowerCase() === currentUser.email.toLowerCase() ||
+                    (currentUser.role === "athlete" && prev.athletes.length === 1);
+                  if (!isSelfMatch) return ath;
+                  const serverSummary = summarizeActiveInjuries(serverInjuries);
+                  return {
+                    ...ath,
+                    status: serverSummary.hasInjury ? ("needs_attention" as const) : ("active" as const),
+                    activeInjuries: serverInjuries,
+                    injuryStatus: serverSummary,
+                  };
+                })
+              : prev.athletes,
           }));
         })
         .catch(() => {

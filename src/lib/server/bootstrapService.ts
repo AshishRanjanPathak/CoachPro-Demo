@@ -433,18 +433,35 @@ async function buildBootstrapFromPostgresWithMetrics(
         organizationName: orgName,
       };
 
-      const mappedCheckIns: CheckIn[] = latestCheckIns.map((c) => ({
-        id: c.id,
-        athleteId: dbAth.id,
-        athleteName: dbAth.nombreCompleto,
-        date: c.fecha,
-        readinessScore: c.readinessScore,
-        sorenessScore: c.sorenessScore,
-        fatigueLevel: (c.fatigueLevel as CheckIn["fatigueLevel"]) || "low",
-        sleepHours: Number(c.sleepHours),
-        hasInjury: c.hasInjury,
-        notes: c.notes || undefined,
-      }));
+      const mappedCheckIns: CheckIn[] = latestCheckIns.map((c) => {
+        const dayInjuries = injuries.filter((inj) => inj.fechaInicio === c.fecha);
+        const injuryLocations =
+          dayInjuries.length > 0 ? dayInjuries.map((inj) => inj.zona) : undefined;
+        const injuryLocation =
+          c.injuryLocation ||
+          (injuryLocations && injuryLocations.length > 0
+            ? injuryLocations.join(" • ")
+            : undefined);
+        const injurySeverity =
+          (c.injurySeverity as CheckIn["injurySeverity"] | null) ||
+          (dayInjuries[0] ? severityFromIntensity(dayInjuries[0].intensidad) : undefined);
+
+        return {
+          id: c.id,
+          athleteId: dbAth.id,
+          athleteName: dbAth.nombreCompleto,
+          date: c.fecha,
+          readinessScore: c.readinessScore,
+          sorenessScore: c.sorenessScore,
+          fatigueLevel: (c.fatigueLevel as CheckIn["fatigueLevel"]) || "low",
+          sleepHours: Number(c.sleepHours),
+          hasInjury: c.hasInjury,
+          injuryLocation,
+          injuryLocations,
+          injurySeverity,
+          notes: c.notes || undefined,
+        };
+      });
 
       const todaySessionMatch = resolveAthleteSessionForWeekday(
         selfAthlete,
@@ -723,6 +740,19 @@ async function buildBootstrapFromPostgresWithMetrics(
             notes: persistedNotes,
             checkIns: dbCheckIns.map((c) => {
               const ath = mappedAthletes.find((a) => a.id === c.futbolistaId);
+              const dayInjuries = dbInjuries.filter(
+                (inj) => inj.futbolistaId === c.futbolistaId && inj.fechaInicio === c.fecha
+              );
+              const injuryLocations =
+                dayInjuries.length > 0 ? dayInjuries.map((inj) => inj.zona) : undefined;
+              const injuryLocation =
+                c.injuryLocation ||
+                (injuryLocations && injuryLocations.length > 0
+                  ? injuryLocations.join(" • ")
+                  : undefined);
+              const injurySeverity =
+                (c.injurySeverity as CheckIn["injurySeverity"] | null) ||
+                (dayInjuries[0] ? severityFromIntensity(dayInjuries[0].intensidad) : undefined);
               return {
                 id: c.id,
                 athleteId: c.futbolistaId,
@@ -733,6 +763,9 @@ async function buildBootstrapFromPostgresWithMetrics(
                 fatigueLevel: (c.fatigueLevel as CheckIn["fatigueLevel"]) || "low",
                 sleepHours: Number(c.sleepHours),
                 hasInjury: c.hasInjury,
+                injuryLocation,
+                injuryLocations,
+                injurySeverity,
                 notes: c.notes || undefined,
               };
             }),

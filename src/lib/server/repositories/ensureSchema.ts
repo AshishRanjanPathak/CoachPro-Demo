@@ -26,6 +26,8 @@ export async function ensureExtendedBackendSchema(): Promise<void> {
       await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS estatus VARCHAR(24) NOT NULL DEFAULT 'active'`;
       await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true`;
       await sql`ALTER TABLE futbolistas ADD COLUMN IF NOT EXISTS assigned_program_id VARCHAR(80) NOT NULL DEFAULT 'prog-1'`;
+      await sql`ALTER TABLE atleta_checkins ADD COLUMN IF NOT EXISTS injury_location TEXT`;
+      await sql`ALTER TABLE atleta_checkins ADD COLUMN IF NOT EXISTS injury_severity VARCHAR(20)`;
       await sql`ALTER TABLE bonobo_companion ADD COLUMN IF NOT EXISTS extra_state JSONB`;
 
       // Workout set persistence with DB-level unique idempotency key per athlete

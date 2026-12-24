@@ -35,6 +35,7 @@ import {
   STREAK_FREEZE_COST,
   WORKOUT_SET_XP,
   computeLevelFromTotalXp,
+  computeMinimumTotalXpForLevel,
   getCosmeticCost,
   maxEvolutionStageForLevel,
   mergeLevelUnlockedCosmetics,
@@ -163,25 +164,50 @@ export async function fetchCheckInsFromPostgres(
   if (!resolved) return [];
 
   const db = getDb();
-  const rows = await db
-    .select()
-    .from(atletaCheckins)
-    .where(eq(atletaCheckins.futbolistaId, resolved.futbolistaId))
-    .orderBy(desc(atletaCheckins.fecha))
-    .limit(30);
+  const [rows, injuryRows] = await Promise.all([
+    db
+      .select()
+      .from(atletaCheckins)
+      .where(eq(atletaCheckins.futbolistaId, resolved.futbolistaId))
+      .orderBy(desc(atletaCheckins.fecha))
+      .limit(30),
+    db
+      .select()
+      .from(dolenciasAtleta)
+      .where(eq(dolenciasAtleta.futbolistaId, resolved.futbolistaId))
+      .orderBy(desc(dolenciasAtleta.createdAt))
+      .limit(60),
+  ]);
 
-  return rows.map((row) => ({
-    id: row.id,
-    athleteId: row.futbolistaId,
-    athleteName: resolved.athleteName,
-    date: row.fecha,
-    readinessScore: row.readinessScore,
-    sorenessScore: row.sorenessScore,
-    fatigueLevel: (row.fatigueLevel as CheckIn["fatigueLevel"]) || "low",
-    sleepHours: Number(row.sleepHours),
-    hasInjury: row.hasInjury,
-    notes: row.notes || undefined,
-  }));
+  return rows.map((row) => {
+    const dayInjuries = injuryRows.filter((inj) => inj.fechaInicio === row.fecha);
+    const injuryLocations =
+      dayInjuries.length > 0 ? dayInjuries.map((inj) => inj.zona) : undefined;
+    const summaryLocation =
+      row.injuryLocation ||
+      (injuryLocations && injuryLocations.length > 0
+        ? injuryLocations.join(" • ")
+        : undefined);
+    const severity =
+      (row.injurySeverity as CheckIn["injurySeverity"] | null) ||
+      (dayInjuries[0] ? severityFromIntensity(dayInjuries[0].intensidad) : undefined);
+
+    return {
+      id: row.id,
+      athleteId: row.futbolistaId,
+      athleteName: resolved.athleteName,
+      date: row.fecha,
+      readinessScore: row.readinessScore,
+      sorenessScore: row.sorenessScore,
+      fatigueLevel: (row.fatigueLevel as CheckIn["fatigueLevel"]) || "low",
+      sleepHours: Number(row.sleepHours),
+      hasInjury: row.hasInjury,
+      injuryLocation: summaryLocation,
+      injuryLocations,
+      injurySeverity: severity,
+      notes: row.notes || undefined,
+    };
+  });
 }
 
 export async function fetchActiveInjuriesFromPostgres(
@@ -221,6 +247,16 @@ export async function persistCheckInToPostgres(params: {
   const todayIso = new Date().toISOString().slice(0, 10);
   const sleepStr = params.input.sleepHours.toFixed(1);
 
+  const normalizedInjuries = normalizeCheckInInjuries(params.input);
+  const summaryLoc =
+    normalizedInjuries.length > 0
+      ? normalizedInjuries.map((i) => i.location).join(" • ")
+      : params.input.injuryLocation;
+  const savedInjuryLocation = params.input.hasInjury ? summaryLoc || null : null;
+  const savedInjurySeverity = params.input.hasInjury
+    ? params.input.injurySeverity || normalizedInjuries[0]?.severity || null
+    : null;
+
   const [saved] = await db
     .insert(atletaCheckins)
     .values({
@@ -231,6 +267,8 @@ export async function persistCheckInToPostgres(params: {
       fatigueLevel: params.input.fatigueLevel ?? "low",
       sleepHours: sleepStr,
       hasInjury: params.input.hasInjury,
+      injuryLocation: savedInjuryLocation,
+      injurySeverity: savedInjurySeverity,
       notes: params.input.notes || null,
     })
     .onConflictDoUpdate({
@@ -241,12 +279,13 @@ export async function persistCheckInToPostgres(params: {
         fatigueLevel: params.input.fatigueLevel ?? "low",
         sleepHours: sleepStr,
         hasInjury: params.input.hasInjury,
+        injuryLocation: savedInjuryLocation,
+        injurySeverity: savedInjurySeverity,
         notes: params.input.notes || null,
       },
     })
     .returning();
 
-  const normalizedInjuries = normalizeCheckInInjuries(params.input);
   if (normalizedInjuries.length > 0) {
     const existingActive = await db
       .select()
@@ -293,11 +332,6 @@ export async function persistCheckInToPostgres(params: {
     .set({ estatus: activeInjuries.length > 0 ? "needs_attention" : "active" })
     .where(eq(futbolistas.id, resolved.futbolistaId));
 
-  const summaryLoc =
-    normalizedInjuries.length > 0
-      ? normalizedInjuries.map((i) => i.location).join(" • ")
-      : params.input.injuryLocation;
-
   return {
     id: saved.id,
     athleteId: saved.futbolistaId,
@@ -308,10 +342,11 @@ export async function persistCheckInToPostgres(params: {
     fatigueLevel: (saved.fatigueLevel as CheckIn["fatigueLevel"]) || "low",
     sleepHours: Number(saved.sleepHours),
     hasInjury: saved.hasInjury,
-    injuryLocation: summaryLoc,
+    injuryLocation: saved.injuryLocation || summaryLoc,
     injuryLocations: normalizedInjuries.map((i) => i.location),
     injuries: normalizedInjuries,
-    injurySeverity: params.input.injurySeverity,
+    injurySeverity:
+      (saved.injurySeverity as CheckIn["injurySeverity"] | null) || params.input.injurySeverity,
     injuryNotes: params.input.injuryDetails,
     notes: saved.notes || undefined,
     activeInjuries,
@@ -865,6 +900,9 @@ export async function deleteWorkoutSetsFromPostgres(params: {
         bananasDelta: -reversedBananas,
         dailyXpDelta: -reversedXp,
       });
+    } else {
+      const existingComp = await ensureCompanionRowInDb(resolved.futbolistaId);
+      companionSnapshot = existingComp ? formatCompanionSnapshot(existingComp) : null;
     }
   }
 
@@ -1445,10 +1483,11 @@ function formatCompanionSnapshot(
       ? (row.extraState as Record<string, unknown>)
       : {};
   const todayIso = getMadridTodayIsoDate();
+  const minTotalFromRow = computeMinimumTotalXpForLevel(row.nivel, row.xp);
   const rawTotalXp =
     typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
-      ? Math.max(row.xp, extra.totalXp)
-      : row.xp;
+      ? Math.max(minTotalFromRow, extra.totalXp)
+      : minTotalFromRow;
   const computed = computeLevelFromTotalXp(rawTotalXp);
   const unlocks = mergeLevelUnlockedCosmetics(
     computed.level,
@@ -1541,10 +1580,11 @@ async function adjustCompanionBalanceInDb(
       : {};
   const todayIso = getMadridTodayIsoDate();
   const isSameDay = prevExtra.lastFedDate === todayIso;
+  const minTotalFromRow = computeMinimumTotalXpForLevel(row.nivel, row.xp);
   const prevTotalXp =
     typeof prevExtra.totalXp === "number" && Number.isFinite(prevExtra.totalXp)
-      ? Math.max(row.xp, prevExtra.totalXp)
-      : row.xp;
+      ? Math.max(minTotalFromRow, prevExtra.totalXp)
+      : minTotalFromRow;
   const computed = computeLevelFromTotalXp(prevTotalXp + delta.xpDelta);
   const unlocks = mergeLevelUnlockedCosmetics(
     computed.level,
