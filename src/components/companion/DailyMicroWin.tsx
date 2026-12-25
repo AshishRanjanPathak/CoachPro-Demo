@@ -8,6 +8,7 @@ import { addCompanionXp, loadCompanionState, recordGrantedXpForSets, saveCompani
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
 import { getMainSetPrescriptions } from "@/lib/programSections";
+import { computeBatchSetXp } from "@/lib/companionCurve";
 import { useLanguage } from "@/lib/i18n";
 
 export function DailyMicroWin() {
@@ -106,7 +107,7 @@ export function DailyMicroWin() {
 
     const createdIds = addWorkoutSets(setsToLog);
     setWorkoutLogged(true);
-    const totalXp = Math.min(12, setsToLog.length) * 25;
+    const totalXp = computeBatchSetXp(0, setsToLog.length);
     addCompanionXp(totalXp, "1-Tap Workout Completed");
     recordGrantedXpForSets(createdIds, totalXp);
   };
@@ -198,7 +199,7 @@ export function DailyMicroWin() {
             <CheckCircle2 className="h-4 w-4 text-success shrink-0 ml-2" />
           ) : (
             <span className="text-[11px] font-mono text-success tabular-nums shrink-0 ml-2">
-              +{Math.min(12, prescriptionCount) * 25} XP
+              +{computeBatchSetXp(0, prescriptionCount)} XP
             </span>
           )}
         </button>

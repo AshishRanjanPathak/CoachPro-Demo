@@ -5,6 +5,18 @@
  */
 
 import { getTodayIsoDate } from "@/lib/coachSchedule";
+import {
+  CURVE_VERSION,
+  MAX_STREAK_FREEZE_SHIELDS,
+  STAGE_MASTERY_REQUIREMENTS,
+  computeEligibleEvolutionStage,
+  computeMinimumTotalXpForLevelShared,
+  deriveLevelFromTotalXpShared,
+  getMilestoneCosmeticsForLevel,
+  getStreakFreezeCost,
+  legacyMaxStageForLevel,
+  type MasteryMetrics,
+} from "@/lib/companionCurve";
 
 export type CompanionMood =
   | "happy"
@@ -40,7 +52,7 @@ export const EVOLUTION_STAGES: EvolutionStageInfo[] = [
     name: "Baby Bonobo",
     badgeTitle: "Stage 1 • Rookie",
     tagline: "Fresh in the squat rack. Powered by bananas and rookie gains.",
-    minLevel: 1,
+    minLevel: STAGE_MASTERY_REQUIREMENTS[0].minLevel,
     auraLabel: "None",
     auraHex: "#A1A1AA",
   },
@@ -50,7 +62,7 @@ export const EVOLUTION_STAGES: EvolutionStageInfo[] = [
     name: "Iron Ape",
     badgeTitle: "Stage 2 • Iron Form",
     tagline: "Broader traps, taped wrists, zero skipped leg days.",
-    minLevel: 3,
+    minLevel: STAGE_MASTERY_REQUIREMENTS[1].minLevel,
     auraLabel: "Ember Aura",
     auraHex: "#F97316",
   },
@@ -60,7 +72,7 @@ export const EVOLUTION_STAGES: EvolutionStageInfo[] = [
     name: "Super Bonobo",
     badgeTitle: "Stage 3 • Super Form",
     tagline: "Spiked golden fur triggered strictly by strict-form PRs.",
-    minLevel: 5,
+    minLevel: STAGE_MASTERY_REQUIREMENTS[2].minLevel,
     auraLabel: "Golden Ki",
     auraHex: "#FACC15",
   },
@@ -70,23 +82,28 @@ export const EVOLUTION_STAGES: EvolutionStageInfo[] = [
     name: "Apex Bonobo",
     badgeTitle: "Stage 4 • Final Form",
     tagline: "Calm silver-white mastery. Gravity respects your deadlift.",
-    minLevel: 7,
+    minLevel: STAGE_MASTERY_REQUIREMENTS[3].minLevel,
     auraLabel: "Ultra Aura",
     auraHex: "#E2E8F0",
   },
 ];
 
-export function getEvolutionStage(level: number): EvolutionStageInfo {
-  for (let i = EVOLUTION_STAGES.length - 1; i >= 0; i--) {
-    if (level >= EVOLUTION_STAGES[i].minLevel) {
-      return EVOLUTION_STAGES[i];
-    }
-  }
-  return EVOLUTION_STAGES[0];
+export function getEvolutionStage(
+  level: number,
+  metrics?: Partial<MasteryMetrics>,
+  grandfatheredStage?: number
+): EvolutionStageInfo {
+  const stageNum = computeEligibleEvolutionStage(level, metrics, grandfatheredStage);
+  return EVOLUTION_STAGES.find((s) => s.stage === stageNum) ?? EVOLUTION_STAGES[0];
 }
 
-export function getNextEvolutionStage(level: number): EvolutionStageInfo | null {
-  return EVOLUTION_STAGES.find((s) => s.minLevel > level) ?? null;
+export function getNextEvolutionStage(
+  level: number,
+  metrics?: Partial<MasteryMetrics>,
+  grandfatheredStage?: number
+): EvolutionStageInfo | null {
+  const current = computeEligibleEvolutionStage(level, metrics, grandfatheredStage);
+  return EVOLUTION_STAGES.find((s) => s.stage > current) ?? null;
 }
 
 export interface CompanionState {
@@ -116,10 +133,16 @@ export interface CompanionState {
   claimedBonusChestWeek?: string;
   completedWorkoutDates?: string[];
   protectedRecoveryDates?: string[];
+  curveVersion?: number;
+  grandfatheredStage?: EvolutionStageNumber;
+  season1Og?: boolean;
 }
 
-export function resolveDisplayStage(state: Pick<CompanionState, "level" | "selectedForm">): EvolutionStageNumber {
-  const maxStage = getEvolutionStage(state.level).stage;
+export function resolveDisplayStage(
+  state: Pick<CompanionState, "level" | "selectedForm" | "grandfatheredStage">,
+  metrics?: Partial<MasteryMetrics>
+): EvolutionStageNumber {
+  const maxStage = getEvolutionStage(state.level, metrics, state.grandfatheredStage).stage;
   if (!state.selectedForm || state.selectedForm === "auto") return maxStage;
   return state.selectedForm <= maxStage ? state.selectedForm : maxStage;
 }
@@ -128,7 +151,7 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
   name: "Barnaby",
   level: 1,
   xp: 0,
-  xpToNextLevel: 100,
+  xpToNextLevel: 150,
   totalXp: 0,
   mood: "happy",
   mode: "gamified",
@@ -146,10 +169,11 @@ const DEFAULT_COMPANION_STATE: CompanionState = {
   waterStreakDays: 0,
   hasHydratedToday: false,
   dailyXpToday: 0,
-  dailyXpGoal: 80,
+  dailyXpGoal: 120,
   streakFreezeCount: 0,
   completedWorkoutDates: [],
   protectedRecoveryDates: [],
+  curveVersion: CURVE_VERSION,
 };
 
 const STORAGE_KEY = "coachpro_bonobo_state";
@@ -170,14 +194,7 @@ let companionActionHandler:
   | null = null;
 
 function computeMinimumTotalXp(level: number, currentXpInLevel = 0): number {
-  const safeLevel = Math.max(1, Math.min(99, Math.round(Number.isFinite(level) ? level : 1)));
-  let total = Math.max(0, Math.round(Number.isFinite(currentXpInLevel) ? currentXpInLevel : 0));
-  let threshold = 100;
-  for (let lv = 1; lv < safeLevel; lv++) {
-    total += threshold;
-    threshold = Math.round(threshold * 1.25);
-  }
-  return total;
+  return computeMinimumTotalXpForLevelShared(level, currentXpInLevel);
 }
 
 function deriveLevelFromTotalXp(rawTotalXp: number): {
@@ -186,16 +203,7 @@ function deriveLevelFromTotalXp(rawTotalXp: number): {
   xpToNextLevel: number;
   totalXp: number;
 } {
-  const totalXp = Math.max(0, Math.round(Number.isFinite(rawTotalXp) ? rawTotalXp : 0));
-  let remaining = totalXp;
-  let level = 1;
-  let xpToNextLevel = 100;
-  while (remaining >= xpToNextLevel && level < 99) {
-    remaining -= xpToNextLevel;
-    level += 1;
-    xpToNextLevel = Math.round(xpToNextLevel * 1.25);
-  }
-  return { level, xp: remaining, xpToNextLevel, totalXp };
+  return deriveLevelFromTotalXpShared(rawTotalXp);
 }
 
 export function registerCompanionSyncHandler(
@@ -327,10 +335,15 @@ export function hydrateCompanionFromSeed(seed?: {
   const extraFedDate = typeof extra.lastFedDate === "string" ? extra.lastFedDate : today;
   const isSameDay = extraFedDate === today;
 
-  // Derive level, xp, and xpToNextLevel strictly from one canonical totalXp so they can never disagree
+  // Derive level, xp, and xpToNextLevel strictly from one canonical totalXp (with Season 1 grandfathering)
+  const isLegacyRow = extra.curveVersion !== CURVE_VERSION && (seed.level > 1 || seed.xp > 0);
+  const grandfatheredStage = Math.max(
+    isLegacyRow ? legacyMaxStageForLevel(seed.level || 1) : 1,
+    typeof extra.grandfatheredStage === "number" ? extra.grandfatheredStage : 1
+  ) as EvolutionStageNumber;
   const seedTotalFloor = computeMinimumTotalXp(seed.level || 1, seed.xp || 0);
   const seedTotalXp =
-    typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
+    !isLegacyRow && typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
       ? Math.max(seedTotalFloor, Math.round(extra.totalXp))
       : seedTotalFloor;
   const currentTotalFloor = computeMinimumTotalXp(current.level || 1, current.xp || 0);
@@ -346,6 +359,9 @@ export function hydrateCompanionFromSeed(seed?: {
     xp: derived.xp,
     xpToNextLevel: derived.xpToNextLevel,
     totalXp: derived.totalXp,
+    curveVersion: CURVE_VERSION,
+    grandfatheredStage,
+    season1Og: Boolean(extra.season1Og || isLegacyRow),
     bananaInventory:
       current.xp === 0 && current.level === 1 && current.bananaInventory === 0
         ? seed.bananas
@@ -375,7 +391,7 @@ export interface FeedResult {
   newStage?: EvolutionStageNumber;
 }
 
-export function awardEarnedBananas(count: number, reason: string): CompanionState {
+export function awardEarnedBananas(count: number, _reason: string): CompanionState {
   const current = loadCompanionState();
   if (count <= 0) return current;
 
@@ -470,24 +486,19 @@ export function addCompanionXp(amount: number, reason: string): FeedResult {
   const newStage = newStageInfo.stage;
   const evolved = newStage > previousStage;
 
-  // Auto-unlock cosmetics based on level milestones
+  // Auto-unlock cosmetics based on pushed-out level milestones
   const unlockedHeadwear = [...current.unlockedHeadwear];
   const unlockedProps = [...current.unlockedProps];
-
-  if (level >= 2 && !unlockedHeadwear.includes("beanie")) {
-    unlockedHeadwear.push("beanie");
+  const milestoneUnlocks = getMilestoneCosmeticsForLevel(level);
+  for (const h of milestoneUnlocks.headwear) {
+    if (!unlockedHeadwear.includes(h as CompanionHeadwear)) {
+      unlockedHeadwear.push(h as CompanionHeadwear);
+    }
   }
-  if (level >= 3 && !unlockedProps.includes("iced_coffee")) {
-    unlockedProps.push("iced_coffee");
-  }
-  if (level >= 4 && !unlockedHeadwear.includes("scouter")) {
-    unlockedHeadwear.push("scouter");
-  }
-  if (level >= 5 && !unlockedHeadwear.includes("gold_crown")) {
-    unlockedHeadwear.push("gold_crown");
-  }
-  if (level >= 7 && !unlockedProps.includes("golden_banana")) {
-    unlockedProps.push("golden_banana");
+  for (const p of milestoneUnlocks.props) {
+    if (!unlockedProps.includes(p as CompanionProp)) {
+      unlockedProps.push(p as CompanionProp);
+    }
   }
 
   const updated: CompanionState = {
@@ -533,12 +544,22 @@ export function addCompanionXp(amount: number, reason: string): FeedResult {
   };
 }
 
-export function buyStreakFreezeWithBananas(cost: number = 3): {
+export function buyStreakFreezeWithBananas(explicitCost?: number): {
   success: boolean;
   error?: string;
   state: CompanionState;
 } {
   const current = loadCompanionState();
+  const held = Math.max(0, current.streakFreezeCount || 0);
+  const dynamicCost = getStreakFreezeCost(held);
+  if (dynamicCost === null || held >= MAX_STREAK_FREEZE_SHIELDS) {
+    return {
+      success: false,
+      error: `Max ${MAX_STREAK_FREEZE_SHIELDS} Streak Freeze shields stored.`,
+      state: current,
+    };
+  }
+  const cost = typeof explicitCost === "number" ? explicitCost : dynamicCost;
   if ((current.bananaInventory || 0) < cost) {
     return {
       success: false,
@@ -549,7 +570,7 @@ export function buyStreakFreezeWithBananas(cost: number = 3): {
   const updated: CompanionState = {
     ...current,
     bananaInventory: current.bananaInventory - cost,
-    streakFreezeCount: (current.streakFreezeCount || 0) + 1,
+    streakFreezeCount: held + 1,
     mood: "happy",
   };
   saveCompanionState(updated, { skipServerSync: true });
@@ -586,6 +607,9 @@ export interface ServerCompanionSnapshot {
   equippedHeadwear?: CompanionHeadwear;
   equippedProp?: CompanionProp;
   theme?: CompanionTheme;
+  grandfatheredStage?: EvolutionStageNumber;
+  curveVersion?: number;
+  season1Og?: boolean;
 }
 
 export function subtractCompanionXp(amount: number, _reason?: string): FeedResult {
@@ -712,6 +736,11 @@ export function applyServerCompanionRewardSnapshot(
     ...(snapshot.equippedHeadwear ? { equippedHeadwear: snapshot.equippedHeadwear } : {}),
     ...(snapshot.equippedProp ? { equippedProp: snapshot.equippedProp } : {}),
     ...(snapshot.theme ? { theme: snapshot.theme } : {}),
+    ...(typeof snapshot.grandfatheredStage === "number"
+      ? { grandfatheredStage: snapshot.grandfatheredStage }
+      : {}),
+    ...(typeof snapshot.curveVersion === "number" ? { curveVersion: snapshot.curveVersion } : {}),
+    ...(typeof snapshot.season1Og === "boolean" ? { season1Og: snapshot.season1Og } : {}),
   };
 
   saveCompanionState(updated, { skipServerSync: true });

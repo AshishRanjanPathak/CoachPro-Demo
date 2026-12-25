@@ -53,6 +53,7 @@ import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import { calculateEstimated1RM } from "@/lib/utils";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 import {
+  encodePlannedModeInNotes,
   getExerciseIdentityKey,
   getMainSetPrescriptions,
   isPrEligibleSet,
@@ -1094,6 +1095,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           rpe: rx.targetRpe,
           isBodyweightOnly: !usesLoad && resolvedLoad === 0,
           section: "main",
+          notes: encodePlannedModeInNotes(undefined),
           weightUnit: "kg",
           completedAt: new Date(now + generatedSets.length * 250).toISOString(),
         });

@@ -32,17 +32,27 @@ import {
   encodeSetSectionInNotes,
   extractSetSectionFromNotes,
   getExerciseIdentityKey,
+  isPlannedModeSet,
   isPrEligibleSet,
   isXpEligibleSet,
   stripSectionMarkerFromNotes,
 } from "@/lib/programSections";
-import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
+import { computeScheduledStreakDays, getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import {
-  BONUS_CHEST_MIN_WORKOUT_DAYS,
+  CURVE_VERSION,
+  MAX_DAILY_NON_PR_XP,
+  MAX_STREAK_FREEZE_SHIELDS,
+  VERIFIED_PR_XP,
+  computeSetXpForDailyIndex,
+  computeWorkoutCompleteXp,
+  getStreakFreezeCost,
+  getWeeklyChestRequiredDays,
+  legacyMaxStageForLevel,
+  type EvolutionStageNum,
+} from "@/lib/companionCurve";
+import {
   FEED_BANANA_XP,
   MAX_DAILY_SET_REWARDS,
-  STREAK_FREEZE_COST,
-  WORKOUT_SET_XP,
   computeLevelFromTotalXp,
   computeMinimumTotalXpForLevel,
   getCosmeticCost,
@@ -639,6 +649,7 @@ export async function persistWorkoutSetsToPostgres(params: {
       exerciseName: workoutSets.exerciseName,
       completedWeightKg: workoutSets.completedWeightKg,
       completedReps: workoutSets.completedReps,
+      isBodyweightOnly: workoutSets.isBodyweightOnly,
       notes: workoutSets.notes,
     })
     .from(workoutSets)
@@ -709,48 +720,125 @@ export async function persistWorkoutSetsToPostgres(params: {
   if (inserted.length > 0) {
     try {
       const todayIso = getMadridTodayIsoDate();
-      const existingTodaySetRewards = await db
-        .select({ id: rewardTransactions.id })
+      const existingTodayRewards = await db
+        .select({
+          id: rewardTransactions.id,
+          rewardKey: rewardTransactions.rewardKey,
+          xpDelta: rewardTransactions.xpDelta,
+        })
         .from(rewardTransactions)
         .where(
           and(
             eq(rewardTransactions.futbolistaId, resolved.futbolistaId),
-            like(rewardTransactions.rewardKey, "workout_set:%"),
             sql`DATE(${rewardTransactions.createdAt} AT TIME ZONE 'Europe/Madrid') = ${todayIso}`
           )
         );
+      const existingSetRewardCount = existingTodayRewards.filter((r) =>
+        r.rewardKey.startsWith("workout_set:")
+      ).length;
+      const existingNonPrXpToday = existingTodayRewards
+        .filter((r) => !r.rewardKey.startsWith("pr:"))
+        .reduce((sum, r) => sum + Math.max(0, r.xpDelta || 0), 0);
+      let remainingNonPrXp = Math.max(0, MAX_DAILY_NON_PR_XP - existingNonPrXpToday);
       const remainingDailySlots = Math.max(
         0,
-        MAX_DAILY_SET_REWARDS - existingTodaySetRewards.length
+        MAX_DAILY_SET_REWARDS - existingSetRewardCount
       );
-      const xpEligibleInserted = inserted.filter((row) =>
-        isXpEligibleSet({ notes: row.notes || undefined })
+      // Done as Planned sets ([mode:planned]) grant 0 per-set XP (completion bonus only)
+      const xpEligibleInserted = inserted.filter(
+        (row) =>
+          isXpEligibleSet({ notes: row.notes || undefined }) &&
+          !isPlannedModeSet({ notes: row.notes || undefined })
       );
       const setsToReward = xpEligibleInserted.slice(0, remainingDailySlots);
-      if (setsToReward.length > 0) {
-        const rewardInserted = await db
+      let totalGrantedXp = 0;
+
+      if (setsToReward.length > 0 && remainingNonPrXp > 0) {
+        const rewardRows = setsToReward
+          .map((row, idx) => {
+            const rawXp = computeSetXpForDailyIndex(existingSetRewardCount + idx);
+            const cappedXp = Math.min(rawXp, remainingNonPrXp);
+            remainingNonPrXp -= cappedXp;
+            return cappedXp > 0
+              ? {
+                  futbolistaId: resolved.futbolistaId,
+                  rewardKey: `workout_set:${row.id}`,
+                  xpDelta: cappedXp,
+                  bananasDelta: 0,
+                  reason: "Logged Workout Set",
+                }
+              : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+
+        if (rewardRows.length > 0) {
+          const rewardInserted = await db
+            .insert(rewardTransactions)
+            .values(rewardRows)
+            .onConflictDoNothing({
+              target: [rewardTransactions.futbolistaId, rewardTransactions.rewardKey],
+            })
+            .returning({ xpDelta: rewardTransactions.xpDelta });
+          totalGrantedXp += rewardInserted.reduce((sum, r) => sum + (r.xpDelta || 0), 0);
+        }
+      }
+
+      // Verified Main Set PR bonus (+40 XP once per exercise per week, only when beating prior e1RM)
+      const weekBucket = todayIso.slice(0, 7);
+      const weekIndex = Math.floor(new Date(`${todayIso}T12:00:00Z`).getTime() / (7 * 86_400_000));
+      const prExercisesRewarded = new Set<string>();
+      const prRowsToInsert = inserted
+        .filter((row) => {
+          if (!row.isPr || !isPrEligibleSet({ notes: row.notes || undefined })) return false;
+          if (isPlannedModeSet({ notes: row.notes || undefined })) return false;
+          const idKey = getExerciseIdentityKey({
+            exerciseId: row.exerciseId,
+            exerciseName: row.exerciseName,
+          });
+          if (prExercisesRewarded.has(idKey)) return false;
+          // Require beating an existing recorded baseline e1RM (not first-ever set)
+          const priorBest = priorSets.reduce((best, p) => {
+            if (!isPrEligibleSet({ notes: p.notes || undefined }) || p.isBodyweightOnly) {
+              return best;
+            }
+            const pKey = getExerciseIdentityKey(p);
+            if (pKey !== idKey) return best;
+            const pw = Number(p.completedWeightKg) || 0;
+            const est =
+              pw > 0 && p.completedReps > 0
+                ? calculateEstimated1RM(pw, p.completedReps)
+                : 0;
+            return Math.max(best, est);
+          }, 0);
+          if (priorBest <= 0) return false;
+          prExercisesRewarded.add(idKey);
+          return true;
+        })
+        .map((row) => ({
+          futbolistaId: resolved.futbolistaId,
+          rewardKey: `pr:${getExerciseIdentityKey({ exerciseId: row.exerciseId, exerciseName: row.exerciseName })}:${weekBucket}-w${weekIndex}`,
+          xpDelta: VERIFIED_PR_XP,
+          bananasDelta: 0,
+          reason: `Verified Main Set PR (${row.exerciseName})`,
+        }));
+
+      if (prRowsToInsert.length > 0) {
+        const prInserted = await db
           .insert(rewardTransactions)
-          .values(
-            setsToReward.map((row) => ({
-              futbolistaId: resolved.futbolistaId,
-              rewardKey: `workout_set:${row.id}`,
-              xpDelta: WORKOUT_SET_XP,
-              bananasDelta: 0,
-              reason: "Logged Workout Set",
-            }))
-          )
+          .values(prRowsToInsert)
           .onConflictDoNothing({
             target: [rewardTransactions.futbolistaId, rewardTransactions.rewardKey],
           })
           .returning({ xpDelta: rewardTransactions.xpDelta });
-        const totalGrantedXp = rewardInserted.reduce((sum, r) => sum + (r.xpDelta || 0), 0);
-        if (totalGrantedXp > 0) {
-          await adjustCompanionBalanceInDb(resolved.futbolistaId, {
-            xpDelta: totalGrantedXp,
-            bananasDelta: 0,
-            dailyXpDelta: totalGrantedXp,
-          });
-        }
+        totalGrantedXp += prInserted.reduce((sum, r) => sum + (r.xpDelta || 0), 0);
+      }
+
+      if (totalGrantedXp > 0) {
+        await adjustCompanionBalanceInDb(resolved.futbolistaId, {
+          xpDelta: totalGrantedXp,
+          bananasDelta: 0,
+          dailyXpDelta: totalGrantedXp,
+        });
       }
     } catch {
       // Never block workout persistence if reward ledger update encounters a transient error
@@ -800,6 +888,9 @@ export interface ServerCompanionStateSnapshot {
   equippedHeadwear: string;
   equippedProp: string;
   theme: string;
+  grandfatheredStage?: EvolutionStageNum;
+  curveVersion?: number;
+  season1Og?: boolean;
 }
 
 export interface UndoWorkoutResult {
@@ -1578,9 +1669,14 @@ function formatCompanionSnapshot(
       ? (row.extraState as Record<string, unknown>)
       : {};
   const todayIso = getMadridTodayIsoDate();
+  const isLegacyRow = extra.curveVersion !== CURVE_VERSION && (row.nivel > 1 || row.xp > 0);
+  const grandfatheredStage = Math.max(
+    isLegacyRow ? legacyMaxStageForLevel(row.nivel) : 1,
+    typeof extra.grandfatheredStage === "number" ? extra.grandfatheredStage : 1
+  ) as EvolutionStageNum;
   const minTotalFromRow = computeMinimumTotalXpForLevel(row.nivel, row.xp);
   const rawTotalXp =
-    typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
+    !isLegacyRow && typeof extra.totalXp === "number" && Number.isFinite(extra.totalXp)
       ? Math.max(minTotalFromRow, extra.totalXp)
       : minTotalFromRow;
   const computed = computeLevelFromTotalXp(rawTotalXp);
@@ -1599,6 +1695,9 @@ function formatCompanionSnapshot(
     xpToNextLevel: computed.xpToNextLevel,
     totalXp: computed.totalXp,
     stage: computed.stage,
+    grandfatheredStage,
+    curveVersion: CURVE_VERSION,
+    season1Og: Boolean(extra.season1Og || isLegacyRow),
     bananaInventory: Math.max(0, row.platanos),
     streakFreezeCount: Math.max(0, row.rachaEscudos),
     snacksFedToday: isSameDay && typeof extra.snacksFedToday === "number" ? Math.max(0, extra.snacksFedToday) : 0,
@@ -1675,9 +1774,14 @@ async function adjustCompanionBalanceInDb(
       : {};
   const todayIso = getMadridTodayIsoDate();
   const isSameDay = prevExtra.lastFedDate === todayIso;
+  const isLegacyRow = prevExtra.curveVersion !== CURVE_VERSION && (row.nivel > 1 || row.xp > 0);
+  const grandfatheredStage = Math.max(
+    isLegacyRow ? legacyMaxStageForLevel(row.nivel) : 1,
+    typeof prevExtra.grandfatheredStage === "number" ? prevExtra.grandfatheredStage : 1
+  ) as EvolutionStageNum;
   const minTotalFromRow = computeMinimumTotalXpForLevel(row.nivel, row.xp);
   const prevTotalXp =
-    typeof prevExtra.totalXp === "number" && Number.isFinite(prevExtra.totalXp)
+    !isLegacyRow && typeof prevExtra.totalXp === "number" && Number.isFinite(prevExtra.totalXp)
       ? Math.max(minTotalFromRow, prevExtra.totalXp)
       : minTotalFromRow;
   const computed = computeLevelFromTotalXp(prevTotalXp + delta.xpDelta);
@@ -1703,6 +1807,9 @@ async function adjustCompanionBalanceInDb(
     totalBananasEarned: nextTotalBananas,
     dailyXpToday: nextDailyXp,
     lastFedDate: todayIso,
+    curveVersion: CURVE_VERSION,
+    grandfatheredStage,
+    season1Og: Boolean(prevExtra.season1Og || isLegacyRow),
     unlockedHeadwear: unlocks.unlockedHeadwear,
     unlockedProps: unlocks.unlockedProps,
     unlockedThemes: unlocks.unlockedThemes,
@@ -1747,7 +1854,11 @@ export async function upsertCompanionStateInPostgres(params: {
     existing.extraState && typeof existing.extraState === "object"
       ? (existing.extraState as Record<string, unknown>)
       : {};
-  const maxStage = maxEvolutionStageForLevel(currentSnapshot.level);
+  const maxStage = maxEvolutionStageForLevel(
+    currentSnapshot.level,
+    undefined,
+    currentSnapshot.grandfatheredStage
+  );
   const requestedForm = params.state.selectedForm;
   const safeSelectedForm =
     requestedForm === "auto" || (typeof requestedForm === "number" && requestedForm <= maxStage)
@@ -1862,17 +1973,29 @@ export async function applyCompanionActionInPostgres(params: {
   }
 
   if (params.input.action === "buy_streak_freeze") {
+    const held = Math.max(0, current.streakFreezeCount);
+    const shieldCost = getStreakFreezeCost(held);
+    if (shieldCost === null || held >= MAX_STREAK_FREEZE_SHIELDS) {
+      return {
+        ok: false,
+        code: "SHIELD_CAP_REACHED",
+        message: `Maximum ${MAX_STREAK_FREEZE_SHIELDS} Streak Freeze shields stored.`,
+        companion: current,
+      };
+    }
+
     const [updated] = await db
       .update(bonoboCompanion)
       .set({
-        platanos: sql`${bonoboCompanion.platanos} - ${STREAK_FREEZE_COST}`,
+        platanos: sql`${bonoboCompanion.platanos} - ${shieldCost}`,
         rachaEscudos: sql`${bonoboCompanion.rachaEscudos} + 1`,
         updatedAt: new Date(),
       })
       .where(
         and(
           eq(bonoboCompanion.futbolistaId, resolved.futbolistaId),
-          sql`${bonoboCompanion.platanos} >= ${STREAK_FREEZE_COST}`
+          eq(bonoboCompanion.rachaEscudos, held),
+          sql`${bonoboCompanion.platanos} >= ${shieldCost}`
         )
       )
       .returning();
@@ -1881,7 +2004,7 @@ export async function applyCompanionActionInPostgres(params: {
       return {
         ok: false,
         code: "INSUFFICIENT_BANANAS",
-        message: `Need ${STREAK_FREEZE_COST} bananas for a Streak Freeze shield.`,
+        message: `Need ${shieldCost} bananas for a Streak Freeze shield.`,
         companion: current,
       };
     }
@@ -2003,6 +2126,23 @@ export async function grantCompanionRewardOnceInPostgres(params: {
   if (!existingRow) return null;
   const currentSnap = formatCompanionSnapshot(existingRow);
 
+  const [athRow] = await db
+    .select({ diasSesion: futbolistas.diasSesion })
+    .from(futbolistas)
+    .where(eq(futbolistas.id, resolved.futbolistaId))
+    .limit(1);
+  const parsedSchedule = (athRow?.diasSesion || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((d): d is "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun" =>
+      ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].includes(d)
+    );
+  const requiredChestDays = getWeeklyChestRequiredDays(
+    currentSnap.level,
+    parsedSchedule.length || 3
+  );
+  let grantedXp = policy.xp;
+
   // Verify real database preconditions per reward type
   if (policy.type === "workout_complete") {
     const setsOnDate = await db
@@ -2027,6 +2167,19 @@ export async function grantCompanionRewardOnceInPostgres(params: {
         companion: currentSnap,
       };
     }
+    const recentDateRows = await db
+      .select({
+        day: sql<string>`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')::text`,
+      })
+      .from(workoutSets)
+      .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
+      .groupBy(sql`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')`);
+    const streakDays = computeScheduledStreakDays(
+      recentDateRows.map((r) => r.day),
+      parsedSchedule.length > 0 ? parsedSchedule : undefined,
+      policy.date
+    );
+    grantedXp = computeWorkoutCompleteXp(streakDays);
   } else if (policy.type === "daily_checkin") {
     const healthyCheckIn = await db
       .select({ id: atletaCheckins.id })
@@ -2059,7 +2212,7 @@ export async function grantCompanionRewardOnceInPostgres(params: {
       .from(workoutSets)
       .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
       .groupBy(sql`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')`)
-      .limit(BONUS_CHEST_MIN_WORKOUT_DAYS);
+      .limit(requiredChestDays);
     const recentChestRows = await db
       .select({ id: rewardTransactions.id })
       .from(rewardTransactions)
@@ -2071,11 +2224,11 @@ export async function grantCompanionRewardOnceInPostgres(params: {
         )
       )
       .limit(1);
-    if (distinctDateRows.length < BONUS_CHEST_MIN_WORKOUT_DAYS || recentChestRows.length > 0) {
+    if (distinctDateRows.length < requiredChestDays || recentChestRows.length > 0) {
       return {
         granted: false,
         duplicate: recentChestRows.length > 0,
-        preconditionFailed: distinctDateRows.length < BONUS_CHEST_MIN_WORKOUT_DAYS,
+        preconditionFailed: distinctDateRows.length < requiredChestDays,
         rewardKey: policy.rewardKey,
         xp: currentSnap.xp,
         level: currentSnap.level,
@@ -2090,7 +2243,7 @@ export async function grantCompanionRewardOnceInPostgres(params: {
     .values({
       futbolistaId: resolved.futbolistaId,
       rewardKey: policy.rewardKey,
-      xpDelta: policy.xp,
+      xpDelta: grantedXp,
       bananasDelta: policy.bananas,
       reason: policy.reason,
     })
@@ -2112,9 +2265,9 @@ export async function grantCompanionRewardOnceInPostgres(params: {
   }
 
   const updatedSnap = await adjustCompanionBalanceInDb(resolved.futbolistaId, {
-    xpDelta: policy.xp,
+    xpDelta: grantedXp,
     bananasDelta: policy.bananas,
-    dailyXpDelta: policy.xp,
+    dailyXpDelta: grantedXp,
     ...(policy.type === "hydration" ? { hydratedDate: policy.date } : {}),
     ...(policy.type === "bonus_chest"
       ? { extraPatch: { claimedBonusChestWeek: policy.date } }

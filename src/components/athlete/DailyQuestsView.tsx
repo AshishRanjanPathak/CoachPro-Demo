@@ -3,9 +3,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
-import { buildAthleteDailyQuests } from "@/lib/athleteQuests";
+import { buildAthleteDailyQuests, buildWeeklyBossChallenge } from "@/lib/athleteQuests";
+import {
+  COSMETIC_COSTS,
+  MAX_STREAK_FREEZE_SHIELDS,
+  STAGE_MASTERY_REQUIREMENTS,
+  getQuestTierForLevel,
+  getStreakFreezeCost,
+  type MasteryMetrics,
+} from "@/lib/companionCurve";
 import { isXpEligibleSet } from "@/lib/programSections";
-import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
+import { getCurrentWeekDates, getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import {
   addCompanionXp,
   buyStreakFreezeWithBananas,
@@ -107,7 +115,7 @@ const HEADWEAR_CATALOG: Array<{
     nameEs: "Gorro Knit",
     descEn: "Cold-weather grind",
     descEs: "Entreno sin frío",
-    cost: 2,
+    cost: COSMETIC_COSTS.headwear.beanie,
   },
   {
     id: "scouter",
@@ -115,7 +123,7 @@ const HEADWEAR_CATALOG: Array<{
     nameEs: "Radar Ki",
     descEn: "Power level tracker",
     descEs: "Detector de fuerza",
-    cost: 4,
+    cost: COSMETIC_COSTS.headwear.scouter,
   },
   {
     id: "gold_crown",
@@ -123,7 +131,7 @@ const HEADWEAR_CATALOG: Array<{
     nameEs: "Corona Oro",
     descEn: "Apex streak royalty",
     descEs: "Realeza de racha",
-    cost: 8,
+    cost: COSMETIC_COSTS.headwear.gold_crown,
   },
 ];
 
@@ -149,7 +157,7 @@ const PROPS_CATALOG: Array<{
     nameEs: "Plátano",
     descEn: "Pre-workout potassium",
     descEs: "Potasio pre-entreno",
-    cost: 1,
+    cost: COSMETIC_COSTS.prop.banana,
   },
   {
     id: "iced_coffee",
@@ -157,7 +165,7 @@ const PROPS_CATALOG: Array<{
     nameEs: "Café Frío",
     descEn: "Morning PR fuel",
     descEs: "Energía de mañana",
-    cost: 3,
+    cost: COSMETIC_COSTS.prop.iced_coffee,
   },
   {
     id: "golden_banana",
@@ -165,7 +173,7 @@ const PROPS_CATALOG: Array<{
     nameEs: "Plátano Dorado",
     descEn: "Legendary snack",
     descEs: "Premio legendario",
-    cost: 6,
+    cost: COSMETIC_COSTS.prop.golden_banana,
   },
 ];
 
@@ -199,7 +207,7 @@ const THEMES_CATALOG: Array<{
     nameEs: "Ciber",
     descEn: "Neon grid pulse",
     descEs: "Pulso ámbar",
-    cost: 5,
+    cost: COSMETIC_COSTS.theme.cyber,
   },
   {
     id: "cafe",
@@ -207,7 +215,7 @@ const THEMES_CATALOG: Array<{
     nameEs: "Café",
     descEn: "Warm espresso tones",
     descEs: "Tonos cálidos",
-    cost: 4,
+    cost: COSMETIC_COSTS.theme.cafe,
   },
 ];
 
@@ -253,10 +261,34 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
         isRestDay,
         hasCheckedInToday,
         hasHydratedToday: companion.hasHydratedToday,
+        level: companion.level,
         locale,
       }),
-    [mainSetsDone, plannedSets, session.status, isRestDay, hasCheckedInToday, companion.hasHydratedToday, locale]
+    [mainSetsDone, plannedSets, session.status, isRestDay, hasCheckedInToday, companion.hasHydratedToday, companion.level, locale]
   );
+
+  const questTier = getQuestTierForLevel(companion.level);
+  const weekKey = getCurrentWeekDates(new Date(), locale).mon.isoDate;
+  const sessionsThisWeek = (companion.completedWorkoutDates || []).filter(
+    (d) => d >= weekKey
+  ).length;
+  const weeklyBoss = buildWeeklyBossChallenge({
+    weekKey,
+    level: companion.level,
+    sessionsThisWeek,
+    scheduledDaysPerWeek: athlete?.scheduledWeekdays?.length || 3,
+    weeklyPrCount: athlete?.recentPrCount || 0,
+    locale,
+  });
+
+  const masteryMetrics: MasteryMetrics = {
+    workoutsCompleted: athlete?.totalWorkoutsCompleted || 0,
+    verifiedPrs: athlete?.recentPrCount || 0,
+    scheduledStreakDays: athlete?.currentStreakDays || 0,
+    checkInsCompleted: state.checkIns.filter(
+      (c) => !athlete || c.athleteId === athlete.id || c.athleteId === currentUser?.id
+    ).length,
+  };
 
   const completedQuestsCount = quests.filter((q) => q.completed).length;
 
@@ -340,12 +372,22 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
   };
 
   const handleBuyFreeze = () => {
-    const res = buyStreakFreezeWithBananas(3);
+    const nextCost = getStreakFreezeCost(companion.streakFreezeCount || 0);
+    if (nextCost === null) {
+      showToast(
+        tx(
+          `Shield stash full (${MAX_STREAK_FREEZE_SHIELDS}/${MAX_STREAK_FREEZE_SHIELDS}).`,
+          `Ya tienes el máximo de escudos (${MAX_STREAK_FREEZE_SHIELDS}/${MAX_STREAK_FREEZE_SHIELDS}).`
+        )
+      );
+      return;
+    }
+    const res = buyStreakFreezeWithBananas(nextCost);
     if (!res.success) {
       showToast(
         tx(
-          "You need 3 bananas to equip another Streak Freeze shield.",
-          "Necesitas 3 plátanos para equipar otro Escudo de Racha."
+          `You need ${nextCost} bananas to equip another Streak Freeze shield.`,
+          `Necesitas ${nextCost} plátanos para equipar otro Escudo de Racha.`
         )
       );
     } else {
@@ -353,15 +395,19 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
       setCompanion(res.state);
       showToast(
         tx(
-          "Streak Freeze equipped! Covers 1 missed day automatically.",
-          "¡Escudo equipado! Protege 1 día de descanso automáticamente."
+          "Streak Freeze equipped! Covers 1 missed scheduled day.",
+          "¡Escudo equipado! Protege 1 día programado automáticamente."
         )
       );
     }
   };
 
   const handleSelectStagePreview = (stageNum: EvolutionStageNumber) => {
-    const maxUnlocked = getEvolutionStage(companion.level).stage;
+    const maxUnlocked = getEvolutionStage(
+      companion.level,
+      masteryMetrics,
+      companion.grandfatheredStage
+    ).stage;
     if (stageNum > maxUnlocked) return;
     const updated = { ...companion, selectedForm: stageNum };
     saveCompanionState(updated);
@@ -378,9 +424,18 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
     onNavigateTab("path");
   };
 
-  const currentStage = getEvolutionStage(companion.level);
-  const nextStage = getNextEvolutionStage(companion.level);
-  const displayedStage = resolveDisplayStage(companion);
+  const currentStage = getEvolutionStage(
+    companion.level,
+    masteryMetrics,
+    companion.grandfatheredStage
+  );
+  const nextStage = getNextEvolutionStage(
+    companion.level,
+    masteryMetrics,
+    companion.grandfatheredStage
+  );
+  const displayedStage = resolveDisplayStage(companion, masteryMetrics);
+  const nextFreezeCost = getStreakFreezeCost(companion.streakFreezeCount || 0);
   const stageObj = EVOLUTION_STAGES.find((s) => s.stage === displayedStage) || currentStage;
   const stageName = isEs ? STAGE_NAMES_ES[displayedStage] || stageObj.name : stageObj.name;
   const nextStageName = nextStage
@@ -448,11 +503,16 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
           aria-labelledby="daily-quests-heading"
           className="bg-card/80 border border-border rounded-2xl p-4 space-y-3"
         >
-        <div className="flex items-center justify-between">
-          <h2 id="daily-quests-heading" className="text-base sm:text-lg font-extrabold text-foreground tracking-tight">
-            {tx("Daily Quests", "Misiones Diarias")}
-          </h2>
-          <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 id="daily-quests-heading" className="text-base sm:text-lg font-extrabold text-foreground tracking-tight">
+              {tx("Daily Quests", "Misiones Diarias")}
+            </h2>
+            <span className="px-2 py-0.5 rounded-full bg-secondary border border-border text-[10px] font-bold uppercase tracking-wider text-warning shrink-0">
+              {questTier}
+            </span>
+          </div>
+          <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums shrink-0">
             {completedQuestsCount}/{quests.length} {tx("Complete", "Listas")}
           </span>
         </div>
@@ -543,6 +603,39 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
               </div>
             );
           })}
+        </div>
+
+        {/* Rotating Weekly Boss Challenge */}
+        <div
+          className={`rounded-xl p-3 border space-y-1.5 ${
+            weeklyBoss.completed
+              ? "bg-[#4ae176]/10 border-[#4ae176]/40"
+              : "bg-warning/10 border-warning/35"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-foreground truncate">
+                {weeklyBoss.title}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {weeklyBoss.subtitle}
+              </p>
+            </div>
+            <span className="text-[10px] font-mono font-bold text-warning shrink-0 tabular-nums">
+              {weeklyBoss.progress}/{weeklyBoss.target} • {weeklyBoss.rewardLabel}
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-background overflow-hidden border border-border/50">
+            <div
+              className={`h-full w-full rounded-full rb-scale-bar-x ${
+                weeklyBoss.completed ? "bg-[#4ae176]" : "bg-warning"
+              }`}
+              style={{
+                transform: `scaleX(${Math.max(0, Math.min(1, weeklyBoss.progress / Math.max(1, weeklyBoss.target)))})`,
+              }}
+            />
+          </div>
         </div>
         </section>
       </AnimatedContent>
@@ -866,19 +959,22 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
             </div>
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-bold text-foreground truncate">
-                {tx("Streak Freeze Shield", "Escudo Protector de Racha")} ({freezeCount})
+                {tx("Streak Freeze Shield", "Escudo Protector de Racha")} ({freezeCount}/{MAX_STREAK_FREEZE_SHIELDS})
               </p>
               <p className="text-[11px] text-muted-foreground truncate">
-                {tx("Protects 1 missed day automatically", "Protege 1 día de descanso")}
+                {tx("Protects 1 missed scheduled day", "Protege 1 día programado")}
               </p>
             </div>
           </div>
           <button
             type="button"
+            disabled={nextFreezeCost === null}
             onClick={handleBuyFreeze}
-            className="px-3 py-2 min-h-[40px] rounded-xl bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 text-warning font-mono font-bold text-xs tabular-nums shrink-0 cursor-pointer"
+            className="px-3 py-2 min-h-[44px] rounded-xl bg-secondary border border-border hover:bg-secondary/80 active:translate-y-0.5 text-warning font-mono font-bold text-xs tabular-nums shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {tx("Cost: 3 🍌", "Coste: 3 🍌")}
+            {nextFreezeCost === null
+              ? tx("MAX", "MÁX")
+              : tx(`Cost: ${nextFreezeCost} 🍌`, `Coste: ${nextFreezeCost} 🍌`)}
           </button>
         </div>
 
@@ -907,13 +1003,21 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
                 const isCurrent = st.stage === displayedStage;
                 const stName = isEs ? STAGE_NAMES_ES[st.stage] || st.name : st.name;
 
+                const req = STAGE_MASTERY_REQUIREMENTS.find((r) => r.stage === st.stage);
+                const reqParts: string[] = [];
+                if (req && req.minLevel > 1) reqParts.push(`${tx("Lv.", "Nv.")} ${req.minLevel}`);
+                if (req && req.minWorkouts > 0) reqParts.push(`${masteryMetrics.workoutsCompleted}/${req.minWorkouts} ${tx("wo", "ent.")}`);
+                if (req && req.minPrs > 0) reqParts.push(`${masteryMetrics.verifiedPrs}/${req.minPrs} PR`);
+                if (req && req.minStreakDays > 0) reqParts.push(`${masteryMetrics.scheduledStreakDays}/${req.minStreakDays}d`);
+                if (req && req.minCheckIns > 0) reqParts.push(`${masteryMetrics.checkInsCompleted}/${req.minCheckIns} ${tx("chk", "chq")}`);
+
                 return (
                   <button
                     key={st.stage}
                     type="button"
                     disabled={!isUnlocked}
                     onClick={() => handleSelectStagePreview(st.stage)}
-                    className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-left transition-colors ${
+                    className={`w-full flex flex-col gap-1 rounded-xl px-3 py-2.5 text-left transition-colors ${
                       isCurrent
                         ? "bg-secondary border border-warning/60 cursor-pointer"
                         : isUnlocked
@@ -921,32 +1025,39 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
                           : "bg-secondary/20 border border-border/50 opacity-75 cursor-not-allowed"
                     }`}
                   >
-                    <span
-                      className={`text-xs font-bold ${
-                        isCurrent
-                          ? "text-warning"
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-xs font-bold ${
+                          isCurrent
+                            ? "text-warning"
+                            : isUnlocked
+                              ? "text-[#4ae176]"
+                              : "text-muted-foreground"
+                        }`}
+                      >
+                        {tx("Stage", "Etapa")} {st.stage} • {stName}
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          isCurrent
+                            ? "text-warning"
+                            : isUnlocked
+                              ? "text-[#4ae176]"
+                              : "text-muted-foreground"
+                        }`}
+                      >
+                        {isCurrent
+                          ? tx("Active Form", "Activa")
                           : isUnlocked
-                            ? "text-[#4ae176]"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {tx("Stage", "Etapa")} {st.stage} • {stName}
-                    </span>
-                    <span
-                      className={`text-[11px] font-mono font-semibold ${
-                        isCurrent
-                          ? "text-warning"
-                          : isUnlocked
-                            ? "text-[#4ae176]"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {isCurrent
-                        ? tx("Active Form", "Activa")
-                        : isUnlocked
-                          ? tx("Unlocked", "Listo")
-                          : `${tx("Lv.", "Nv.")} ${st.minLevel}`}
-                    </span>
+                            ? tx("Unlocked", "Listo")
+                            : `${tx("Lv.", "Nv.")} ${st.minLevel}`}
+                      </span>
+                    </div>
+                    {!isUnlocked && reqParts.length > 0 && (
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {reqParts.join(" • ")}
+                      </span>
+                    )}
                   </button>
                 );
               })}

@@ -795,47 +795,47 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "resolveActiveAthlete falls back cleanly to default athlete when id missing"
   );
 
-  // Test K: Bonobo Evolution Stages (DBZ/Pokémon Progression) & Wearable Unlocks
+  // Test K: Bonobo Evolution Stages (Steeper v2 Curve: Lv 1 / 5 / 10 / 15) & Wearable Unlocks
   assert(
     getEvolutionStage(1).id === "baby_bonobo" &&
-      getEvolutionStage(3).id === "iron_ape" &&
-      getEvolutionStage(5).id === "super_bonobo" &&
-      getEvolutionStage(7).id === "apex_bonobo" &&
-      getNextEvolutionStage(1)?.minLevel === 3 &&
-      getNextEvolutionStage(7) === null,
-    "Evolution stages progress smoothly from Baby Bonobo -> Iron Ape -> Super Bonobo -> Apex Bonobo"
+      getEvolutionStage(5).id === "iron_ape" &&
+      getEvolutionStage(10).id === "super_bonobo" &&
+      getEvolutionStage(15).id === "apex_bonobo" &&
+      getNextEvolutionStage(1)?.minLevel === 5 &&
+      getNextEvolutionStage(15) === null,
+    "Evolution stages progress smoothly from Baby Bonobo (1) -> Iron Ape (5) -> Super Bonobo (10) -> Apex Bonobo (15)"
   );
 
   saveCompanionState({
     ...loadCompanionState(),
     level: 1,
     xp: 0,
-    xpToNextLevel: 100,
+    xpToNextLevel: 150,
+    totalXp: 0,
     unlockedHeadwear: ["none", "red_headband"],
     unlockedProps: ["none", "banana", "tiny_dumbbell"],
     selectedForm: "auto",
   });
 
-  const evolveToIron = addCompanionXp(225, "Completed Workouts for Stage 2");
+  const evolveToIron = addCompanionXp(1275, "Completed Workouts for Stage 2");
   assert(
-    evolveToIron.newLevel === 3 &&
+    evolveToIron.newLevel === 5 &&
       evolveToIron.evolved === true &&
       evolveToIron.newStage === 2 &&
-      evolveToIron.state.unlockedHeadwear.includes("beanie") &&
-      evolveToIron.state.unlockedProps.includes("iced_coffee"),
-    "Leveling to Lv 3 evolves Bonobo to Iron Ape and unlocks beanie + iced_coffee"
+      evolveToIron.state.unlockedHeadwear.includes("beanie"),
+    "Leveling to Lv 5 evolves Bonobo to Iron Ape and unlocks beanie"
   );
 
-  const evolveToApex = addCompanionXp(920, "Completed Block for Final Evolution");
+  const evolveToApex = addCompanionXp(25075, "Completed Block for Final Evolution");
   assert(
-    evolveToApex.newLevel >= 7 &&
+    evolveToApex.newLevel >= 15 &&
       evolveToApex.newStage === 4 &&
       evolveToApex.state.unlockedHeadwear.includes("scouter") &&
       evolveToApex.state.unlockedHeadwear.includes("gold_crown") &&
       evolveToApex.state.unlockedProps.includes("golden_banana") &&
-      resolveDisplayStage({ level: 7, selectedForm: 2 }) === 2 &&
-      resolveDisplayStage({ level: 7, selectedForm: "auto" }) === 4,
-    "Leveling to Lv 7 evolves Bonobo to Apex Bonobo and unlocks scouter, crown, and golden banana"
+      resolveDisplayStage({ level: 15, selectedForm: 2 }) === 2 &&
+      resolveDisplayStage({ level: 15, selectedForm: "auto" }) === 4,
+    "Leveling to Lv 15 evolves Bonobo to Apex Bonobo and unlocks scouter, crown, and golden banana"
   );
 
   // Test L: Athlete Post-Workout Unlogged Reminders
@@ -2949,21 +2949,21 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     const blockedInternalSetKey = resolveServerRewardPolicy("workout_set:abc-123");
     const blockedBadDate = resolveServerRewardPolicy("hydration:2026-02-31");
 
-    const lvl2 = computeLevelFromTotalXp(110);
-    const demotedTo1 = computeLevelFromTotalXp(110 - 25);
+    const lvl2 = computeLevelFromTotalXp(160);
+    const demotedTo1 = computeLevelFromTotalXp(160 - 25);
     const flooredZero = computeLevelFromTotalXp(-500);
 
     // Local client subtractCompanionXp mirrors server curve cleanly
     clearCompanionState();
-    addCompanionXp(110, "Logged 4 sets");
+    addCompanionXp(160, "Logged sets");
     const afterUndo = subtractCompanionXp(25, "Undid Logged Set");
     const afterOverUndo = subtractCompanionXp(999, "Over undo floor");
 
-    // Cosmetics: unowned gold_crown rejected at level 1, allowed once unlocked
+    // Cosmetics: unowned gold_crown rejected at level 1, allowed once unlocked (Lv 12+)
     const lvl1Unlocks = mergeLevelUnlockedCosmetics(1, [], [], []);
     const blockedCrown = sanitizeCosmeticEquip<string>("gold_crown", lvl1Unlocks.unlockedHeadwear, "red_headband");
-    const lvl5Unlocks = mergeLevelUnlockedCosmetics(5, [], [], []);
-    const allowedCrown = sanitizeCosmeticEquip<string>("gold_crown", lvl5Unlocks.unlockedHeadwear, "red_headband");
+    const lvl12Unlocks = mergeLevelUnlockedCosmetics(12, [], [], []);
+    const allowedCrown = sanitizeCosmeticEquip<string>("gold_crown", lvl12Unlocks.unlockedHeadwear, "red_headband");
 
     // API route checks using vault athlete & coach sessions
     resetAuthVaultForTest();
@@ -3027,16 +3027,16 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
         lvl2.level === 2 &&
         lvl2.xp === 10 &&
         demotedTo1.level === 1 &&
-        demotedTo1.xp === 85 &&
+        demotedTo1.xp === 135 &&
         flooredZero.level === 1 &&
         flooredZero.xp === 0 &&
         afterUndo.state.level === 1 &&
-        afterUndo.state.xp === 85 &&
+        afterUndo.state.xp === 135 &&
         afterOverUndo.state.level === 1 &&
         afterOverUndo.state.xp === 0 &&
         blockedCrown === "red_headband" &&
         allowedCrown === "gold_crown" &&
-        getCosmeticCost("headwear", "gold_crown") === 8 &&
+        getCosmeticCost("headwear", "gold_crown") === 18 &&
         getCosmeticCost("headwear", "nonexistent") === null &&
         forgedRewardRes.status === 400 &&
         forgedRewardJson?.error?.code === "INVALID_REWARD_KEY" &&
@@ -3358,7 +3358,7 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     try {
       // 1. Exact XP reversal never drops below starting level/XP; legacy row level floor prevents Lv1 collapse
       clearCompanionState();
-      addCompanionXp(100, "Reach Level 2");
+      addCompanionXp(150, "Reach Level 2");
       clearGrantedSetXpMap();
       addCompanionXp(15, "LessonRunner set");
       recordGrantedXpForSets(["set-lesson-1"], 15);
@@ -3410,9 +3410,9 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       assert(
         reversedLessonXp === 15 &&
           afterExactUndo.newLevel === 2 &&
-          afterExactUndo.state.totalXp === 100 &&
-          legacyLv2Floor === 110 &&
-          legacyLv3Floor === 230 &&
+          afterExactUndo.state.totalXp === 150 &&
+          legacyLv2Floor === 160 &&
+          legacyLv3Floor === 380 &&
           schemaSrc.includes('injuryLocation: text("injury_location")') &&
           ensureSrc.includes("ALTER TABLE atleta_checkins ADD COLUMN IF NOT EXISTS injury_location TEXT") &&
           pgRepoSrc.includes("injuryLocation: summaryLocation") &&
@@ -3475,9 +3475,9 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
         invitedAuth.message === unknownAuth.message &&
         coachWrongPw.message === unknownAuth.message;
 
-      // #2 Canonical XP/level derivation: 1500 totalXp is ALWAYS Lv 7 (375/381); 1525 is ALWAYS Lv 8 (19/476)
+      // #2 Canonical XP/level derivation + Season 1 OG grandfathering (legacy Lv 8 never drops backwards)
       clearComp();
-      addCompanionXp(1500, "Reach Lv 7");
+      addCompanionXp(1500, "Reach Lv 5 on v2 curve");
       const hydratedConflict = hydrateCompanionFromSeed({
         level: 8,
         xp: 19,
@@ -3489,8 +3489,9 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
       const canonicalLv8 =
         hydratedConflict.level === 8 &&
         hydratedConflict.xp === 19 &&
-        hydratedConflict.xpToNextLevel === 476 &&
-        hydratedConflict.totalXp === 1525;
+        hydratedConflict.grandfatheredStage === 4 &&
+        hydratedConflict.season1Og === true &&
+        hydratedConflict.curveVersion === 2;
 
       // #8 Immediate sync & cancelPrevSync prevents stale debounce from overwriting red_headband
       let cancelledCount = 0;
@@ -3945,7 +3946,7 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
         authCtxSrc.includes("getMainSetPrescriptions(ctx.prescriptions)") &&
         authCtxSrc.includes("if (!isPrEligibleSet(prevSet)) continue;") &&
         microSrc.includes("const mainPrescriptions = getMainSetPrescriptions(prescriptions);") &&
-        lessonSrc.includes("const xpGain = isOptionalSection ? 0 : 25;") &&
+        lessonSrc.includes("const xpGain = isOptionalSection ? 0 : computeSetXpForDailyIndex(manualMainToday);") &&
         lessonSrc.includes("handleSkipOptionalSection") &&
         loggerSrc.includes("isPrescribedOptional") &&
         loggerSrc.includes("if (!isPrescribedOptional)") &&
@@ -4108,6 +4109,145 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
         analyticsSrc.includes("flex-col sm:flex-row sm:items-center gap-2") &&
         rpeCardSrc.includes('min-h-[44px] px-3 py-2'),
       "QA & Security Batch 1+2 verified: S1 insert-only 409 & owner-scoped PATCH/DELETE, S2 rep/day bounds (allowing timed targets), S4 415 text/plain & cross-site block, S5 400 invalid JSON, S8 header/version hidden, F1 catalog-matched defaults & server canonical name, F2 swap preserves reps/load, F3 scheduled-day streak (Dec 24 missed -> 1), and F6/F7 mobile overflow & 44px tap targets"
+    );
+  }
+
+  // 66. Progressive Difficulty Curve (v2), Mastery Gates, Anti-Grind XP, Shield Cap & Scaled Quests
+  {
+    const {
+      CURVE_VERSION,
+      MAX_STREAK_FREEZE_SHIELDS,
+      computeBatchSetXp,
+      computeEligibleEvolutionStage,
+      computeMinimumTotalXpForLevelShared,
+      computeSetXpForDailyIndex,
+      computeStreakMultiplier,
+      computeWorkoutCompleteXp,
+      deriveLevelFromTotalXpShared,
+      getQuestTierForLevel,
+      getStreakFreezeCost,
+      getWeeklyChestRequiredDays,
+      isPrestigeUnlocked,
+      xpRequiredForLevel,
+    } = await import("../lib/companionCurve");
+    const { computeLevelFromTotalXp } = await import("../lib/server/companionPolicy");
+    const { buildAthleteDailyQuests, buildWeeklyBossChallenge } = await import("../lib/athleteQuests");
+    const {
+      encodePlannedModeInNotes,
+      encodeSetSectionInNotes,
+      isPlannedModeSet,
+      stripSectionMarkerFromNotes,
+    } = await import("../lib/programSections");
+
+    const clientServerParity =
+      computeLevelFromTotalXp(8450).level === 10 &&
+      deriveLevelFromTotalXpShared(8450).level === 10 &&
+      computeLevelFromTotalXp(26350).level === 15 &&
+      computeLevelFromTotalXp(58750).level === 20 &&
+      xpRequiredForLevel(1) === 150 &&
+      computeMinimumTotalXpForLevelShared(5, 0) === 1275 &&
+      CURVE_VERSION === 2;
+
+    // Mastery gates block premature evolution even with high XP
+    const blockedIron = computeEligibleEvolutionStage(5, {
+      workoutsCompleted: 2,
+      verifiedPrs: 0,
+      scheduledStreakDays: 1,
+      checkInsCompleted: 0,
+    });
+    const unlockedIron = computeEligibleEvolutionStage(5, {
+      workoutsCompleted: 5,
+      verifiedPrs: 0,
+      scheduledStreakDays: 3,
+      checkInsCompleted: 0,
+    });
+    const blockedApex = computeEligibleEvolutionStage(15, {
+      workoutsCompleted: 40,
+      verifiedPrs: 2,
+      scheduledStreakDays: 10,
+      checkInsCompleted: 5,
+    });
+    const unlockedApex = computeEligibleEvolutionStage(15, {
+      workoutsCompleted: 50,
+      verifiedPrs: 5,
+      scheduledStreakDays: 14,
+      checkInsCompleted: 10,
+    });
+    const grandfatheredApex = computeEligibleEvolutionStage(4, { workoutsCompleted: 1 }, 4);
+    const prestigeReady = isPrestigeUnlocked(20, {
+      workoutsCompleted: 100,
+      verifiedPrs: 10,
+      scheduledStreakDays: 21,
+    });
+
+    // Diminishing set XP (25 for 1-8, 10 for 9-12, 0 for 13+) + streak multiplier
+    const antiGrindOk =
+      computeSetXpForDailyIndex(0) === 25 &&
+      computeSetXpForDailyIndex(7) === 25 &&
+      computeSetXpForDailyIndex(8) === 10 &&
+      computeSetXpForDailyIndex(11) === 10 &&
+      computeSetXpForDailyIndex(12) === 0 &&
+      computeBatchSetXp(0, 12) === 240 &&
+      computeBatchSetXp(0, 20) === 240 &&
+      computeStreakMultiplier(2) === 1.0 &&
+      computeStreakMultiplier(3) === 1.1 &&
+      computeStreakMultiplier(7) === 1.25 &&
+      computeStreakMultiplier(14) === 1.5 &&
+      computeWorkoutCompleteXp(14) === 75;
+
+    // Planned-mode marker round-trip (preserved for server 0-XP check, stripped on display)
+    const plannedNote = encodePlannedModeInNotes("Leg day");
+    const encodedWithPlanned = encodeSetSectionInNotes(plannedNote, "main");
+    const plannedMarkerOk =
+      isPlannedModeSet({ notes: encodedWithPlanned }) &&
+      stripSectionMarkerFromNotes(encodedWithPlanned) === "Leg day";
+
+    // Shield escalating cost + cap
+    const shieldsOk =
+      MAX_STREAK_FREEZE_SHIELDS === 2 &&
+      getStreakFreezeCost(0) === 3 &&
+      getStreakFreezeCost(1) === 5 &&
+      getStreakFreezeCost(2) === null;
+
+    // Level-scaled quests & Weekly Boss Challenge
+    const rookieChest = getWeeklyChestRequiredDays(2, 5);
+    const challengerChest = getWeeklyChestRequiredDays(6, 5);
+    const veteranChest = getWeeklyChestRequiredDays(12, 5);
+    const apexQuests = buildAthleteDailyQuests({
+      completedSets: 0,
+      plannedSets: 9,
+      sessionStatus: "in_progress",
+      hasCheckedInToday: false,
+      hasHydratedToday: false,
+      level: 16,
+    });
+    const bossChallenge = buildWeeklyBossChallenge({
+      weekKey: "2026-12-21",
+      level: 12,
+      sessionsThisWeek: 4,
+      scheduledDaysPerWeek: 5,
+      weeklyPrCount: 1,
+    });
+
+    assert(
+      clientServerParity &&
+        blockedIron === 1 &&
+        unlockedIron === 2 &&
+        blockedApex === 3 &&
+        unlockedApex === 4 &&
+        grandfatheredApex === 4 &&
+        prestigeReady &&
+        antiGrindOk &&
+        plannedMarkerOk &&
+        shieldsOk &&
+        rookieChest === 3 &&
+        challengerChest === 4 &&
+        veteranChest === 5 &&
+        getQuestTierForLevel(16) === "apex" &&
+        apexQuests[1].tier === "apex" &&
+        apexQuests[1].subtitle.includes("progressive overload") &&
+        bossChallenge.target >= 1,
+      "Progressive difficulty v2 curve, mastery gates, Season 1 grandfathering, diminishing set XP, [mode:planned] marker, streak multiplier, escalating shield cap, and level-scaled quests/boss pass"
     );
   }
 

@@ -4,38 +4,46 @@
  * and XP reversal so browser payloads can never mint XP, bananas, or unlocks.
  */
 
-export const WORKOUT_SET_XP = 25;
-export const MAX_DAILY_SET_REWARDS = 12;
-export const FEED_BANANA_XP = 5;
-export const STREAK_FREEZE_COST = 3;
+import {
+  BASE_WORKOUT_SET_XP,
+  COSMETIC_COSTS,
+  MAX_DAILY_SET_REWARDS,
+  MAX_STREAK_FREEZE_SHIELDS,
+  STREAK_FREEZE_COST_TIERS,
+  VERIFIED_PR_XP,
+  WORKOUT_COMPLETE_BASE_XP,
+  FEED_BANANA_XP as SHARED_FEED_BANANA_XP,
+  computeEligibleEvolutionStage,
+  computeMinimumTotalXpForLevelShared,
+  computeStageNameForStage,
+  computeWorkoutCompleteXp,
+  deriveLevelFromTotalXpShared,
+  getMilestoneCosmeticsForLevel,
+  getStreakFreezeCost,
+  getWeeklyChestRequiredDays,
+  type MasteryMetrics,
+} from "@/lib/companionCurve";
+
+export {
+  MAX_DAILY_SET_REWARDS,
+  MAX_STREAK_FREEZE_SHIELDS,
+  VERIFIED_PR_XP,
+  computeWorkoutCompleteXp,
+  getStreakFreezeCost,
+  getWeeklyChestRequiredDays,
+  type MasteryMetrics,
+};
+
+export const WORKOUT_SET_XP = BASE_WORKOUT_SET_XP;
+export const FEED_BANANA_XP = SHARED_FEED_BANANA_XP;
+export const STREAK_FREEZE_COST = STREAK_FREEZE_COST_TIERS[0];
 export const BONUS_CHEST_MIN_WORKOUT_DAYS = 3;
 
 export const DEFAULT_UNLOCKED_HEADWEAR = ["none", "red_headband"] as const;
 export const DEFAULT_UNLOCKED_PROPS = ["none", "tiny_dumbbell"] as const;
 export const DEFAULT_UNLOCKED_THEMES = ["obsidian", "jungle"] as const;
 
-export const COSMETIC_CATALOG_COSTS = {
-  headwear: {
-    none: 0,
-    red_headband: 0,
-    beanie: 2,
-    scouter: 4,
-    gold_crown: 8,
-  },
-  prop: {
-    none: 0,
-    tiny_dumbbell: 0,
-    banana: 1,
-    iced_coffee: 3,
-    golden_banana: 6,
-  },
-  theme: {
-    obsidian: 0,
-    jungle: 0,
-    cafe: 4,
-    cyber: 5,
-  },
-} as const;
+export const COSMETIC_CATALOG_COSTS = COSMETIC_COSTS;
 
 export type CosmeticKind = keyof typeof COSMETIC_CATALOG_COSTS;
 
@@ -49,7 +57,7 @@ export type ServerRewardPolicy =
       type: "workout_complete";
       rewardKey: string;
       date: string;
-      xp: 50;
+      xp: number;
       bananas: 2;
       reason: "Completed Prescribed Workout";
     }
@@ -122,7 +130,7 @@ export function resolveServerRewardPolicy(rawKey: string): ServerRewardPolicy | 
         type: "workout_complete",
         rewardKey: `workout_complete:${datePart}`,
         date: datePart,
-        xp: 50,
+        xp: WORKOUT_COMPLETE_BASE_XP,
         bananas: 2,
         reason: "Completed Prescribed Workout",
       };
@@ -158,38 +166,34 @@ export function resolveServerRewardPolicy(rawKey: string): ServerRewardPolicy | 
   }
 }
 
-export function computeStageName(level: number): string {
-  if (level >= 7) return "Apex Bonobo";
-  if (level >= 5) return "Super Bonobo";
-  if (level >= 3) return "Iron Ape";
-  return "Rookie";
+export function computeStageName(
+  level: number,
+  metrics?: Partial<MasteryMetrics>,
+  grandfatheredStage?: number
+): string {
+  return computeStageNameForStage(
+    computeEligibleEvolutionStage(level, metrics, grandfatheredStage)
+  );
 }
 
-export function maxEvolutionStageForLevel(level: number): 1 | 2 | 3 | 4 {
-  if (level >= 7) return 4;
-  if (level >= 5) return 3;
-  if (level >= 3) return 2;
-  return 1;
+export function maxEvolutionStageForLevel(
+  level: number,
+  metrics?: Partial<MasteryMetrics>,
+  grandfatheredStage?: number
+): 1 | 2 | 3 | 4 {
+  return computeEligibleEvolutionStage(level, metrics, grandfatheredStage);
 }
 
 /**
- * Computes the cumulative total XP floor implied by a stored (level, xp-in-level) pair.
- * Prevents older rows created before `extraState.totalXp` was tracked from collapsing to Level 1 on undo.
+ * Computes the cumulative total XP floor implied by a stored (level, xp-in-level) pair
+ * using the shared steeper polynomial curve.
  */
 export function computeMinimumTotalXpForLevel(level: number, currentXpInLevel = 0): number {
-  const safeLevel = Math.max(1, Math.min(99, Math.round(Number.isFinite(level) ? level : 1)));
-  let total = Math.max(0, Math.round(Number.isFinite(currentXpInLevel) ? currentXpInLevel : 0));
-  let threshold = 100;
-  for (let lv = 1; lv < safeLevel; lv++) {
-    total += threshold;
-    threshold = Math.round(threshold * 1.25);
-  }
-  return total;
+  return computeMinimumTotalXpForLevelShared(level, currentXpInLevel);
 }
 
 /**
- * Deterministic level curve matching client `companion.ts`:
- * Level 1 needs 100 XP; each subsequent level threshold scales by `Math.round(prev * 1.25)`.
+ * Deterministic level curve shared identically with client `companion.ts`.
  * Works symmetrically for XP gains and XP reversals (undoing sets cleanly demotes across level boundaries).
  */
 export function computeLevelFromTotalXp(rawTotalXp: number): {
@@ -199,23 +203,10 @@ export function computeLevelFromTotalXp(rawTotalXp: number): {
   totalXp: number;
   stage: string;
 } {
-  const totalXp = Math.max(0, Math.round(Number.isFinite(rawTotalXp) ? rawTotalXp : 0));
-  let remaining = totalXp;
-  let level = 1;
-  let xpToNextLevel = 100;
-
-  while (remaining >= xpToNextLevel && level < 99) {
-    remaining -= xpToNextLevel;
-    level += 1;
-    xpToNextLevel = Math.round(xpToNextLevel * 1.25);
-  }
-
+  const derived = deriveLevelFromTotalXpShared(rawTotalXp);
   return {
-    level,
-    xp: remaining,
-    xpToNextLevel,
-    totalXp,
-    stage: computeStageName(level),
+    ...derived,
+    stage: computeStageName(derived.level),
   };
 }
 
@@ -233,11 +224,9 @@ export function mergeLevelUnlockedCosmetics(
   const props = new Set<string>([...DEFAULT_UNLOCKED_PROPS, ...currentProps]);
   const themes = new Set<string>([...DEFAULT_UNLOCKED_THEMES, ...currentThemes]);
 
-  if (level >= 2) headwear.add("beanie");
-  if (level >= 3) props.add("iced_coffee");
-  if (level >= 4) headwear.add("scouter");
-  if (level >= 5) headwear.add("gold_crown");
-  if (level >= 7) props.add("golden_banana");
+  const unlocked = getMilestoneCosmeticsForLevel(level);
+  for (const h of unlocked.headwear) headwear.add(h);
+  for (const p of unlocked.props) props.add(p);
 
   return {
     unlockedHeadwear: Array.from(headwear).filter(

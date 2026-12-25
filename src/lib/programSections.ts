@@ -204,6 +204,7 @@ export function groupPrescriptionsBySection(
 }
 
 const SECTION_MARKER_RE = /^\[section:(warmup|activation)\]\s*/i;
+const PLANNED_MODE_MARKER_RE = /\[mode:planned\]\s*/gi;
 
 /**
  * Encodes optional non-main section tags inside `workout_sets.notes` so warm-up
@@ -213,11 +214,27 @@ export function encodeSetSectionInNotes(
   notes: string | undefined | null,
   section?: ProgramSection | null
 ): string | undefined {
+  const isPlanned = isPlannedModeSet({ notes: notes || undefined });
   const clean = stripSectionMarkerFromNotes(notes);
+  const prefixes: string[] = [];
   if (section === "warmup" || section === "activation") {
-    return clean ? `[section:${section}] ${clean}` : `[section:${section}]`;
+    prefixes.push(`[section:${section}]`);
   }
-  return clean || undefined;
+  if (isPlanned) {
+    prefixes.push("[mode:planned]");
+  }
+  if (prefixes.length === 0) return clean || undefined;
+  return clean ? `${prefixes.join(" ")} ${clean}` : prefixes.join(" ");
+}
+
+export function encodePlannedModeInNotes(notes: string | undefined | null): string {
+  const clean = stripSectionMarkerFromNotes(notes);
+  return clean ? `[mode:planned] ${clean}` : "[mode:planned]";
+}
+
+export function isPlannedModeSet(set: Pick<WorkoutSet, "notes">): boolean {
+  if (!set.notes) return false;
+  return /\[mode:planned\]/i.test(set.notes);
 }
 
 export function extractSetSectionFromNotes(
@@ -232,7 +249,7 @@ export function extractSetSectionFromNotes(
 
 export function stripSectionMarkerFromNotes(notes: string | undefined | null): string {
   if (!notes) return "";
-  return notes.replace(SECTION_MARKER_RE, "").trim();
+  return notes.replace(SECTION_MARKER_RE, "").replace(PLANNED_MODE_MARKER_RE, "").trim();
 }
 
 export function resolveSetSection(

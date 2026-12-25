@@ -15,8 +15,10 @@ import {
   getMainSetPrescriptions,
   getPrescriptionSection,
   getProgramFocusMeta,
+  isPlannedModeSet,
   isXpEligibleSet,
 } from "@/lib/programSections";
+import { computeSetXpForDailyIndex, computeBatchSetXp } from "@/lib/companionCurve";
 import {
   addCompanionXp,
   recordGrantedXpForSets,
@@ -415,7 +417,10 @@ export function WorkoutLessonRunner({
       const created = addWorkoutSets([buildSetRecord(nextSetNum)]);
 
       soundController.playChime();
-      const xpGain = isOptionalSection ? 0 : 25;
+      const manualMainToday = session.sets.filter(
+        (s) => isXpEligibleSet(s) && !isPlannedModeSet(s)
+      ).length;
+      const xpGain = isOptionalSection ? 0 : computeSetXpForDailyIndex(manualMainToday);
       if (xpGain > 0) {
         addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
         recordGrantedXpForSets(created, xpGain);
@@ -520,7 +525,10 @@ export function WorkoutLessonRunner({
       );
 
       const created = addWorkoutSets(batch);
-      const xpGain = isOptionalSection ? 0 : remaining * 25;
+      const manualMainToday = session.sets.filter(
+        (s) => isXpEligibleSet(s) && !isPlannedModeSet(s)
+      ).length;
+      const xpGain = isOptionalSection ? 0 : computeBatchSetXp(manualMainToday, remaining);
       if (xpGain > 0) {
         addCompanionXp(xpGain, `Logged ${remaining} sets for ${currentRx.exerciseName}`);
         recordGrantedXpForSets(created, xpGain);

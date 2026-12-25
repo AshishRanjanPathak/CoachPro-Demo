@@ -2,9 +2,14 @@
  * Duolingo-Inspired Athlete Path Nodes, Daily Quests & Streak Calendar Helpers (EN / ES).
  */
 
-import { AthleteProfile, CheckIn, Program, WeekdayKey, WorkoutSession } from "@/types";
+import { AthleteProfile, Program, WeekdayKey, WorkoutSession } from "@/types";
 import { CompanionState } from "@/lib/companion";
 import { ALL_WEEKDAYS, getWeekdayLabel, WeekDayDateInfo } from "@/lib/coachSchedule";
+import {
+  getQuestTierForLevel,
+  getWeeklyChestRequiredDays,
+  type QuestTier,
+} from "@/lib/companionCurve";
 import { isXpEligibleSet } from "@/lib/programSections";
 import { AppLocale } from "@/lib/i18n";
 
@@ -17,6 +22,7 @@ export interface DailyQuestItem {
   xpReward: number;
   bananaReward: number;
   completed: boolean;
+  tier?: QuestTier;
   actionTab: "path" | "coach" | "quests";
 }
 
@@ -27,6 +33,7 @@ export interface BuildDailyQuestsParams {
   isRestDay?: boolean;
   hasCheckedInToday: boolean;
   hasHydratedToday: boolean;
+  level?: number;
   locale?: AppLocale;
 }
 
@@ -37,27 +44,66 @@ export function buildAthleteDailyQuests({
   isRestDay = false,
   hasCheckedInToday,
   hasHydratedToday,
+  level = 1,
   locale = "en",
 }: BuildDailyQuestsParams): DailyQuestItem[] {
   const isEs = locale === "es";
+  const tier = getQuestTierForLevel(level);
   const workoutCompleted = isRestDay
     ? completedSets > 0 || hasCheckedInToday
     : sessionStatus === "completed" || (plannedSets > 0 && completedSets >= plannedSets);
   const safeTarget = isRestDay ? 1 : Math.max(1, plannedSets || 1);
   const safeProgress = workoutCompleted ? safeTarget : Math.min(completedSets, safeTarget);
 
+  const workoutSubtitle = isRestDay
+    ? isEs
+      ? "Descanso programado • Protege tu racha con tu chequeo"
+      : "Scheduled rest day • Protect your streak with recovery"
+    : tier === "apex"
+      ? isEs
+        ? "Busca sobrecarga progresiva (+peso/reps) y RPE en cada serie"
+        : "Aim for progressive overload & log RPE on every Main Set"
+      : tier === "veteran"
+        ? isEs
+          ? "Iguala o supera tu objetivo en ≥2 ejercicios con RPE"
+          : "Match or beat targets on ≥2 lifts with RPE logged"
+        : tier === "challenger"
+          ? isEs
+            ? "Registra tus series manualmente para ganar XP completo"
+            : "Log Main Sets manually for full XP (Done as Planned = bonus only)"
+          : isEs
+            ? "Registra series o usa Hecho Según Plan"
+            : "Log sets step-by-step or tap Done as Planned";
+
+  const checkInSubtitle =
+    tier === "apex" || tier === "veteran"
+      ? isEs
+        ? "Chequeo completo de sueño, fatiga y molestias"
+        : "Complete sleep, soreness & recovery check-in"
+      : isEs
+        ? "Registra horas de sueño, fatiga o molestias"
+        : "Log sleep, soreness & fatigue safely";
+
+  const hydrationSubtitle =
+    tier === "apex" || tier === "veteran"
+      ? isEs
+        ? "Mantén tu racha diaria de hidratación"
+        : "Keep your hydration streak alive for peak output"
+      : isEs
+        ? "Suma agua hoy para proteger tu rendimiento"
+        : "Log hydration today to fuel recovery";
+
   return [
     {
       id: "readiness_checkin",
       title: isEs ? "Chequeo de Energía" : "Morning Readiness Check-In",
-      subtitle: isEs
-        ? "Registra horas de sueño, fatiga o molestias"
-        : "Log sleep, soreness & fatigue safely",
+      subtitle: checkInSubtitle,
       progress: hasCheckedInToday ? 1 : 0,
       target: 1,
       xpReward: 25,
       bananaReward: 1,
       completed: hasCheckedInToday,
+      tier,
       actionTab: "coach",
     },
     {
@@ -69,34 +115,101 @@ export function buildAthleteDailyQuests({
         : isEs
           ? "Completa tu Sesión de Hoy"
           : "Complete Today's Path Session",
-      subtitle: isRestDay
-        ? isEs
-          ? "Descanso programado • Protege tu racha con tu chequeo"
-          : "Scheduled rest day • Protect your streak with recovery"
-        : isEs
-          ? "Registra series o usa Hecho Según Plan"
-          : "Log sets step-by-step or tap Done as Planned",
+      subtitle: workoutSubtitle,
       progress: safeProgress,
       target: safeTarget,
       xpReward: 50,
       bananaReward: 2,
       completed: workoutCompleted,
+      tier,
       actionTab: "path",
     },
     {
       id: "hydrate_micro",
       title: isEs ? "Hidratación y Micro-Hábito" : "Hydration Micro-Win",
-      subtitle: isEs
-        ? "Suma agua hoy para proteger tu rendimiento"
-        : "Log hydration today to fuel recovery",
+      subtitle: hydrationSubtitle,
       progress: hasHydratedToday ? 1 : 0,
       target: 1,
       xpReward: 15,
       bananaReward: 0,
       completed: hasHydratedToday,
+      tier,
       actionTab: "path",
     },
   ];
+}
+
+export interface WeeklyBossChallenge {
+  id: "zero_missed" | "rpe_discipline" | "pr_hunter";
+  tier: QuestTier;
+  title: string;
+  subtitle: string;
+  progress: number;
+  target: number;
+  rewardLabel: string;
+  completed: boolean;
+}
+
+export function buildWeeklyBossChallenge(params: {
+  weekKey: string;
+  level: number;
+  sessionsThisWeek: number;
+  scheduledDaysPerWeek: number;
+  weeklyPrCount: number;
+  locale?: AppLocale;
+}): WeeklyBossChallenge {
+  const isEs = params.locale === "es";
+  const tier = getQuestTierForLevel(params.level);
+  const weekNum = Number(params.weekKey.replaceAll("-", "")) || 1;
+  const variant = weekNum % 3;
+  const targetSessions = getWeeklyChestRequiredDays(params.level, params.scheduledDaysPerWeek);
+
+  if (variant === 1) {
+    const targetPrs = tier === "apex" ? 2 : 1;
+    const progress = Math.min(targetPrs, Math.max(0, params.weeklyPrCount));
+    return {
+      id: "pr_hunter",
+      tier,
+      title: isEs ? "Desafío Semanal: Cazador de PRs" : "Weekly Boss: PR Hunter",
+      subtitle: isEs
+        ? `Logra ${targetPrs} récord(s) verificado(s) en Bloque Principal`
+        : `Hit ${targetPrs} verified Main Set PR${targetPrs === 1 ? "" : "s"} this week`,
+      progress,
+      target: targetPrs,
+      rewardLabel: "+40 XP / PR • +2 🍌",
+      completed: progress >= targetPrs,
+    };
+  }
+
+  if (variant === 2) {
+    const progress = Math.min(targetSessions, Math.max(0, params.sessionsThisWeek));
+    return {
+      id: "rpe_discipline",
+      tier,
+      title: isEs ? "Desafío Semanal: Disciplina RPE" : "Weekly Boss: RPE Discipline",
+      subtitle: isEs
+        ? `Completa ${targetSessions} sesiones registrando tu esfuerzo real`
+        : `Log ${targetSessions} Main Set sessions with honest RPE tracking`,
+      progress,
+      target: targetSessions,
+      rewardLabel: "+25 XP • +2 🍌",
+      completed: progress >= targetSessions,
+    };
+  }
+
+  const progress = Math.min(targetSessions, Math.max(0, params.sessionsThisWeek));
+  return {
+    id: "zero_missed",
+    tier,
+    title: isEs ? "Desafío Semanal: Semana Perfecta" : "Weekly Boss: Zero Missed Days",
+    subtitle: isEs
+      ? `Completa ${targetSessions} sesiones programadas esta semana`
+      : `Complete ${targetSessions} scheduled sessions this week`,
+    progress,
+    target: targetSessions,
+    rewardLabel: "+25 XP • +2 🍌",
+    completed: progress >= targetSessions,
+  };
 }
 
 export type PathNodeKind = "completed" | "active" | "chest" | "recovery" | "benchmark";
@@ -166,7 +279,8 @@ export function buildTrainingPathNodes({
     weekCompletedDates.size +
     (isTodayDone && (!todayIso || !weekCompletedDates.has(todayIso)) ? 1 : 0);
   const chestClaimed = companion.claimedBonusChestWeek === weekKey;
-  const chestUnlocked = sessionsThisWeekCount >= 3;
+  const requiredChestSessions = getWeeklyChestRequiredDays(companion.level, activeDays.length);
+  const chestUnlocked = sessionsThisWeekCount >= requiredChestSessions;
 
   const pastIso = weekDates[pastDay]?.isoDate;
   const pastSessionDone = Boolean(
@@ -233,8 +347,8 @@ export function buildTrainingPathNodes({
             ? "¡Toca para abrir (+25 XP)!"
             : "Tap to open (+25 XP • +2 🍌)!"
           : isEs
-            ? "Se abre al cumplir 3 sesiones"
-            : "Unlock after 3 sessions",
+            ? `Se abre al cumplir ${requiredChestSessions} sesiones`
+            : `Unlock after ${requiredChestSessions} sessions`,
       align: "right",
       completed: chestClaimed,
       locked: !chestUnlocked && !chestClaimed,
