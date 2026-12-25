@@ -94,6 +94,10 @@ function isSameOriginValid(req: NextRequest): boolean {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
     return true;
   }
+  const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") {
+    return false;
+  }
   const origin = req.headers.get("origin");
   if (!origin) return true; // Non-browser clients / same-origin fetch without Origin header
   try {
@@ -103,6 +107,18 @@ function isSameOriginValid(req: NextRequest): boolean {
   } catch {
     return false;
   }
+}
+
+function isUnsupportedMediaType(req: NextRequest): boolean {
+  if (req.method !== "POST" && req.method !== "PATCH" && req.method !== "PUT") {
+    return false;
+  }
+  const contentType = req.headers.get("content-type")?.trim().toLowerCase() || "";
+  if (contentType) {
+    return !contentType.startsWith("application/json");
+  }
+  const contentLength = Number(req.headers.get("content-length") || "0");
+  return Number.isFinite(contentLength) && contentLength > 0;
 }
 
 /**
@@ -119,6 +135,21 @@ export function withApiHandler(handler: ApiRouteHandler, options?: ApiHandlerOpt
     if (options?.requireSameOrigin !== false && !isSameOriginValid(req)) {
       reqLogger.warn("Blocked cross-origin state mutation attempt", { path: req.nextUrl.pathname });
       return apiError("Cross-origin request rejected", "CSRF_ORIGIN_MISMATCH", 403, requestId, undefined, startTime);
+    }
+
+    if (isUnsupportedMediaType(req)) {
+      reqLogger.warn("Rejected non-JSON request body", {
+        path: req.nextUrl.pathname,
+        contentType: req.headers.get("content-type") || "missing",
+      });
+      return apiError(
+        "Content-Type must be application/json.",
+        "UNSUPPORTED_MEDIA_TYPE",
+        415,
+        requestId,
+        undefined,
+        startTime
+      );
     }
 
     if (options?.botProtection) {
@@ -164,6 +195,11 @@ export function withApiHandler(handler: ApiRouteHandler, options?: ApiHandlerOpt
       });
       return response;
     } catch (err: unknown) {
+      if (err instanceof SyntaxError) {
+        reqLogger.warn("Malformed JSON request body", { path: req.nextUrl.pathname });
+        return apiError("Invalid JSON request body.", "INVALID_JSON", 400, requestId, undefined, startTime);
+      }
+
       if (err instanceof z.ZodError) {
         reqLogger.warn("API request schema validation failure", {
           path: req.nextUrl.pathname,

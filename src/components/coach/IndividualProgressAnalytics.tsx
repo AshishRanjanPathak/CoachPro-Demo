@@ -149,43 +149,45 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
   return (
     <div className="space-y-6">
       {/* Controls Bar: Exercise Explorer & Date Filters */}
-      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between bg-card p-4 rounded-xl border border-border shadow-xs">
+      <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-xs min-w-0">
         {/* Exercise Explorer Selector with Quick Search Button */}
-        <div className="flex items-center gap-2 flex-1 max-w-lg">
-          <Dumbbell className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search exercise..."
-              value={exerciseSearch}
-              onChange={(e) => {
-                const val = e.target.value;
-                setExerciseSearch(val);
-                const match = allKnownExercises.find((ex) =>
-                  ex.name.toLowerCase().includes(val.toLowerCase())
-                );
-                if (match) setSelectedExerciseId(match.id);
-              }}
-              className="w-full text-xs bg-secondary border border-border rounded-lg pl-8 pr-7 py-2 text-foreground font-semibold h-10 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-              aria-label="Search exercise to analyze"
-            />
-            {exerciseSearch && (
-              <button
-                type="button"
-                onClick={() => setExerciseSearch("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 cursor-pointer"
-                aria-label="Clear exercise search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 lg:max-w-lg min-w-0">
+          <div className="relative flex-1 min-w-0 flex items-center gap-2">
+            <Dumbbell className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search exercise..."
+                value={exerciseSearch}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setExerciseSearch(val);
+                  const match = allKnownExercises.find((ex) =>
+                    ex.name.toLowerCase().includes(val.toLowerCase())
+                  );
+                  if (match) setSelectedExerciseId(match.id);
+                }}
+                className="w-full text-base sm:text-xs bg-secondary border border-border rounded-lg pl-8 pr-8 py-2 text-foreground font-semibold min-h-[44px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                aria-label="Search exercise to analyze"
+              />
+              {exerciseSearch && (
+                <button
+                  type="button"
+                  onClick={() => setExerciseSearch("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1 cursor-pointer"
+                  aria-label="Clear exercise search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
           <select
             aria-label="Select exercise to analyze"
             value={selectedExerciseId}
             onChange={(e) => setSelectedExerciseId(e.target.value)}
-            className="text-xs bg-secondary border border-border rounded-lg px-2.5 py-2 text-foreground font-semibold h-10 max-w-[170px] cursor-pointer focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none truncate"
+            className="text-base sm:text-xs bg-secondary border border-border rounded-lg px-3 py-2 text-foreground font-semibold min-h-[44px] w-full sm:w-auto sm:max-w-[190px] cursor-pointer focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none truncate"
           >
             {filteredExerciseList.length === 0 ? (
               <option disabled>No match</option>
@@ -200,7 +202,7 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
         </div>
 
         {/* Metric Selector Pills */}
-        <div className="flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border overflow-x-auto" role="tablist" aria-label="Metric selector">
+        <div className="flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border w-full lg:w-auto max-w-full overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain no-scrollbar min-w-0" role="tablist" aria-label="Metric selector">
           {[
             { id: "est1rm", label: "Est. 1RM" },
             { id: "maxWeight", label: "Working Load" },
@@ -213,7 +215,7 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
               role="tab"
               aria-selected={selectedMetric === m.id}
               onClick={() => setSelectedMetric(m.id as any)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap min-h-[36px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none cursor-pointer ${
+              className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none cursor-pointer ${
                 selectedMetric === m.id
                   ? "bg-card text-brand shadow-xs font-bold"
                   : "text-muted-foreground hover:text-foreground"
@@ -225,7 +227,7 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
         </div>
 
         {/* Date Range Selector Pills */}
-        <div className="flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border shrink-0" role="tablist" aria-label="Time range filter">
+        <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-secondary p-1 rounded-lg border border-border shrink-0" role="tablist" aria-label="Time range filter">
           {(["1M", "3M", "6M", "ALL"] as const).map((range) => (
             <button
               key={range}
@@ -233,7 +235,7 @@ export function IndividualProgressAnalytics({ athlete }: IndividualProgressAnaly
               role="tab"
               aria-selected={dateRange === range}
               onClick={() => setDateRange(range)}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors min-h-[36px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors min-h-[40px] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none cursor-pointer ${
                 dateRange === range
                   ? "bg-card text-foreground shadow-xs font-bold"
                   : "text-muted-foreground hover:text-foreground"

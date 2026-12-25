@@ -11,7 +11,8 @@ import {
   CheckInInput,
   AthleteProfileUpdateInput
 } from "@/lib/schemas";
-import { loadSavedState, saveState } from "@/lib/store";
+import { getExerciseIndex } from "@/lib/exercises";
+import { INITIAL_EXERCISES, loadSavedState, saveState } from "@/lib/store";
 import { deriveProgramFocus, sortPrescriptionsBySection } from "@/lib/programSections";
 import { logger } from "@/lib/logger";
 
@@ -162,18 +163,34 @@ class LocalProgramService implements IProgramService {
       ...d,
       id: d.id || `day-${Date.now()}-${dIdx}`,
       prescriptions: sortPrescriptionsBySection(
-        d.prescriptions.map((rx, rIdx) => ({
-          ...rx,
-          id: rx.id || `rx-${Date.now()}-${dIdx}-${rIdx}`,
-          repTarget: String(rx.repTarget),
-          restSeconds: rx.restSeconds ?? 90,
-        }))
+        d.prescriptions.map((rx, rIdx) => {
+          const canonical =
+            INITIAL_EXERCISES.find((e) => e.id === rx.exerciseId)?.name ||
+            getExerciseIndex().find((e) => e.id === rx.exerciseId)?.name ||
+            rx.exerciseName;
+          return {
+            ...rx,
+            id: rx.id || `rx-${Date.now()}-${dIdx}-${rIdx}`,
+            exerciseName: canonical,
+            repTarget: String(rx.repTarget).trim(),
+            restSeconds: rx.restSeconds ?? 90,
+          };
+        })
       ),
     }));
 
+    const existingPrograms = loadSavedState().programs;
+    const requestedId = validation.data.id?.trim();
+    if (requestedId && existingPrograms.some((p) => p.id === requestedId)) {
+      return {
+        success: false,
+        error: { code: "PROGRAM_ID_CONFLICT", message: "A program with that ID already exists." },
+      };
+    }
+
     const newProg: Program = {
       ...validation.data,
-      id: `prog-${Date.now()}`,
+      id: requestedId || `prog-${typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Date.now()}`,
       coachId: coach.id,
       coachName: coach.name,
       focus: validation.data.focus ?? deriveProgramFocus(mappedDays),

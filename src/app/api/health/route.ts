@@ -21,7 +21,6 @@ export const GET = withApiHandler(async (req: NextRequest, { requestId, startTim
   const basePayload = {
     status: dbHealth.status === "disconnected" ? "degraded" : "healthy",
     service: "coachpro-app",
-    version: "0.1.0",
     timestamp: new Date().toISOString(),
   };
 
@@ -35,6 +34,7 @@ export const GET = withApiHandler(async (req: NextRequest, { requestId, startTim
   return apiSuccess(
     {
       ...basePayload,
+      version: "0.1.0",
       uptimeSeconds: typeof process !== "undefined" ? Math.floor(process.uptime()) : 0,
       environment: process.env.NODE_ENV || "development",
       region: process.env.VERCEL_REGION || "local",

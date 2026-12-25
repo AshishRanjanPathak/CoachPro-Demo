@@ -50,13 +50,26 @@ export const batchWorkoutSetsInputSchema = z.object({
   idempotencyKey: z.string().optional(),
 });
 
+const REP_TARGET_RE = /^(?:\d+(?:\s*[-–]\s*\d+)?(?:\s*(?:s|sec|secs|m|min|mins|h|hr|hrs|km|mi|reps?))?|amrap|max)$/i;
+
 export const exercisePrescriptionInputSchema = z.object({
   id: z.string().optional(),
   exerciseId: z.string().min(1, "Exercise ID is required"),
   exerciseName: z.string().min(1, "Exercise name is required"),
   section: programSectionSchema.optional(),
   sets: z.number().int().min(1, "Sets must be at least 1").max(20),
-  repTarget: z.union([z.string(), z.number()]),
+  repTarget: z.union([
+    z.number().int().min(1, "Rep target must be at least 1"),
+    z
+      .string()
+      .trim()
+      .min(1, "Rep target is required")
+      .max(32, "Rep target is too long")
+      .regex(
+        REP_TARGET_RE,
+        "Enter a valid rep or time target (e.g. 8-10, 5, 45s, 15 min)."
+      ),
+  ]),
   targetLoadKg: z.number().nonnegative().optional(),
   targetRpe: z.number().min(1).max(10).optional(),
   targetDurationMinutes: z.number().positive().optional(),
@@ -84,7 +97,7 @@ export const createProgramInputSchema = z.object({
   level: z.enum(["beginner", "intermediate", "advanced"]).default("intermediate"),
   focus: z.union([programFocusSchema, z.literal("mixed")]).optional(),
   isTemplate: z.boolean().default(false),
-  days: z.array(programDayInputSchema).default([]),
+  days: z.array(programDayInputSchema).min(1, "Add at least one training day."),
 }).transform((data) => ({
   ...data,
   description: data.description ?? "Structured training block.",

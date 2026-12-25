@@ -10,19 +10,37 @@ import { getSessionFromRequestAsync } from "@/lib/server/cookies";
 import {
   deleteProgramFromPostgres,
   fetchProgramsFromPostgres,
-  upsertProgramInPostgres,
+  insertProgramInPostgres,
+  updateProgramInPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
+import { getExerciseIndex } from "@/lib/exercises";
 import { deriveProgramFocus, sortPrescriptionsBySection } from "@/lib/programSections";
-import { INITIAL_ATHLETES, INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
+import { INITIAL_ATHLETES, INITIAL_EXERCISES, INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { localBackendAdapter } from "@/services/localBackendAdapter";
 import type { Program, ProgramDay, User, WeekdayKey } from "@/types";
+
+function resolveCanonicalExerciseName(exerciseId: string, fallbackName: string): string {
+  const cleanId = exerciseId.trim();
+  const seedMatch = INITIAL_EXERCISES.find((e) => e.id === cleanId);
+  if (seedMatch) return seedMatch.name;
+  const repMatch = getExerciseIndex().find((e) => e.id === cleanId);
+  if (repMatch) return repMatch.name;
+  return fallbackName.trim();
+}
+
+function generateServerProgramId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `prog-${crypto.randomUUID()}`;
+  }
+  return `prog-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function mapValidatedToProgram(
   validated: z.output<typeof createProgramInputSchema>,
   session: { userId: string; name: string },
-  fallbackId?: string
+  explicitId: string
 ): Program {
-  const progId = validated.id || fallbackId || `prog-${Date.now()}`;
+  const progId = explicitId;
   const days: ProgramDay[] = validated.days.map((d, dIdx) => ({
     id: d.id || `day-${progId}-${dIdx + 1}`,
     name: d.name,
@@ -36,10 +54,10 @@ function mapValidatedToProgram(
       d.prescriptions.map((rx, rIdx) => ({
         id: rx.id || `rx-${progId}-${dIdx + 1}-${rIdx + 1}`,
         exerciseId: rx.exerciseId,
-        exerciseName: rx.exerciseName,
+        exerciseName: resolveCanonicalExerciseName(rx.exerciseId, rx.exerciseName),
         section: rx.section,
         sets: rx.sets,
-        repTarget: String(rx.repTarget),
+        repTarget: String(rx.repTarget).trim(),
         targetLoadKg: rx.targetLoadKg,
         targetRpe: rx.targetRpe,
         targetDurationMinutes: rx.targetDurationMinutes,
@@ -131,8 +149,19 @@ export const POST = withApiHandler(
     const validated = createProgramInputSchema.parse(json);
 
     if (isDatabaseConfigured()) {
-      const program = mapValidatedToProgram(validated, session);
-      const saved = await upsertProgramInPostgres(program);
+      const targetId = validated.id?.trim() || generateServerProgramId();
+      const program = mapValidatedToProgram(validated, session, targetId);
+      const saved = await insertProgramInPostgres(program);
+      if (!saved) {
+        return apiError(
+          "A program with that ID already exists.",
+          "PROGRAM_ID_CONFLICT",
+          409,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
       return apiSuccess(saved, requestId, startTime, 201);
     }
 
@@ -184,10 +213,31 @@ export const PATCH = withApiHandler(
 
     const json = await req.json();
     const validated = createProgramInputSchema.parse(json);
-    const program = mapValidatedToProgram(validated, session, validated.id || "prog-1");
+    const targetId = validated.id?.trim();
+    if (!targetId) {
+      return apiError(
+        "Program ID is required to update a program.",
+        "MISSING_PROGRAM_ID",
+        400,
+        requestId,
+        undefined,
+        startTime
+      );
+    }
+    const program = mapValidatedToProgram(validated, session, targetId);
 
     if (isDatabaseConfigured()) {
-      const saved = await upsertProgramInPostgres(program);
+      const saved = await updateProgramInPostgres(program, session.userId);
+      if (!saved) {
+        return apiError(
+          "Program not found or not owned by your account.",
+          "PROGRAM_NOT_FOUND",
+          404,
+          requestId,
+          undefined,
+          startTime
+        );
+      }
       return apiSuccess(saved, requestId, startTime, 200);
     }
 
@@ -230,7 +280,7 @@ export const DELETE = withApiHandler(
     }
 
     if (isDatabaseConfigured()) {
-      const deleted = await deleteProgramFromPostgres(targetId);
+      const deleted = await deleteProgramFromPostgres(targetId, session.userId);
       return apiSuccess({ deleted, id: targetId }, requestId, startTime, 200);
     }
 

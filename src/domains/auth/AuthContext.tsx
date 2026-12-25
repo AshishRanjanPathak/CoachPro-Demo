@@ -41,6 +41,7 @@ import {
   resolveExerciseMeta,
 } from "@/lib/exercises";
 import {
+  computeScheduledStreakDays,
   extractProgramWeekdays,
   getMadridTodayIsoDate,
   getTodayIsoDate,
@@ -173,16 +174,7 @@ function computeLiveAthleteStats(
     athSets.filter((s) => Boolean(s.isPr) && isPrEligibleSet(s)).length,
     buildPersonalRecordsFromSets(athSets).length
   );
-  let currentStreakDays = totalWorkoutsCompleted > 0 ? 1 : 0;
-  for (let i = distinctDates.length - 1; i > 0; i--) {
-    const cur = new Date(`${distinctDates[i]}T00:00:00Z`).getTime();
-    const prev = new Date(`${distinctDates[i - 1]}T00:00:00Z`).getTime();
-    if (Math.round((cur - prev) / 86_400_000) <= 2) {
-      currentStreakDays += 1;
-    } else {
-      break;
-    }
-  }
+  const currentStreakDays = computeScheduledStreakDays(distinctDates, ath.scheduledWeekdays);
   const weeklyTarget = Math.max(1, ath.scheduledWeekdays?.length || 3);
   const adherencePercentage = Math.min(
     100,
@@ -1795,11 +1787,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         description: program.description,
         targetWeeks: program.targetWeeks,
         level: program.level,
+        focus: program.focus,
         days: program.days,
       }),
-    }).catch(() => {
-      // Retain local program offline
-    });
+    })
+      .then(async (res) => {
+        if (handleUnauthorizedResponse(res) || !res.ok) return;
+        const json = await res.json();
+        const serverProg = json?.data as Program | undefined;
+        if (!serverProg?.id) return;
+        setState((prev) => ({
+          ...prev,
+          programs: prev.programs.map((p) => (p.id === program.id ? serverProg : p)),
+        }));
+      })
+      .catch(() => {
+        // Retain local program offline
+      });
   };
 
   const adjustPrescription = (

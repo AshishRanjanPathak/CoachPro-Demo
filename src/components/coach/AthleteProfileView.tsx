@@ -420,12 +420,20 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
       </Card>
 
       {/* Tabbed Section */}
-      <Tabs defaultValue="analytics">
-        <TabsList>
-          <TabsTrigger value="analytics">Progress Analytics & Visuals</TabsTrigger>
-          <TabsTrigger value="training">Training Log</TabsTrigger>
-          <TabsTrigger value="notes">Coach Notes ({notes.length})</TabsTrigger>
-          <TabsTrigger value="program">Assigned Program</TabsTrigger>
+      <Tabs defaultValue="analytics" className="min-w-0">
+        <TabsList className="w-full max-w-full overflow-x-auto overflow-y-hidden justify-start touch-pan-x overscroll-x-contain no-scrollbar h-auto min-h-[44px] p-1">
+          <TabsTrigger value="analytics" className="shrink-0 min-h-[40px] px-3 text-xs sm:text-sm">
+            Progress
+          </TabsTrigger>
+          <TabsTrigger value="training" className="shrink-0 min-h-[40px] px-3 text-xs sm:text-sm">
+            Training Log
+          </TabsTrigger>
+          <TabsTrigger value="notes" className="shrink-0 min-h-[40px] px-3 text-xs sm:text-sm">
+            Notes ({notes.length})
+          </TabsTrigger>
+          <TabsTrigger value="program" className="shrink-0 min-h-[40px] px-3 text-xs sm:text-sm">
+            Assigned Program
+          </TabsTrigger>
         </TabsList>
 
         {/* Progress Analytics Tab (Section 12 of PDF Spec) */}
@@ -496,9 +504,9 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                                 type="button"
                                 onClick={() => removeWorkoutSets([set.id], athlete.id)}
                                 aria-label={`Delete ${set.exerciseName} set`}
-                                className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                className="min-h-[44px] min-w-[44px] -mr-2 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer shrink-0"
                               >
-                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
                               </button>
                             </div>
                           </div>
@@ -1216,11 +1224,6 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                               onChange={(e) => {
                                 const ex = fullExerciseOptions.find(x => x.id === e.target.value);
                                 if (!ex) return;
-                                const defaults = buildDefaultPrescriptionForSectionAndFocus(
-                                  ex,
-                                  rxSec,
-                                  currentCustomDay.focus
-                                );
                                 setCustomDays(days =>
                                   days.map(d =>
                                     d.id === currentCustomDay.id
@@ -1228,7 +1231,9 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                                           ...d,
                                           prescriptions: sortPrescriptionsBySection(
                                             d.prescriptions.map(p =>
-                                              p.id === rx.id ? { ...p, ...defaults } : p
+                                              p.id === rx.id
+                                                ? { ...p, exerciseId: ex.id, exerciseName: ex.name }
+                                                : p
                                             )
                                           )
                                         }

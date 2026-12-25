@@ -308,7 +308,7 @@ export function SundayRpeComplianceCard() {
                         type="button"
                         disabled={busyAction !== null}
                         onClick={() => setFine("paid")}
-                        className="px-2 py-1 rounded-md bg-secondary hover:bg-[#00b954]/20 text-[10px] font-bold text-foreground border border-border cursor-pointer"
+                        className="min-h-[44px] px-3 py-2 rounded-lg bg-secondary hover:bg-[#00b954]/20 text-[11px] font-bold text-foreground border border-border cursor-pointer touch-manipulation"
                       >
                         {tx("Mark Paid", "Pagada")}
                       </button>
@@ -318,7 +318,7 @@ export function SundayRpeComplianceCard() {
                         type="button"
                         disabled={busyAction !== null}
                         onClick={() => setFine("excused")}
-                        className="px-2 py-1 rounded-md bg-secondary hover:bg-secondary/80 text-[10px] font-semibold text-muted-foreground border border-border cursor-pointer"
+                        className="min-h-[44px] px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-[11px] font-semibold text-muted-foreground border border-border cursor-pointer touch-manipulation"
                       >
                         {tx("Excuse", "Eximir")}
                       </button>
@@ -328,7 +328,7 @@ export function SundayRpeComplianceCard() {
                         type="button"
                         disabled={busyAction !== null}
                         onClick={() => setFine("pending")}
-                        className="px-2 py-1 rounded-md bg-secondary hover:bg-destructive/15 text-[10px] font-semibold text-muted-foreground cursor-pointer"
+                        className="min-h-[44px] px-3 py-2 rounded-lg bg-secondary hover:bg-destructive/15 text-[11px] font-semibold text-muted-foreground cursor-pointer touch-manipulation"
                       >
                         {tx("Reopen", "Reabrir")}
                       </button>

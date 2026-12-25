@@ -1302,6 +1302,82 @@ export async function fetchProgramsFromPostgres(): Promise<Program[]> {
   return mapped;
 }
 
+function mapSavedProgramRow(
+  saved: typeof trainingPrograms.$inferSelect,
+  explicitFocus?: Program["focus"]
+): Program {
+  const savedDays = Array.isArray(saved.days) ? (saved.days as ProgramDay[]) : [];
+  return {
+    id: saved.id,
+    coachId: saved.coachId,
+    coachName: saved.coachName,
+    title: saved.title,
+    description: saved.description,
+    targetWeeks: saved.targetWeeks,
+    level:
+      saved.level === "beginner" || saved.level === "advanced"
+        ? saved.level
+        : "intermediate",
+    focus: explicitFocus ?? deriveProgramFocus(savedDays),
+    days: savedDays,
+  };
+}
+
+/**
+ * Insert-only program creation: returns null if the program ID already exists
+ * so callers can respond with 409 Conflict instead of silently overwriting.
+ */
+export async function insertProgramInPostgres(program: Program): Promise<Program | null> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+  const [saved] = await db
+    .insert(trainingPrograms)
+    .values({
+      id: program.id,
+      coachId: program.coachId,
+      coachName: program.coachName,
+      title: program.title,
+      description: program.description,
+      targetWeeks: program.targetWeeks,
+      level: program.level,
+      days: program.days,
+      updatedAt: new Date(),
+    })
+    .onConflictDoNothing({ target: trainingPrograms.id })
+    .returning();
+
+  if (!saved) return null;
+  await invalidateProgramsCache();
+  return mapSavedProgramRow(saved, program.focus);
+}
+
+/**
+ * Owner-scoped update: refuses to overwrite programs belonging to another coach.
+ */
+export async function updateProgramInPostgres(
+  program: Program,
+  coachId: string
+): Promise<Program | null> {
+  await ensureExtendedBackendSchema();
+  const db = getDb();
+  const [saved] = await db
+    .update(trainingPrograms)
+    .set({
+      title: program.title,
+      description: program.description,
+      targetWeeks: program.targetWeeks,
+      level: program.level,
+      days: program.days,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(trainingPrograms.id, program.id), eq(trainingPrograms.coachId, coachId)))
+    .returning();
+
+  if (!saved) return null;
+  await invalidateProgramsCache();
+  return mapSavedProgramRow(saved, program.focus);
+}
+
 export async function upsertProgramInPostgres(program: Program): Promise<Program> {
   await ensureExtendedBackendSchema();
   const db = getDb();
@@ -1332,30 +1408,21 @@ export async function upsertProgramInPostgres(program: Program): Promise<Program
     .returning();
 
   await invalidateProgramsCache();
-
-  const savedDays = Array.isArray(saved.days) ? (saved.days as ProgramDay[]) : [];
-  return {
-    id: saved.id,
-    coachId: saved.coachId,
-    coachName: saved.coachName,
-    title: saved.title,
-    description: saved.description,
-    targetWeeks: saved.targetWeeks,
-    level:
-      saved.level === "beginner" || saved.level === "advanced"
-        ? saved.level
-        : "intermediate",
-    focus: program.focus ?? deriveProgramFocus(savedDays),
-    days: savedDays,
-  };
+  return mapSavedProgramRow(saved, program.focus);
 }
 
-export async function deleteProgramFromPostgres(programId: string): Promise<boolean> {
+export async function deleteProgramFromPostgres(
+  programId: string,
+  coachId?: string
+): Promise<boolean> {
   await ensureExtendedBackendSchema();
   const db = getDb();
+  const whereClause = coachId
+    ? and(eq(trainingPrograms.id, programId), eq(trainingPrograms.coachId, coachId))
+    : eq(trainingPrograms.id, programId);
   const deleted = await db
     .delete(trainingPrograms)
-    .where(eq(trainingPrograms.id, programId))
+    .where(whereClause)
     .returning({ id: trainingPrograms.id });
   if (deleted.length > 0) {
     await invalidateProgramsCache();

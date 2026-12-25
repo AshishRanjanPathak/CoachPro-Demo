@@ -117,6 +117,48 @@ export function getWeekdayKeyForIsoDate(isoDate: string): WeekdayKey {
   return JS_DAY_TO_WEEKDAY[parsed.getUTCDay()] || "mon";
 }
 
+/**
+ * Counts consecutive scheduled training days completed walking backwards from today
+ * in Europe/Madrid time. Today is given grace if still unlogged before midnight;
+ * any missed past scheduled day resets the streak immediately.
+ */
+export function computeScheduledStreakDays(
+  completedDates: string[],
+  scheduledWeekdays: WeekdayKey[] | undefined,
+  todayIso: string = getMadridTodayIsoDate()
+): number {
+  const completedSet = new Set(
+    completedDates.map((d) => toCalendarDateIso(d)).filter(Boolean)
+  );
+  if (completedSet.size === 0 || !todayIso) return 0;
+
+  const activeSchedule = new Set<WeekdayKey>(
+    scheduledWeekdays && scheduledWeekdays.length > 0
+      ? scheduledWeekdays
+      : ALL_WEEKDAYS
+  );
+
+  let cursorMs = new Date(`${todayIso}T12:00:00Z`).getTime();
+  if (Number.isNaN(cursorMs)) return 0;
+
+  let streak = 0;
+  for (let i = 0; i < 366; i++) {
+    const cursorIso = new Date(cursorMs).toISOString().slice(0, 10);
+    const isToday = i === 0;
+    const isScheduled = activeSchedule.has(getWeekdayKeyForIsoDate(cursorIso));
+    const isDone = completedSet.has(cursorIso);
+
+    if (isDone) {
+      streak += 1;
+    } else if (isScheduled && !isToday) {
+      break;
+    }
+    cursorMs -= 86_400_000;
+  }
+
+  return streak;
+}
+
 export function filterSetsForDate(
   sets: WorkoutSet[] | undefined,
   dateIso: string = getMadridTodayIsoDate()

@@ -148,11 +148,7 @@ import {
   getTodayIsoDate,
 } from "../lib/coachSchedule";
 import {
-  DEFAULT_DEMO_PASSWORD,
   evaluatePasswordStrength,
-  verifyUserPassword,
-  changePasswordProtected,
-  clearCredentialsForTest,
   createInitialsAvatarDataUrl,
 } from "../lib/accountSecurity";
 import { offlineSyncManager } from "../lib/offlineSync";
@@ -484,7 +480,17 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
   const validProgramInput = createProgramInputSchema.safeParse({
     title: "12-Week Hypertrophy Block",
     weeksCount: 12,
-    isTemplate: true
+    isTemplate: true,
+    days: [
+      {
+        id: "day-1",
+        name: "Day 1: Full Body",
+        dayNumber: 1,
+        prescriptions: [
+          { exerciseId: "ex-1", exerciseName: "Barbell Back Squat", sets: 3, repTarget: "8-10" },
+        ],
+      },
+    ],
   });
   assert(validProgramInput.success === true, "createProgramInputSchema validates program creation");
 
@@ -859,8 +865,7 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Completed workouts clear unlogged reminders and show waiting banana reward reminder"
   );
 
-  // Test M: Protected Password Change, Salted Hash Verification & Lockout Protection
-  clearCredentialsForTest();
+  // Test M: Client Password Strength Helper & Zero Client-Side Password Hash Mirror (S3)
   assert(
     !evaluatePasswordStrength("short").meetsMinimum &&
       evaluatePasswordStrength("StrongPass9!").meetsMinimum &&
@@ -868,51 +873,15 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     "Password strength meter rejects weak passwords and validates strong mixed+symbol passwords"
   );
 
-  const validInitial = await verifyUserPassword("usr-coach-1", DEFAULT_DEMO_PASSWORD);
-  const invalidInitial = await verifyUserPassword("usr-coach-1", "wrongpass");
-  assert(
-    validInitial && !invalidInitial,
-    "Untouched account validates default demo credential and rejects invalid password"
+  const accountSecSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/accountSecurity.ts"),
+    "utf8"
   );
-
-  const wrongCurAttempt = await changePasswordProtected({
-    userId: "usr-coach-1",
-    currentPassword: "incorrect-current",
-    newPassword: "NewStrongPassword9!",
-    confirmPassword: "NewStrongPassword9!",
-  });
   assert(
-    !wrongCurAttempt.success && Boolean(wrongCurAttempt.error),
-    "Protected password change blocks update when current password is wrong"
-  );
-
-  // Test brute-force lockout after remaining 4 wrong attempts
-  let lockedOutRes = wrongCurAttempt;
-  for (let i = 0; i < 4; i++) {
-    lockedOutRes = await changePasswordProtected({
-      userId: "usr-coach-1",
-      currentPassword: "wrong-again",
-      newPassword: "NewStrongPassword9!",
-      confirmPassword: "NewStrongPassword9!",
-    });
-  }
-  assert(
-    !lockedOutRes.success && (lockedOutRes.lockedSecondsRemaining ?? 0) > 0,
-    "Repeated incorrect current password attempts enforce temporary lockout"
-  );
-
-  // Test clean password rotation on separate user & hash verification
-  const rotateRes = await changePasswordProtected({
-    userId: "usr-athlete-1",
-    currentPassword: DEFAULT_DEMO_PASSWORD,
-    newPassword: "NewStrongPassword9!",
-    confirmPassword: "NewStrongPassword9!",
-  });
-  const oldPwRejected = await verifyUserPassword("usr-athlete-1", DEFAULT_DEMO_PASSWORD);
-  const newPwAccepted = await verifyUserPassword("usr-athlete-1", "NewStrongPassword9!");
-  assert(
-    rotateRes.success && !oldPwRejected && newPwAccepted,
-    "Changing password stores salted hash, rejects old password, and validates new password"
+    !accountSecSrc.includes("password123") &&
+      !accountSecSrc.includes("coachpro_credentials_v1") &&
+      !accountSecSrc.includes("hashPasswordWithSalt"),
+    "Client accountSecurity module contains zero password hashes or hard-coded default passwords"
   );
 
   const initialsUri = createInitialsAvatarDataUrl("Emilio Pazos");
@@ -920,8 +889,6 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     initialsUri.startsWith("data:image/svg+xml") && initialsUri.includes("EP"),
     "Initials avatar generator builds clean monogram SVG URI"
   );
-
-  clearCredentialsForTest();
 
   // Test N: Bilingual EN/ES Reminders & Spanish Bonobo NLP
   const esReminders = getAthleteReminders({
@@ -3988,6 +3955,159 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
         profileSrc.includes("Switching from") &&
         profileSrc.includes("duplicateProgramWithNewIds"),
       "Program sections (Warm-up / Activation / Main Set), focus tags, safe cloning, history/PR exerciseId continuity, and zero XP/PR on warm-up/activation pass across schema, analytics, athlete views, and coach builder"
+    );
+  }
+
+  // 65. QA & Security Report Batch 1+2 Regression Checks (S1-S5, S8, F1-F3, F6-F7)
+  {
+    const { NextRequest } = await import("next/server");
+    const { withApiHandler, apiSuccess } = await import("../lib/api/handler");
+    const { createProgramInputSchema } = await import("../lib/schemas");
+    const { computeScheduledStreakDays } = await import("../lib/coachSchedule");
+    const { GET: getHealthRoute } = await import("../app/api/health/route");
+
+    // S2: Empty repTarget and empty days rejected; timed targets accepted
+    const emptyReps = createProgramInputSchema.safeParse({
+      title: "QA Bad Reps",
+      days: [
+        {
+          id: "d1",
+          name: "Day 1",
+          dayNumber: 1,
+          prescriptions: [
+            { exerciseId: "ex-1", exerciseName: "Back Squat", sets: 3, repTarget: "" },
+          ],
+        },
+      ],
+    });
+    const emptyDays = createProgramInputSchema.safeParse({
+      title: "QA No Days",
+      days: [],
+    });
+    const validTimed = createProgramInputSchema.safeParse({
+      title: "QA Valid Timed & Reps",
+      days: [
+        {
+          id: "d1",
+          name: "Day 1",
+          dayNumber: 1,
+          prescriptions: [
+            { exerciseId: "ex-1", exerciseName: "Barbell Back Squat", sets: 3, repTarget: "8-10" },
+            { exerciseId: "plank", exerciseName: "Forearm Plank", sets: 3, repTarget: "45s" },
+            { exerciseId: "bike", exerciseName: "Air Bike", sets: 1, repTarget: "15 min" },
+          ],
+        },
+      ],
+    });
+
+    // S4 & S5: Non-JSON Content-Type -> 415; malformed JSON -> 400 (never 500); cross-site -> 403
+    const echoJsonHandler = withApiHandler(async (req, { requestId, startTime }) => {
+      const body = await req.json();
+      return apiSuccess(body, requestId, startTime);
+    });
+    const textPlainRes = await echoJsonHandler(
+      new NextRequest("http://localhost:3000/api/programs", {
+        method: "PATCH",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ title: "x" }),
+      })
+    );
+    const badJsonRes = await echoJsonHandler(
+      new NextRequest("http://localhost:3000/api/programs", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: "not json",
+      })
+    );
+    const crossSiteRes = await echoJsonHandler(
+      new NextRequest("http://localhost:3000/api/programs", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Sec-Fetch-Site": "cross-site",
+        },
+        body: JSON.stringify({ title: "x" }),
+      })
+    );
+
+    // S8: Public /api/health omits version; next.config disables X-Powered-By
+    const healthRes = await getHealthRoute(
+      new NextRequest("http://localhost:3000/api/health", { method: "GET" })
+    );
+    const healthJson = await healthRes.json();
+    const nextCfgSrc = fs.readFileSync(path.join(process.cwd(), "next.config.ts"), "utf8");
+
+    // F3: Scheduled-day streak matches product rule (Mon-Sat, Dec 24 missed -> streak = 1)
+    const ashishDates = [
+      "2026-12-11",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-25",
+    ];
+    const monToSat = ["mon", "tue", "wed", "thu", "fri", "sat"] as const;
+    const brokenStreak = computeScheduledStreakDays(ashishDates, [...monToSat], "2026-12-25");
+    const intactStreakBeforeToday = computeScheduledStreakDays(
+      ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"],
+      [...monToSat],
+      "2026-12-25"
+    );
+
+    // S1, F1, F2, F6, F7 source guards
+    const programsRouteSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/api/programs/route.ts"),
+      "utf8"
+    );
+    const pgRepoSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/server/repositories/postgresDataRepository.ts"),
+      "utf8"
+    );
+    const builderSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/ProgramBuilder.tsx"),
+      "utf8"
+    );
+    const profileSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/AthleteProfileView.tsx"),
+      "utf8"
+    );
+    const analyticsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/IndividualProgressAnalytics.tsx"),
+      "utf8"
+    );
+    const rpeCardSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/SundayRpeComplianceCard.tsx"),
+      "utf8"
+    );
+
+    assert(
+      !emptyReps.success &&
+        !emptyDays.success &&
+        validTimed.success &&
+        textPlainRes.status === 415 &&
+        badJsonRes.status === 400 &&
+        crossSiteRes.status === 403 &&
+        healthJson?.data?.version === undefined &&
+        nextCfgSrc.includes("poweredByHeader: false") &&
+        brokenStreak === 1 &&
+        intactStreakBeforeToday === 7 &&
+        programsRouteSrc.includes("insertProgramInPostgres") &&
+        programsRouteSrc.includes("PROGRAM_ID_CONFLICT") &&
+        programsRouteSrc.includes("updateProgramInPostgres(program, session.userId)") &&
+        programsRouteSrc.includes("resolveCanonicalExerciseName") &&
+        programsRouteSrc.includes("deleteProgramFromPostgres(targetId, session.userId)") &&
+        pgRepoSrc.includes("onConflictDoNothing({ target: trainingPrograms.id })") &&
+        builderSrc.includes('exerciseId: "ex-6",\n          exerciseName: "Romanian Deadlift"') &&
+        builderSrc.includes('exerciseId: "ex-2",\n          exerciseName: "Barbell Bench Press"') &&
+        !builderSrc.includes('exerciseId: "ex-2",\n          exerciseName: "Romanian Deadlift"') &&
+        builderSrc.includes("{ ...p, exerciseId: ex.id, exerciseName: ex.name }") &&
+        profileSrc.includes("{ ...p, exerciseId: ex.id, exerciseName: ex.name }") &&
+        profileSrc.includes("overflow-x-auto overflow-y-hidden justify-start") &&
+        analyticsSrc.includes("flex-col sm:flex-row sm:items-center gap-2") &&
+        rpeCardSrc.includes('min-h-[44px] px-3 py-2'),
+      "QA & Security Batch 1+2 verified: S1 insert-only 409 & owner-scoped PATCH/DELETE, S2 rep/day bounds (allowing timed targets), S4 415 text/plain & cross-site block, S5 400 invalid JSON, S8 header/version hidden, F1 catalog-matched defaults & server canonical name, F2 swap preserves reps/load, F3 scheduled-day streak (Dec 24 missed -> 1), and F6/F7 mobile overflow & 44px tap targets"
     );
   }
 

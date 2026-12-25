@@ -12,11 +12,8 @@ import { resetDismissedRemindersForToday } from "@/lib/athleteReminders";
 import {
   CURATED_AVATAR_PRESETS,
   AccountPreferences,
-  changePasswordProtected,
   createInitialsAvatarDataUrl,
   evaluatePasswordStrength,
-  getCredentialMeta,
-  getPasswordLockoutSeconds,
   loadAccountPreferences,
   resizeProfileImageToDataUrl,
   saveAccountPreferences,
@@ -106,7 +103,6 @@ export function ProfileSettingsDialog({
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
   const [pwSubmitting, setPwSubmitting] = useState(false);
-  const [lockSeconds, setLockSeconds] = useState(0);
   const [pwUpdatedAt, setPwUpdatedAt] = useState<string | null>(null);
   const [sessionResetNotice, setSessionResetNotice] = useState(false);
 
@@ -150,10 +146,6 @@ export function ProfileSettingsDialog({
     setDeleteConfirmText("");
     setDeleteError(null);
     setDeleteSubmitting(false);
-
-    const meta = getCredentialMeta(currentUser.id);
-    setPwUpdatedAt(meta.updatedAt);
-    setLockSeconds(getPasswordLockoutSeconds(currentUser.id));
 
     setCompanionMode(loadCompanionState().mode);
     setIsDarkTheme(getStoredThemeIsDark());
@@ -204,14 +196,6 @@ export function ProfileSettingsDialog({
       setGdprPrefsSaving(false);
     }
   };
-
-  useEffect(() => {
-    if (lockSeconds <= 0) return;
-    const t = setInterval(() => {
-      setLockSeconds(getPasswordLockoutSeconds(currentUser.id));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [lockSeconds, currentUser.id]);
 
   const strength = evaluatePasswordStrength(newPassword);
   const strengthLabelLocalized =
@@ -289,15 +273,6 @@ export function ProfileSettingsDialog({
         setPwError(msg);
         return;
       }
-
-      // Sync client security metadata timestamp alongside server hash rotation
-      await changePasswordProtected({
-        userId: currentUser.id,
-        currentPassword,
-        newPassword,
-        confirmPassword,
-        signOutOtherSessions,
-      }).catch(() => undefined);
 
       setPwUpdatedAt(new Date().toISOString());
       setCurrentPassword("");
@@ -855,16 +830,16 @@ export function ProfileSettingsDialog({
                   <span className="text-[10px] text-muted-foreground">
                     {pwUpdatedAt
                       ? `${tx("Updated", "Actualizada")} ${new Date(pwUpdatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                      : tx("Default demo password active", "Contraseña demo por defecto activa")}
+                      : tx("Managed securely on server", "Gestionada de forma segura en el servidor")}
                   </span>
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={pwSubmitting || lockSeconds > 0}
-                    className="h-9 px-4 text-xs font-semibold"
+                    disabled={pwSubmitting}
+                    className="min-h-[44px] px-4 text-xs font-semibold"
                   >
-                    {lockSeconds > 0
-                      ? tx(`Locked (${lockSeconds}s)`, `Bloqueado (${lockSeconds}s)`)
+                    {pwSubmitting
+                      ? tx("Updating…", "Actualizando…")
                       : tx("Update Password", "Actualizar Contraseña")}
                   </Button>
                 </div>

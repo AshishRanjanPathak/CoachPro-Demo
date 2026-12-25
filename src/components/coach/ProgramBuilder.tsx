@@ -136,7 +136,7 @@ export function ProgramBuilder() {
         },
         {
           id: "rx-2",
-          exerciseId: "ex-2",
+          exerciseId: "ex-6",
           exerciseName: "Romanian Deadlift",
           sets: 3,
           repTarget: "8-10",
@@ -154,7 +154,7 @@ export function ProgramBuilder() {
       prescriptions: [
         {
           id: "rx-3",
-          exerciseId: "ex-3",
+          exerciseId: "ex-2",
           exerciseName: "Barbell Bench Press",
           sets: 4,
           repTarget: "6",
@@ -684,7 +684,7 @@ export function ProgramBuilder() {
               soundController.playPop();
               setActiveView("library");
             }}
-            className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 sm:flex-initial min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer ${
               activeView === "library"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
@@ -708,7 +708,7 @@ export function ProgramBuilder() {
               setEditingProgramId(null);
               setActiveView("create");
             }}
-            className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 sm:flex-initial min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-[background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer ${
               activeView === "create"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
@@ -1531,11 +1531,6 @@ export function ProgramBuilder() {
                                                 onChange={e => {
                                                   const ex = fullExerciseCatalog.find(x => x.id === e.target.value);
                                                   if (!ex) return;
-                                                  const defaults = buildDefaultPrescriptionForSectionAndFocus(
-                                                    ex,
-                                                    getPrescriptionSection(rx),
-                                                    currentDay.focus
-                                                  );
                                                   setDays(d =>
                                                     d.map(item =>
                                                       item.id === currentDay.id
@@ -1544,7 +1539,7 @@ export function ProgramBuilder() {
                                                             prescriptions: sortPrescriptionsBySection(
                                                               item.prescriptions.map(p =>
                                                                 p.id === rx.id
-                                                                  ? { ...p, ...defaults }
+                                                                  ? { ...p, exerciseId: ex.id, exerciseName: ex.name }
                                                                   : p
                                                               )
                                                             )
@@ -1809,7 +1804,7 @@ export function ProgramBuilder() {
                   setEditingProgramId(null);
                   setActiveView("library");
                 }}
-                className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                className="min-h-[44px] px-4 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 Cancel
               </Button>
@@ -2046,7 +2041,7 @@ export function ProgramBuilder() {
                 variant="outline"
                 size="sm"
                 onClick={() => setAssigningProgram(null)}
-                className="text-xs"
+                className="min-h-[44px] px-4 text-xs"
               >
                 Cancel
               </Button>
@@ -2056,7 +2051,7 @@ export function ProgramBuilder() {
                 variant="default"
                 size="sm"
                 onClick={handleConfirmAssignment}
-                className="text-xs font-bold gap-1.5 shadow-xs cursor-pointer min-h-[38px] px-4"
+                className="text-xs font-bold gap-1.5 shadow-xs cursor-pointer min-h-[44px] px-4"
               >
                 <Check className="w-4 h-4" />
                 <span>Confirm Assignment</span>
@@ -2088,7 +2083,7 @@ export function ProgramBuilder() {
               variant="outline"
               size="sm"
               onClick={() => setConfirmDeleteProg(null)}
-              className="text-xs"
+              className="min-h-[44px] px-4 text-xs"
             >
               Cancel
             </Button>
@@ -2097,7 +2092,7 @@ export function ProgramBuilder() {
               variant="destructive"
               size="sm"
               onClick={() => confirmDeleteProg && handleDeleteProgram(confirmDeleteProg)}
-              className="text-xs gap-1.5 font-bold cursor-pointer"
+              className="min-h-[44px] px-4 text-xs gap-1.5 font-bold cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Yes, Delete Program</span>
@@ -2322,7 +2317,7 @@ export function ProgramBuilder() {
                 setVisualPickerDayId(null);
                 setPickerTargetRxId(null);
               }}
-              className="h-9 px-4 text-xs font-bold cursor-pointer"
+              className="min-h-[44px] px-4 text-xs font-bold cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
               {pickerTargetRxId ? tx("Cancel", "Cancelar") : tx("Done Adding", "Listo")}
