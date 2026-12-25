@@ -382,7 +382,7 @@ export function WorkoutLessonRunner({
       const created = addWorkoutSets([buildSetRecord(nextSetNum)]);
 
       soundController.playChime();
-      const xpGain = 15;
+      const xpGain = 25;
       addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
       recordGrantedXpForSets(created, xpGain);
       setSessionXpEarned((p) => p + xpGain);
@@ -459,7 +459,7 @@ export function WorkoutLessonRunner({
       );
 
       const created = addWorkoutSets(batch);
-      const xpGain = remaining * 12;
+      const xpGain = remaining * 25;
       addCompanionXp(xpGain, `Logged ${remaining} sets for ${currentRx.exerciseName}`);
       recordGrantedXpForSets(created, xpGain);
       setSessionXpEarned((p) => p + xpGain);

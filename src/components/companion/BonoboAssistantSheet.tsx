@@ -483,7 +483,7 @@ export function BonoboAssistantSheet({ onClose }: { onClose?: () => void }) {
     const createdIds = addWorkoutSets(setsToCreate);
 
     if (companion.mode === "gamified") {
-      const xpGain = setsToCreate.length * 10;
+      const xpGain = setsToCreate.length * 25;
       addCompanionXp(xpGain, "Completed workout sets");
       recordGrantedXpForSets(createdIds, xpGain);
     }

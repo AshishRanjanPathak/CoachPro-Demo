@@ -103,8 +103,9 @@ export function DailyMicroWin() {
 
     const createdIds = addWorkoutSets(setsToLog);
     setWorkoutLogged(true);
-    addCompanionXp(40, "1-Tap Workout Completed");
-    recordGrantedXpForSets(createdIds, 40);
+    const totalXp = Math.min(12, setsToLog.length) * 25;
+    addCompanionXp(totalXp, "1-Tap Workout Completed");
+    recordGrantedXpForSets(createdIds, totalXp);
   };
 
   return (
@@ -194,7 +195,7 @@ export function DailyMicroWin() {
             <CheckCircle2 className="h-4 w-4 text-success shrink-0 ml-2" />
           ) : (
             <span className="text-[11px] font-mono text-success tabular-nums shrink-0 ml-2">
-              +40 XP
+              +{Math.min(12, prescriptionCount) * 25} XP
             </span>
           )}
         </button>
