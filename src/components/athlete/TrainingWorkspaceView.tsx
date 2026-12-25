@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
+import { isXpEligibleSet } from "@/lib/programSections";
 import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import {
@@ -47,7 +48,7 @@ export function TrainingWorkspaceView() {
 
   const { session, program, prescriptions, plannedSets: totalPrescribedSets, isRestDay } = resolveActiveSessionContext(state);
 
-  const completedSetsCount = session.sets.length;
+  const completedSetsCount = session.sets.filter(isXpEligibleSet).length;
   const isCompleted = !isRestDay && (session.status === "completed" || (completedSetsCount >= totalPrescribedSets && totalPrescribedSets > 0));
   const progressPercent = totalPrescribedSets > 0 ? Math.min(100, Math.round((completedSetsCount / totalPrescribedSets) * 100)) : 0;
 

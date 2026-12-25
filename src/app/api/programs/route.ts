@@ -12,6 +12,7 @@ import {
   fetchProgramsFromPostgres,
   upsertProgramInPostgres,
 } from "@/lib/server/repositories/postgresDataRepository";
+import { deriveProgramFocus, sortPrescriptionsBySection } from "@/lib/programSections";
 import { INITIAL_ATHLETES, INITIAL_PROGRAMS } from "@/lib/server/seedCatalog";
 import { localBackendAdapter } from "@/services/localBackendAdapter";
 import type { Program, ProgramDay, User, WeekdayKey } from "@/types";
@@ -26,22 +27,26 @@ function mapValidatedToProgram(
     id: d.id || `day-${progId}-${dIdx + 1}`,
     name: d.name,
     dayNumber: d.dayNumber,
+    focus: d.focus,
     weekdays:
       d.weekdays && d.weekdays.length > 0
         ? (d.weekdays as WeekdayKey[])
         : undefined,
-    prescriptions: d.prescriptions.map((rx, rIdx) => ({
-      id: rx.id || `rx-${progId}-${dIdx + 1}-${rIdx + 1}`,
-      exerciseId: rx.exerciseId,
-      exerciseName: rx.exerciseName,
-      sets: rx.sets,
-      repTarget: String(rx.repTarget),
-      targetLoadKg: rx.targetLoadKg,
-      targetRpe: rx.targetRpe,
-      targetDurationMinutes: rx.targetDurationMinutes,
-      restSeconds: rx.restSeconds ?? 90,
-      notes: rx.notes,
-    })),
+    prescriptions: sortPrescriptionsBySection(
+      d.prescriptions.map((rx, rIdx) => ({
+        id: rx.id || `rx-${progId}-${dIdx + 1}-${rIdx + 1}`,
+        exerciseId: rx.exerciseId,
+        exerciseName: rx.exerciseName,
+        section: rx.section,
+        sets: rx.sets,
+        repTarget: String(rx.repTarget),
+        targetLoadKg: rx.targetLoadKg,
+        targetRpe: rx.targetRpe,
+        targetDurationMinutes: rx.targetDurationMinutes,
+        restSeconds: rx.restSeconds ?? 90,
+        notes: rx.notes,
+      }))
+    ),
   }));
 
   return {
@@ -52,6 +57,7 @@ function mapValidatedToProgram(
     coachName: session.name,
     targetWeeks: validated.targetWeeks ?? 4,
     level: validated.level,
+    focus: validated.focus ?? deriveProgramFocus(days),
     days,
   };
 }

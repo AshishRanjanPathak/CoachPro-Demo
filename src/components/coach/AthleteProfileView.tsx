@@ -1,14 +1,25 @@
 "use client";
 
 import React, { useState } from "react";
-import { AthleteProfile, Program, ProgramDay, ExercisePrescription, WeekdayKey } from "@/types";
+import { AthleteProfile, Program, ProgramDay, ExercisePrescription, WeekdayKey, ProgramFocus, ProgramSection } from "@/types";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext, resolveHistorySets } from "@/lib/store";
 import { ALL_WEEKDAYS, extractProgramWeekdays, getWeekdayLabel, toCalendarDateIso } from "@/lib/coachSchedule";
 import {
+  PROGRAM_SECTIONS,
+  PROGRAM_SECTION_META,
+  PROGRAM_FOCUS_OPTIONS,
+  getProgramFocusMeta,
+  deriveProgramFocus,
+  getPrescriptionSection,
+  sortPrescriptionsBySection,
+  groupPrescriptionsBySection,
+  buildDefaultPrescriptionForSectionAndFocus,
+  duplicateProgramWithNewIds,
+} from "@/lib/programSections";
+import {
   getExerciseIndex,
   resolveExerciseMeta,
-  buildDefaultPrescriptionForExercise,
   exerciseUsesLoad,
   formatPrescriptionTarget,
 } from "@/lib/exercises";
@@ -69,6 +80,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
   const [customDays, setCustomDays] = useState<ProgramDay[]>([]);
   const [activeCustomDayId, setActiveCustomDayId] = useState<string>("");
   const [customSuccessNotice, setCustomSuccessNotice] = useState<string | null>(null);
+  const [pendingSwitchProgramId, setPendingSwitchProgramId] = useState<string>("");
 
   const program = state.programs.find(p => p.id === athlete.assignedProgramId);
   const notes = state.notes.filter(n => n.athleteId === athlete.id);
@@ -82,7 +94,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     setCustomLevel(assignedProg.level);
     const editableDays: ProgramDay[] = assignedProg.days.map((d) => ({
       ...d,
-      prescriptions: d.prescriptions.map((rx) => ({ ...rx })),
+      prescriptions: sortPrescriptionsBySection(d.prescriptions).map((rx) => ({ ...rx })),
     }));
     setCustomDays(editableDays);
     if (editableDays.length > 0) setActiveCustomDayId(editableDays[0].id);
@@ -93,20 +105,16 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     soundController.playPop();
     setEditingProgramId(null);
     if (baseProgram) {
-      setCustomTitle(`${athlete.name} - ${baseProgram.title}`);
-      setCustomDescription(`Tailored for ${athlete.trainingGoal}. Adapted from ${baseProgram.title}.`);
-      setCustomWeeks(baseProgram.targetWeeks);
-      setCustomLevel(baseProgram.level);
-      const clonedDays: ProgramDay[] = baseProgram.days.map((d, dIdx) => ({
-        ...d,
-        id: `cday-${Date.now()}-${dIdx}`,
-        prescriptions: d.prescriptions.map((rx, rIdx) => ({
-          ...rx,
-          id: `crx-${Date.now()}-${dIdx}-${rIdx}`
-        }))
-      }));
-      setCustomDays(clonedDays);
-      if (clonedDays.length > 0) setActiveCustomDayId(clonedDays[0].id);
+      const cloned = duplicateProgramWithNewIds(baseProgram, {
+        title: `${athlete.name} - ${baseProgram.title}`,
+        description: `Tailored for ${athlete.trainingGoal}. Adapted from ${baseProgram.title}.`,
+      });
+      setCustomTitle(cloned.title);
+      setCustomDescription(cloned.description);
+      setCustomWeeks(cloned.targetWeeks);
+      setCustomLevel(cloned.level);
+      setCustomDays(cloned.days);
+      if (cloned.days.length > 0) setActiveCustomDayId(cloned.days[0].id);
     } else {
       setCustomTitle(`${athlete.name} - Custom Block`);
       setCustomDescription(`Tailored for ${athlete.trainingGoal}.`);
@@ -176,10 +184,15 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     });
   };
 
-  const handleAddRxToCustomDay = (dayId: string) => {
+  const handleAddRxToCustomDay = (dayId: string, section: ProgramSection = "main") => {
     soundController.playPop();
     const defEx = state.exercises[0];
-    const defaults = buildDefaultPrescriptionForExercise(defEx);
+    const targetDay = customDays.find((d) => d.id === dayId);
+    const defaults = buildDefaultPrescriptionForSectionAndFocus(
+      defEx,
+      section,
+      targetDay?.focus
+    );
     setCustomDays(prev =>
       prev.map(d => {
         if (d.id === dayId) {
@@ -187,7 +200,7 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
             id: `crx-${Date.now()}`,
             ...defaults,
           };
-          return { ...d, prescriptions: [...d.prescriptions, newRx] };
+          return { ...d, prescriptions: sortPrescriptionsBySection([...d.prescriptions, newRx]) };
         }
         return d;
       })
@@ -210,6 +223,10 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     e.preventDefault();
     if (!customTitle.trim()) return;
 
+    const normalizedDays = customDays.map((d) => ({
+      ...d,
+      prescriptions: sortPrescriptionsBySection(d.prescriptions),
+    }));
     const targetProg: Program = {
       id: editingProgramId || `prog-custom-${Date.now()}`,
       title: customTitle.trim(),
@@ -218,8 +235,10 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
       coachName: currentUser.name,
       targetWeeks: customWeeks,
       level: customLevel,
-      days: customDays
+      focus: deriveProgramFocus(normalizedDays),
+      days: normalizedDays
     };
+    const previousTitle = program?.title;
     const programWeekdays = extractProgramWeekdays(targetProg);
 
     if (editingProgramId) {
@@ -239,7 +258,9 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
     setCustomSuccessNotice(
       editingProgramId
         ? `Updated "${targetProg.title}"! ${athlete.name}'s daily exercises now match the updated plan.`
-        : `Custom program "${targetProg.title}" successfully created and assigned to ${athlete.name}!`
+        : previousTitle
+          ? `Switched from "${previousTitle}" → "${targetProg.title}". Workout history, PRs & XP kept intact!`
+          : `Custom program "${targetProg.title}" successfully created and assigned to ${athlete.name}!`
     );
     setTimeout(() => setCustomSuccessNotice(null), 4000);
   };
@@ -564,9 +585,18 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
               <CardHeader className="pb-3 border-b border-border/40">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <CardTitle className="text-base font-bold">{program.title}</CardTitle>
                       <Badge variant="secondary" className="capitalize text-[10px]">{program.level}</Badge>
+                      {(() => {
+                        const pFocus = getProgramFocusMeta(program.focus ?? deriveProgramFocus(program.days));
+                        if (!pFocus) return null;
+                        return (
+                          <Badge variant="outline" className={`text-[10px] ${pFocus.badgeClass}`}>
+                            {locale === "es" ? pFocus.labelEs : pFocus.labelEn}
+                          </Badge>
+                        );
+                      })()}
                     </div>
                     <CardDescription className="text-xs mt-0.5">{program.description}</CardDescription>
                   </div>
@@ -624,6 +654,81 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                     </Button>
                   </div>
                 </div>
+
+                {state.programs.filter((p) => p.id !== program.id).length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        {locale === "es" ? "Cambiar plan:" : "Switch plan:"}
+                      </span>
+                      <select
+                        aria-label="Switch assigned program"
+                        value={pendingSwitchProgramId}
+                        onChange={(e) => setPendingSwitchProgramId(e.target.value)}
+                        className="text-xs bg-secondary border border-border rounded-lg px-2.5 py-1.5 text-foreground font-medium cursor-pointer"
+                      >
+                        <option value="">
+                          {locale === "es" ? "Elegir otro programa…" : "Select another program…"}
+                        </option>
+                        {state.programs
+                          .filter((p) => p.id !== program.id)
+                          .map((p) => {
+                            const fMeta = getProgramFocusMeta(p.focus ?? deriveProgramFocus(p.days));
+                            return (
+                              <option key={p.id} value={p.id}>
+                                {p.title}{fMeta ? ` (${locale === "es" ? fMeta.labelEs : fMeta.labelEn})` : ""}
+                              </option>
+                            );
+                          })}
+                      </select>
+                    </div>
+                    {pendingSwitchProgramId && (() => {
+                      const nextProg = state.programs.find((p) => p.id === pendingSwitchProgramId);
+                      if (!nextProg) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] px-2.5 py-1.5 rounded-lg border border-brand/30 bg-brand/10">
+                          <span className="text-foreground font-medium">
+                            {locale === "es"
+                              ? `Cambiar de "${program.title}" → "${nextProg.title}" (historial, PRs y XP conservados)`
+                              : `Switching from "${program.title}" → "${nextProg.title}" (history, PRs & XP kept)`}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 px-2.5 text-[11px] font-bold cursor-pointer"
+                            onClick={() => {
+                              const progDays = extractProgramWeekdays(nextProg);
+                              updateAthleteProfile(athlete.id, {
+                                assignedProgramId: nextProg.id,
+                                assignedProgramTitle: nextProg.title,
+                                ...(progDays.length > 0 ? { scheduledWeekdays: progDays } : {}),
+                              });
+                              soundController.playLevelUp();
+                              setPendingSwitchProgramId("");
+                              setCustomSuccessNotice(
+                                locale === "es"
+                                  ? `Cambiado de "${program.title}" → "${nextProg.title}". Historial, PRs y XP conservados.`
+                                  : `Switched from "${program.title}" → "${nextProg.title}". Workout history, PRs & XP kept intact!`
+                              );
+                              setTimeout(() => setCustomSuccessNotice(null), 4500);
+                            }}
+                          >
+                            {locale === "es" ? "Confirmar" : "Confirm"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] cursor-pointer"
+                            onClick={() => setPendingSwitchProgramId("")}
+                          >
+                            {locale === "es" ? "Cancelar" : "Cancel"}
+                          </Button>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
               </CardHeader>
               <CardContent className="space-y-4 pt-4">
                 {/* Per-Athlete Weekly Schedule Toggle (persisted to Postgres dias_sesion) */}
@@ -667,32 +772,64 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                   </div>
                 </div>
 
-                {program.days.map((day) => (
-                  <div key={day.id} className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">{day.name}</h4>
-                      {day.weekdays && day.weekdays.length > 0 && (
-                        <span className="text-[10px] font-mono text-muted-foreground">
-                          {day.weekdays.map((wd) => getWeekdayLabel(wd, locale, "short")).join(" · ")}
-                        </span>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      {day.prescriptions.map((rx) => (
-                        <div key={rx.id} className="flex justify-between items-center text-xs p-2 rounded-lg bg-card border border-border">
-                          <span className="font-medium text-foreground">{rx.exerciseName}</span>
-                          <span className="text-muted-foreground font-mono">
-                            {formatPrescriptionTarget(
-                              rx,
-                              resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
-                              locale
-                            )}
-                          </span>
+                {program.days.map((day) => {
+                  const dayFocus = getProgramFocusMeta(day.focus);
+                  const hasSections = day.prescriptions.some(
+                    (rx) => getPrescriptionSection(rx) !== "main"
+                  );
+                  const grouped = groupPrescriptionsBySection(day.prescriptions);
+                  return (
+                    <div key={day.id} className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">{day.name}</h4>
+                          {dayFocus && (
+                            <Badge variant="outline" className={`text-[10px] py-0 px-1.5 ${dayFocus.badgeClass}`}>
+                              {locale === "es" ? dayFocus.labelEs : dayFocus.labelEn}
+                            </Badge>
+                          )}
                         </div>
-                      ))}
+                        {day.weekdays && day.weekdays.length > 0 && (
+                          <span className="text-[10px] font-mono text-muted-foreground">
+                            {day.weekdays.map((wd) => getWeekdayLabel(wd, locale, "short")).join(" · ")}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        {PROGRAM_SECTIONS.map((sec) => {
+                          const items = grouped[sec];
+                          if (items.length === 0) return null;
+                          const secMeta = PROGRAM_SECTION_META[sec];
+                          return (
+                            <div key={sec} className="space-y-1">
+                              {hasSections && (
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider ${secMeta.badgeClass}`}
+                                >
+                                  {locale === "es" ? secMeta.labelEs : secMeta.labelEn}
+                                </span>
+                              )}
+                              <div className="space-y-1.5">
+                                {items.map(({ rx }) => (
+                                  <div key={rx.id} className="flex justify-between items-center text-xs p-2 rounded-lg bg-card border border-border">
+                                    <span className="font-medium text-foreground">{rx.exerciseName}</span>
+                                    <span className="text-muted-foreground font-mono">
+                                      {formatPrescriptionTarget(
+                                        rx,
+                                        resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                                        locale
+                                      )}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
           ) : (
@@ -996,39 +1133,110 @@ export function AthleteProfileView({ athlete: athleteProp, onBack }: AthleteProf
                       })}
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mr-1">
+                        {locale === "es" ? "Enfoque:" : "Focus:"}
+                      </span>
+                      {PROGRAM_FOCUS_OPTIONS.map((opt) => {
+                        const active = currentCustomDay.focus === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              soundController.playPop();
+                              setCustomDays((prev) =>
+                                prev.map((d) =>
+                                  d.id === currentCustomDay.id
+                                    ? { ...d, focus: active ? undefined : (opt.id as ProgramFocus) }
+                                    : d
+                                )
+                              );
+                            }}
+                            className={`px-2 py-1 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
+                              active
+                                ? opt.badgeClass
+                                : "bg-card text-muted-foreground border-border hover:text-foreground"
+                            }`}
+                          >
+                            {locale === "es" ? opt.labelEs : opt.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     {/* Prescriptions List */}
                     <div className="space-y-2">
-                      {currentCustomDay.prescriptions.map((rx) => {
+                      {sortPrescriptionsBySection(currentCustomDay.prescriptions).map((rx) => {
                         const rxMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
                         const rxTm = rxMeta?.trackingMethod || "weight_reps";
                         const rxUsesLoad = exerciseUsesLoad(rxMeta);
+                        const rxSec = getPrescriptionSection(rx);
+                        const rxSecMeta = PROGRAM_SECTION_META[rxSec];
 
                         return (
                         <div
                           key={rx.id}
                           className="p-2.5 rounded-lg border border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                         >
-                          <div className="flex-1 min-w-0">
+                          <div className="flex-1 min-w-0 flex items-center gap-1.5">
                             <select
-                              value={rx.exerciseId}
+                              aria-label={`Section for ${rx.exerciseName}`}
+                              value={rxSec}
                               onChange={(e) => {
-                                const ex = fullExerciseOptions.find(x => x.id === e.target.value);
-                                if (!ex) return;
-                                const defaults = buildDefaultPrescriptionForExercise(ex);
+                                const nextSec = e.target.value as ProgramSection;
                                 setCustomDays(days =>
                                   days.map(d =>
                                     d.id === currentCustomDay.id
                                       ? {
                                           ...d,
-                                          prescriptions: d.prescriptions.map(p =>
-                                            p.id === rx.id ? { ...p, ...defaults } : p
+                                          prescriptions: sortPrescriptionsBySection(
+                                            d.prescriptions.map(p =>
+                                              p.id === rx.id ? { ...p, section: nextSec } : p
+                                            )
                                           )
                                         }
                                       : d
                                   )
                                 );
                               }}
-                              className="text-xs font-semibold bg-secondary text-foreground border border-border rounded-md px-2 py-1 w-full truncate"
+                              className={`text-[10px] font-bold border rounded-md px-1.5 py-1 cursor-pointer shrink-0 ${rxSecMeta.badgeClass}`}
+                            >
+                              {PROGRAM_SECTIONS.map((optSec) => (
+                                <option key={optSec} value={optSec} className="bg-card text-foreground">
+                                  {locale === "es"
+                                    ? PROGRAM_SECTION_META[optSec].shortEs
+                                    : PROGRAM_SECTION_META[optSec].shortEn}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={rx.exerciseId}
+                              onChange={(e) => {
+                                const ex = fullExerciseOptions.find(x => x.id === e.target.value);
+                                if (!ex) return;
+                                const defaults = buildDefaultPrescriptionForSectionAndFocus(
+                                  ex,
+                                  rxSec,
+                                  currentCustomDay.focus
+                                );
+                                setCustomDays(days =>
+                                  days.map(d =>
+                                    d.id === currentCustomDay.id
+                                      ? {
+                                          ...d,
+                                          prescriptions: sortPrescriptionsBySection(
+                                            d.prescriptions.map(p =>
+                                              p.id === rx.id ? { ...p, ...defaults } : p
+                                            )
+                                          )
+                                        }
+                                      : d
+                                  )
+                                );
+                              }}
+                              className="text-xs font-semibold bg-secondary text-foreground border border-border rounded-md px-2 py-1 flex-1 min-w-0 truncate"
                             >
                               {fullExerciseOptions.slice(0, 120).map(ex => (
                                 <option key={ex.id} value={ex.id}>{ex.name}</option>

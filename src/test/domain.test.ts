@@ -3632,6 +3632,365 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     }
   }
 
+  // 64. Program Sections (Warm-up / Activation / Main Set), Focus Tags, Safe Switching & XP/PR Guards
+  {
+    const {
+      deriveProgramFocus,
+      getPrescriptionSection,
+      isMainSetPrescription,
+      getMainSetPrescriptions,
+      sortPrescriptionsBySection,
+      groupPrescriptionsBySection,
+      encodeSetSectionInNotes,
+      extractSetSectionFromNotes,
+      stripSectionMarkerFromNotes,
+      resolveSetSection,
+      isXpEligibleSet,
+      isPrEligibleSet,
+      getExerciseIdentityKey,
+      buildDefaultPrescriptionForSectionAndFocus,
+      duplicateProgramWithNewIds,
+    } = await import("../lib/programSections");
+    const { createProgramInputSchema } = await import("../lib/schemas");
+    const {
+      computeQualifyingWorkoutDates,
+      buildPersonalRecordsFromSets,
+    } = await import("../lib/workoutAnalytics");
+    const { resolveActiveSessionContext } = await import("../lib/store");
+
+    // 1. Legacy compatibility: missing section defaults strictly to "main"
+    const legacyRx = {
+      id: "rx-legacy-1",
+      exerciseId: "ex-1",
+      exerciseName: "Barbell Back Squat",
+      sets: 3,
+      repTarget: "5",
+      targetLoadKg: 100,
+      restSeconds: 120,
+      section: undefined,
+    };
+    const legacyMainCheck =
+      getPrescriptionSection(legacyRx) === "main" &&
+      isMainSetPrescription(legacyRx) &&
+      getMainSetPrescriptions([legacyRx]).length === 1;
+
+    // 2. Zod schema & stable sorting: warmup -> activation -> main
+    const mixedInput = {
+      title: "Hybrid Hypertrophy & HIIT Block",
+      description: "Three-block session",
+      targetWeeks: 6,
+      level: "intermediate",
+      focus: "mixed",
+      days: [
+        {
+          id: "d1",
+          name: "Day 1: Lower Hypertrophy",
+          dayNumber: 1,
+          focus: "hypertrophy",
+          prescriptions: [
+            {
+              id: "r-main",
+              exerciseId: "ex-squat",
+              exerciseName: "Back Squat",
+              sets: 3,
+              repTarget: "10-12",
+              targetLoadKg: 80,
+              section: "main",
+            },
+            {
+              id: "r-act",
+              exerciseId: "ex-glute",
+              exerciseName: "Glute Bridge",
+              sets: 2,
+              repTarget: "12",
+              section: "activation",
+            },
+            {
+              id: "r-wu",
+              exerciseId: "ex-bike",
+              exerciseName: "Air Bike",
+              sets: 2,
+              repTarget: "30s",
+              section: "warmup",
+            },
+          ],
+        },
+        {
+          id: "d2",
+          name: "Day 2: HIIT Conditioning",
+          dayNumber: 2,
+          focus: "hiit",
+          prescriptions: [
+            {
+              id: "r-hiit",
+              exerciseId: "ex-sled",
+              exerciseName: "Sled Push",
+              sets: 4,
+              repTarget: "40s",
+              section: "main",
+            },
+          ],
+        },
+      ],
+    };
+    const parsedMixed = createProgramInputSchema.safeParse(mixedInput);
+    const sorted = sortPrescriptionsBySection(mixedInput.days[0].prescriptions as any);
+    const grouped = groupPrescriptionsBySection(mixedInput.days[0].prescriptions as any);
+    const derivedMixed = deriveProgramFocus(mixedInput.days as any);
+    const derivedSingle = deriveProgramFocus([mixedInput.days[0] as any]);
+
+    // 3. Smart section/focus defaults (no bogus 60kg on warm-up or activation)
+    const squatMeta = {
+      id: "ex-squat",
+      name: "Barbell Back Squat",
+      category: "barbell" as const,
+      trackingMethod: "weight_reps" as const,
+    };
+    const wuDef = buildDefaultPrescriptionForSectionAndFocus(squatMeta, "warmup", "strength");
+    const actDef = buildDefaultPrescriptionForSectionAndFocus(squatMeta, "activation", "hypertrophy");
+    const strDef = buildDefaultPrescriptionForSectionAndFocus(squatMeta, "main", "strength");
+    const hypDef = buildDefaultPrescriptionForSectionAndFocus(squatMeta, "main", "hypertrophy");
+    const hiitDef = buildDefaultPrescriptionForSectionAndFocus(
+      { id: "ex-bw", name: "Burpee", category: "bodyweight", trackingMethod: "bodyweight_reps" },
+      "main",
+      "hiit"
+    );
+
+    // 4. Safe deep duplication (no shared IDs, zero source mutation)
+    const sourceProg = {
+      id: "prog-src",
+      title: "Base Strength",
+      description: "Original",
+      coachId: "usr-coach-1",
+      coachName: "Coach",
+      targetWeeks: 4,
+      level: "intermediate" as const,
+      focus: "strength" as const,
+      days: [
+        {
+          id: "d-src-1",
+          name: "Day 1",
+          dayNumber: 1,
+          weekdays: ["mon" as const],
+          focus: "strength" as const,
+          prescriptions: [
+            { ...legacyRx, id: "rx-src-1", section: "main" as const },
+            { id: "rx-src-2", exerciseId: "ex-wu", exerciseName: "Band Pull", sets: 2, repTarget: "12", restSeconds: 30, section: "warmup" as const },
+          ],
+        },
+      ],
+    };
+    const dupProg = duplicateProgramWithNewIds(sourceProg, { title: "Cloned Variant" });
+    dupProg.days[0].name = "MUTATED DAY";
+    dupProg.days[0].weekdays?.push("fri");
+    dupProg.days[0].prescriptions[0].exerciseName = "MUTATED EX";
+    const noSharedIds =
+      dupProg.id !== sourceProg.id &&
+      dupProg.days[0].id !== sourceProg.days[0].id &&
+      dupProg.days[0].prescriptions.every(
+        (rx) => !sourceProg.days[0].prescriptions.some((orig) => orig.id === rx.id)
+      );
+    const sourceUnmutated =
+      sourceProg.days[0].name === "Day 1" &&
+      sourceProg.days[0].weekdays?.length === 1 &&
+      sourceProg.days[0].prescriptions[0].exerciseName === "Barbell Back Squat";
+
+    // 5. Notes marker round-trip & XP / PR eligibility rules (Quick Log undefined stays eligible)
+    const encodedWu = encodeSetSectionInNotes("Light spin", "warmup");
+    const encodedAct = encodeSetSectionInNotes(undefined, "activation");
+    const encodedMain = encodeSetSectionInNotes("[section:warmup] Heavy squat", "main");
+    const markerOk =
+      extractSetSectionFromNotes(encodedWu) === "warmup" &&
+      stripSectionMarkerFromNotes(encodedWu) === "Light spin" &&
+      extractSetSectionFromNotes(encodedAct) === "activation" &&
+      stripSectionMarkerFromNotes(encodedAct) === "" &&
+      extractSetSectionFromNotes(encodedMain) === undefined &&
+      encodedMain === "Heavy squat" &&
+      resolveSetSection({ notes: encodedWu }) === "warmup" &&
+      !isXpEligibleSet({ section: "warmup" }) &&
+      !isXpEligibleSet({ section: "activation" }) &&
+      !isXpEligibleSet({ notes: encodedWu }) &&
+      isXpEligibleSet({ section: "main" }) &&
+      isXpEligibleSet({}) &&
+      !isPrEligibleSet({ section: "warmup" }) &&
+      !isPrEligibleSet({ section: "activation" }) &&
+      isPrEligibleSet({ section: "main" }) &&
+      isPrEligibleSet({});
+
+    // 6. Qualifying dates & PR identity continuity across renamed exercises + warm-up exclusion
+    const sampleSets = [
+      {
+        id: "s-wu",
+        exerciseId: "ex-sq",
+        exerciseName: "Barbell Back Squat",
+        setNumber: 1,
+        completedWeightKg: 200,
+        completedReps: 5,
+        rpe: 4,
+        section: "warmup" as const,
+        completedAt: "2026-12-20T10:00:00Z",
+      },
+      {
+        id: "s-act",
+        exerciseId: "ex-sq",
+        exerciseName: "Barbell Back Squat",
+        setNumber: 2,
+        completedWeightKg: 180,
+        completedReps: 5,
+        rpe: 5,
+        notes: encodedAct,
+        completedAt: "2026-12-20T10:05:00Z",
+      },
+      {
+        id: "s-m1",
+        exerciseId: "ex-sq",
+        exerciseName: "Barbell Back Squat",
+        setNumber: 1,
+        completedWeightKg: 100,
+        completedReps: 5,
+        rpe: 8,
+        section: "main" as const,
+        completedAt: "2026-12-21T10:00:00Z",
+      },
+      {
+        id: "s-m2",
+        exerciseId: "ex-sq",
+        exerciseName: "Back Squat (Hypertrophy Variant)",
+        setNumber: 1,
+        completedWeightKg: 110,
+        completedReps: 5,
+        rpe: 8,
+        section: "main" as const,
+        completedAt: "2026-12-23T10:00:00Z",
+      },
+    ];
+    const qualifyingDates = computeQualifyingWorkoutDates(sampleSets, 1);
+    const qualifyingStrict = computeQualifyingWorkoutDates([
+      sampleSets[0],
+      { ...sampleSets[0], id: "s-wu2", setNumber: 2 },
+      { ...sampleSets[0], id: "s-wu3", setNumber: 3 },
+      sampleSets[2],
+      { ...sampleSets[2], id: "s-m1b", setNumber: 2 },
+      { ...sampleSets[2], id: "s-m1c", setNumber: 3 },
+    ]);
+    const prs = buildPersonalRecordsFromSets(sampleSets);
+    const idKeyOk =
+      getExerciseIdentityKey({ exerciseId: "ex-sq", exerciseName: "Old Name" }) ===
+        getExerciseIdentityKey({ exerciseId: "ex-sq", exerciseName: "New Name" }) &&
+      getExerciseIdentityKey({ exerciseId: "custom-123", exerciseName: "Nordic Curl" }) ===
+        "name:nordic curl";
+
+    // 7. resolveActiveSessionContext counts Main Set only for plannedSets & completion
+    const scheduledProg = {
+      ...sourceProg,
+      days: [
+        {
+          ...sourceProg.days[0],
+          weekdays: ["mon" as const, "tue" as const, "wed" as const, "thu" as const, "fri" as const, "sat" as const, "sun" as const],
+        },
+      ],
+    };
+    const fakeState = {
+      currentRole: "athlete" as const,
+      users: [],
+      athletes: [
+        {
+          ...INITIAL_ATHLETES[0],
+          id: "ath-t",
+          assignedProgramId: scheduledProg.id,
+          scheduledWeekdays: ["mon" as const, "tue" as const, "wed" as const, "thu" as const, "fri" as const, "sat" as const, "sun" as const],
+        },
+      ],
+      exercises: [],
+      programs: [scheduledProg],
+      workoutHistory: sampleSets,
+      activeSession: {
+        id: "ses-t",
+        athleteId: "ath-t",
+        programId: scheduledProg.id,
+        programTitle: scheduledProg.title,
+        dayName: "Day 1",
+        dayNumber: 1,
+        status: "in_progress" as const,
+        startedAt: "2026-12-25T08:00:00Z",
+        sets: [sampleSets[0], sampleSets[1]],
+      },
+      notes: [],
+      checkIns: [],
+      messages: [],
+      auditLogs: [],
+    };
+    const resolvedCtx = resolveActiveSessionContext(fakeState);
+
+    // 8. Source guards verifying UI & XP wiring across all 4 phases
+    const authCtxSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/domains/auth/AuthContext.tsx"),
+      "utf8"
+    );
+    const microSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/companion/DailyMicroWin.tsx"),
+      "utf8"
+    );
+    const lessonSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/WorkoutLessonRunner.tsx"),
+      "utf8"
+    );
+    const loggerSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/WorkoutLoggerModal.tsx"),
+      "utf8"
+    );
+    const builderSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/ProgramBuilder.tsx"),
+      "utf8"
+    );
+    const profileSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/AthleteProfileView.tsx"),
+      "utf8"
+    );
+
+    assert(
+      legacyMainCheck &&
+        parsedMixed.success &&
+        sorted.map((r) => r.id).join(",") === "r-wu,r-act,r-main" &&
+        grouped.warmup.length === 1 &&
+        grouped.activation.length === 1 &&
+        grouped.main.length === 1 &&
+        derivedMixed === "mixed" &&
+        derivedSingle === "hypertrophy" &&
+        wuDef.targetLoadKg === undefined &&
+        actDef.targetLoadKg === undefined &&
+        strDef.repTarget === "4-6" &&
+        hypDef.repTarget === "10-12" &&
+        hiitDef.restSeconds === 20 &&
+        noSharedIds &&
+        sourceUnmutated &&
+        markerOk &&
+        qualifyingDates.join(",") === "2026-12-21,2026-12-23" &&
+        qualifyingStrict.join(",") === "2026-12-21" &&
+        prs.length === 1 &&
+        prs[0].exerciseId === "ex-sq" &&
+        prs[0].weight === 110 &&
+        idKeyOk &&
+        resolvedCtx.plannedSets === 3 &&
+        resolvedCtx.session.sets.filter(isXpEligibleSet).length === 0 &&
+        resolvedCtx.session.status === "in_progress" &&
+        fakeState.workoutHistory.length === 4 &&
+        authCtxSrc.includes("getMainSetPrescriptions(ctx.prescriptions)") &&
+        authCtxSrc.includes("if (!isPrEligibleSet(prevSet)) continue;") &&
+        microSrc.includes("const mainPrescriptions = getMainSetPrescriptions(prescriptions);") &&
+        lessonSrc.includes("const xpGain = isOptionalSection ? 0 : 25;") &&
+        lessonSrc.includes("handleSkipOptionalSection") &&
+        loggerSrc.includes("isPrescribedOptional") &&
+        loggerSrc.includes("if (!isPrescribedOptional)") &&
+        builderSrc.includes("data-program-section={sec}") &&
+        builderSrc.includes("handleMoveRxToSection") &&
+        builderSrc.includes("duplicateProgramWithNewIds") &&
+        profileSrc.includes("Switching from") &&
+        profileSrc.includes("duplicateProgramWithNewIds"),
+      "Program sections (Warm-up / Activation / Main Set), focus tags, safe cloning, history/PR exerciseId continuity, and zero XP/PR on warm-up/activation pass across schema, analytics, athlete views, and coach builder"
+    );
+  }
+
   return { passed, failed, results };
 }
 

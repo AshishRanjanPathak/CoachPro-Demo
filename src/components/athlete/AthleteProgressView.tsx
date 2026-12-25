@@ -18,6 +18,7 @@ import {
   SpotlightCard,
 } from "@/components/reactbits/ReactBitsPrimitives";
 import { getExerciseIndex } from "@/lib/exercises";
+import { PROGRAM_SECTION_META, resolveSetSection } from "@/lib/programSections";
 import {
   ALL_WEEKDAYS,
   getCurrentWeekDates,
@@ -824,6 +825,8 @@ export function AthleteProgressView() {
                           completedMinutes: s.completedMinutes,
                           completedDistanceKm: s.completedDistanceKm,
                           isBodyweightOnly: s.isBodyweightOnly,
+                          section: s.section,
+                          notes: s.notes,
                           rpe: s.rpe,
                           isPr: s.isPr,
                         },
@@ -841,7 +844,21 @@ export function AthleteProgressView() {
                 return (
                   <div key={s.id} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-foreground truncate">{s.exerciseName}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-foreground truncate">{s.exerciseName}</span>
+                        {(() => {
+                          const sec = resolveSetSection(s);
+                          if (sec !== "warmup" && sec !== "activation") return null;
+                          const secMeta = PROGRAM_SECTION_META[sec];
+                          return (
+                            <span
+                              className={`px-1.5 py-0 rounded border text-[9px] font-bold uppercase tracking-wider shrink-0 ${secMeta.badgeClass}`}
+                            >
+                              {locale === "es" ? secMeta.shortEs : secMeta.shortEn}
+                            </span>
+                          );
+                        })()}
+                      </div>
                       <div className="text-[11px] text-muted-foreground font-mono">
                         {s.completedAt ? toCalendarDateIso(s.completedAt) : "-"} • S{s.setNumber}
                       </div>

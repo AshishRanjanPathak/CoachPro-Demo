@@ -1,3 +1,8 @@
+import {
+  getExerciseIdentityKey,
+  isPrEligibleSet,
+  isXpEligibleSet,
+} from "@/lib/programSections";
 import { WorkoutSet } from "@/types";
 import { calculateEstimated1RM } from "@/lib/utils";
 
@@ -14,6 +19,7 @@ export function computeQualifyingWorkoutDates(
 ): string[] {
   const countsByDate = new Map<string, number>();
   for (const s of sets) {
+    if (!isXpEligibleSet(s)) continue;
     const dayKey = s.completedAt ? s.completedAt.slice(0, 10) : "";
     if (!dayKey) continue;
     countsByDate.set(dayKey, (countsByDate.get(dayKey) || 0) + 1);
@@ -36,6 +42,7 @@ export interface ExerciseHistoryPoint {
 }
 
 export interface ComputedPersonalRecord {
+  exerciseId?: string;
   exercise: string;
   shortName: string;
   weight: number;
@@ -70,11 +77,11 @@ export function buildExerciseHistoryFromSets(
   const matching = sets.filter((s) => {
     const idLower = s.exerciseId.toLowerCase();
     const nameLower = s.exerciseName.toLowerCase();
-    return (
+    const matchesIdentity =
       idLower === targetLower ||
       nameLower === targetLower ||
-      (Boolean(fallbackLower) && nameLower === fallbackLower)
-    );
+      (Boolean(fallbackLower) && nameLower === fallbackLower);
+    return matchesIdentity;
   });
 
   if (matching.length === 0) return [];
@@ -138,6 +145,7 @@ export function buildPersonalRecordsFromSets(
   const bestByExercise = new Map<
     string,
     {
+      exerciseId?: string;
       exercise: string;
       weight: number;
       reps: number;
@@ -147,14 +155,17 @@ export function buildPersonalRecordsFromSets(
   >();
 
   for (const s of sets) {
+    if (!isPrEligibleSet(s)) continue;
     const est1Rm =
       s.completedWeightKg > 0
         ? calculateEstimated1RM(s.completedWeightKg, s.completedReps)
         : s.completedReps;
     const isoDate = s.completedAt ? s.completedAt.slice(0, 10) : "";
-    const existing = bestByExercise.get(s.exerciseName);
+    const identityKey = getExerciseIdentityKey(s);
+    const existing = bestByExercise.get(identityKey);
     if (!existing || est1Rm >= existing.est1Rm) {
-      bestByExercise.set(s.exerciseName, {
+      bestByExercise.set(identityKey, {
+        exerciseId: s.exerciseId,
         exercise: s.exerciseName,
         weight: s.completedWeightKg,
         reps: s.completedReps,
@@ -167,6 +178,7 @@ export function buildPersonalRecordsFromSets(
   return Array.from(bestByExercise.values())
     .sort((a, b) => b.est1Rm - a.est1Rm)
     .map((entry) => ({
+      exerciseId: entry.exerciseId,
       exercise: entry.exercise,
       shortName: abbreviateExerciseName(entry.exercise),
       weight: entry.weight,

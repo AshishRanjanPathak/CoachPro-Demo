@@ -15,6 +15,7 @@ import {
   WorkoutSet,
 } from "@/types";
 import type { AppLocale } from "@/lib/i18n";
+import { getMainSetPrescriptions, isXpEligibleSet } from "@/lib/programSections";
 
 export const ALL_WEEKDAYS: WeekdayKey[] = [
   "mon",
@@ -267,13 +268,15 @@ export function resolveAthleteTodayLog(
   plannedSetsCount: number;
   lastExerciseName?: string;
 } {
-  const plannedFromRx = prescriptions.reduce((sum, rx) => sum + (rx.sets || 0), 0);
+  const mainRx = getMainSetPrescriptions(prescriptions);
+  const plannedFromRx = mainRx.reduce((sum, rx) => sum + (rx.sets || 0), 0);
   const plannedSetsCount = plannedFromRx > 0 ? plannedFromRx : 8;
 
   const todaySetsForAthlete = filterSetsForDate(activeSession?.sets, todayIso).filter(
     (s) => s.athleteId === athlete.id || (!s.athleteId && activeSession?.athleteId === athlete.id)
   );
-  const setsCount = todaySetsForAthlete.length;
+  const todayMainSetsForAthlete = todaySetsForAthlete.filter(isXpEligibleSet);
+  const setsCount = todayMainSetsForAthlete.length;
 
   const isTargetSession = activeSession?.athleteId === athlete.id;
   const completedToday =
@@ -287,7 +290,10 @@ export function resolveAthleteTodayLog(
       loggedSetsCount: Math.max(setsCount, plannedSetsCount),
       plannedSetsCount,
       lastExerciseName:
-        todaySetsForAthlete[setsCount - 1]?.exerciseName || prescriptions[0]?.exerciseName,
+        todayMainSetsForAthlete[setsCount - 1]?.exerciseName ||
+        todaySetsForAthlete[todaySetsForAthlete.length - 1]?.exerciseName ||
+        mainRx[0]?.exerciseName ||
+        prescriptions[0]?.exerciseName,
     };
   }
 
@@ -296,7 +302,7 @@ export function resolveAthleteTodayLog(
       logStatus: setsCount >= plannedSetsCount ? "completed" : "logged_partial",
       loggedSetsCount: setsCount,
       plannedSetsCount,
-      lastExerciseName: todaySetsForAthlete[setsCount - 1]?.exerciseName,
+      lastExerciseName: todayMainSetsForAthlete[setsCount - 1]?.exerciseName,
     };
   }
 

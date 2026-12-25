@@ -5,6 +5,7 @@
 import { AthleteProfile, CheckIn, Program, WeekdayKey, WorkoutSession } from "@/types";
 import { CompanionState } from "@/lib/companion";
 import { ALL_WEEKDAYS, getWeekdayLabel, WeekDayDateInfo } from "@/lib/coachSchedule";
+import { isXpEligibleSet } from "@/lib/programSections";
 import { AppLocale } from "@/lib/i18n";
 
 export interface DailyQuestItem {
@@ -155,9 +156,10 @@ export function buildTrainingPathNodes({
     activeDays[activeDays.length - 1] ||
     "fri";
 
+  const mainSetsCount = session.sets.filter(isXpEligibleSet).length;
   const isTodayDone = isRestDay
-    ? hasCheckedInToday || session.sets.length > 0
-    : session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets);
+    ? hasCheckedInToday || mainSetsCount > 0
+    : session.status === "completed" || (plannedSets > 0 && mainSetsCount >= plannedSets);
   const weekCompletedDates = new Set(companion.completedWorkoutDates || []);
   const todayIso = weekDates[todayWeekday]?.isoDate;
   const sessionsThisWeekCount =

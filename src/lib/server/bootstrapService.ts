@@ -22,6 +22,7 @@ import {
   deduplicateAthletesByIdentity,
   getAthleteUrgency,
 } from "@/lib/coachUrgency";
+import { getMainSetPrescriptions, isXpEligibleSet } from "@/lib/programSections";
 import { severityFromIntensity, summarizeActiveInjuries } from "@/lib/injuryUtils";
 import type { SessionPayload } from "@/lib/server/authCrypto";
 import {
@@ -368,7 +369,6 @@ async function buildBootstrapFromPostgresWithMetrics(
       const todayIso = getMadridTodayIsoDate();
       const todayWeekday = getMadridWeekdayKey();
       const todaySets = filterSetsForDate(persistedSets, todayIso);
-      const todaySetsCount = todaySets.length;
       const persistedStatus: AthleteProfile["status"] =
         injurySummary.hasInjury
           ? "needs_attention"
@@ -471,13 +471,17 @@ async function buildBootstrapFromPostgresWithMetrics(
       const isRestDay = todaySessionMatch === null;
       const plannedDay = isRestDay ? undefined : todaySessionMatch.programDay || assignedProgram.days[0];
       const plannedSetsCount = plannedDay
-        ? plannedDay.prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0)
+        ? getMainSetPrescriptions(plannedDay.prescriptions).reduce(
+            (acc, rx) => acc + (rx.sets || 0),
+            0
+          )
         : 0;
+      const todayMainSetsCount = todaySets.filter(isXpEligibleSet).length;
       const isTodayCompleted =
         !isRestDay &&
-        todaySetsCount > 0 &&
+        todayMainSetsCount > 0 &&
         plannedSetsCount > 0 &&
-        todaySetsCount >= plannedSetsCount;
+        todayMainSetsCount >= plannedSetsCount;
 
       timings.computeMs = performance.now() - tComputeStart;
       timings.totalMs = performance.now() - totalStart;

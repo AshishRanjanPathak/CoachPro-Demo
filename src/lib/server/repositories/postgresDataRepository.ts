@@ -27,6 +27,15 @@ import type {
   WorkoutSetInput,
 } from "@/lib/schemas";
 import { sha256Hex, type SessionPayload } from "@/lib/server/authCrypto";
+import {
+  deriveProgramFocus,
+  encodeSetSectionInNotes,
+  extractSetSectionFromNotes,
+  getExerciseIdentityKey,
+  isPrEligibleSet,
+  isXpEligibleSet,
+  stripSectionMarkerFromNotes,
+} from "@/lib/programSections";
 import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import {
   BONUS_CHEST_MIN_WORKOUT_DAYS,
@@ -566,11 +575,15 @@ export async function updateUserProfileInPostgres(params: {
 }
 
 function mapWorkoutRow(row: typeof workoutSets.$inferSelect): WorkoutSet {
+  const section = extractSetSectionFromNotes(row.notes);
+  const cleanNotes = stripSectionMarkerFromNotes(row.notes);
   return {
     id: row.id,
     athleteId: row.futbolistaId,
     exerciseId: row.exerciseId,
     exerciseName: row.exerciseName,
+    ...(section ? { section } : {}),
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
     setNumber: row.setNumber,
     prescribedWeightKg: row.prescribedWeightKg ? Number(row.prescribedWeightKg) : undefined,
     prescribedReps: row.prescribedReps ?? undefined,
@@ -619,12 +632,14 @@ export async function persistWorkoutSetsToPostgres(params: {
     }
   }
 
-  // Determine prior best Epley 1RM per exercise so weighted lifts logged via Path/Chat also record real PRs
+  // Determine prior best Epley 1RM per exercise identity (ignoring warm-up & activation sets)
   const priorSets = await db
     .select({
+      exerciseId: workoutSets.exerciseId,
       exerciseName: workoutSets.exerciseName,
       completedWeightKg: workoutSets.completedWeightKg,
       completedReps: workoutSets.completedReps,
+      notes: workoutSets.notes,
     })
     .from(workoutSets)
     .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
@@ -632,10 +647,11 @@ export async function persistWorkoutSetsToPostgres(params: {
 
   const bestByExercise = new Map<string, number>();
   for (const prev of priorSets) {
+    if (!isPrEligibleSet({ notes: prev.notes || undefined })) continue;
     const w = Number(prev.completedWeightKg);
     const r = prev.completedReps;
     const est = w > 0 && r > 0 ? calculateEstimated1RM(w, r) : 0;
-    const key = prev.exerciseName.trim().toLowerCase();
+    const key = getExerciseIdentityKey(prev);
     if (est > (bestByExercise.get(key) ?? 0)) {
       bestByExercise.set(key, est);
     }
@@ -644,15 +660,18 @@ export async function persistWorkoutSetsToPostgres(params: {
   const valuesToInsert = params.sets.map((s, idx) => {
     const completedW = s.completedWeightKg ?? s.weight ?? 0;
     const completedR = s.completedReps ?? s.reps ?? 0;
-    const key = s.exerciseName.trim().toLowerCase();
-    const est = !s.isBodyweightOnly && completedW > 0 && completedR > 0
-      ? calculateEstimated1RM(completedW, completedR)
-      : 0;
+    const encodedNotes = encodeSetSectionInNotes(s.notes, s.section);
+    const prEligible = isPrEligibleSet({ section: s.section, notes: encodedNotes });
+    const key = getExerciseIdentityKey(s);
+    const est =
+      prEligible && !s.isBodyweightOnly && completedW > 0 && completedR > 0
+        ? calculateEstimated1RM(completedW, completedR)
+        : 0;
     const prevBest = bestByExercise.get(key) ?? 0;
     const computedIsPr =
-      Boolean(s.isPr) ||
-      (est > 0 && (prevBest === 0 || est > prevBest));
-    if (est > prevBest) {
+      prEligible &&
+      (Boolean(s.isPr) || (est > 0 && (prevBest === 0 || est > prevBest)));
+    if (prEligible && est > prevBest) {
       bestByExercise.set(key, est);
     }
 
@@ -674,7 +693,7 @@ export async function persistWorkoutSetsToPostgres(params: {
       isBodyweightOnly: Boolean(s.isBodyweightOnly),
       rpe: s.rpe !== undefined ? String(s.rpe) : null,
       isPr: computedIsPr,
-      notes: s.notes || null,
+      notes: encodedNotes || null,
       idempotencyKey: safeBatchPrefix ? `${safeBatchPrefix}:${idx}` : null,
     };
   });
@@ -704,7 +723,10 @@ export async function persistWorkoutSetsToPostgres(params: {
         0,
         MAX_DAILY_SET_REWARDS - existingTodaySetRewards.length
       );
-      const setsToReward = inserted.slice(0, remainingDailySlots);
+      const xpEligibleInserted = inserted.filter((row) =>
+        isXpEligibleSet({ notes: row.notes || undefined })
+      );
+      const setsToReward = xpEligibleInserted.slice(0, remainingDailySlots);
       if (setsToReward.length > 0) {
         const rewardInserted = await db
           .insert(rewardTransactions)
@@ -1260,17 +1282,21 @@ export async function fetchProgramsFromPostgres(): Promise<Program[]> {
       .orderBy(asc(trainingPrograms.createdAt));
   }
 
-  const mapped: Program[] = rows.map((r) => ({
-    id: r.id,
-    coachId: r.coachId,
-    coachName: r.coachName,
-    title: r.title,
-    description: r.description,
-    targetWeeks: r.targetWeeks,
-    level:
-      r.level === "beginner" || r.level === "advanced" ? r.level : "intermediate",
-    days: Array.isArray(r.days) ? (r.days as ProgramDay[]) : [],
-  }));
+  const mapped: Program[] = rows.map((r) => {
+    const days = Array.isArray(r.days) ? (r.days as ProgramDay[]) : [];
+    return {
+      id: r.id,
+      coachId: r.coachId,
+      coachName: r.coachName,
+      title: r.title,
+      description: r.description,
+      targetWeeks: r.targetWeeks,
+      level:
+        r.level === "beginner" || r.level === "advanced" ? r.level : "intermediate",
+      focus: deriveProgramFocus(days),
+      days,
+    };
+  });
 
   await writeProgramsToCacheIfFresh(cached.readVersion, mapped);
   return mapped;
@@ -1307,6 +1333,7 @@ export async function upsertProgramInPostgres(program: Program): Promise<Program
 
   await invalidateProgramsCache();
 
+  const savedDays = Array.isArray(saved.days) ? (saved.days as ProgramDay[]) : [];
   return {
     id: saved.id,
     coachId: saved.coachId,
@@ -1318,7 +1345,8 @@ export async function upsertProgramInPostgres(program: Program): Promise<Program
       saved.level === "beginner" || saved.level === "advanced"
         ? saved.level
         : "intermediate",
-    days: Array.isArray(saved.days) ? (saved.days as ProgramDay[]) : [],
+    focus: program.focus ?? deriveProgramFocus(savedDays),
+    days: savedDays,
   };
 }
 

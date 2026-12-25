@@ -2,13 +2,24 @@
 
 import React, { useState, useMemo, useRef, useCallback } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey } from "@/types";
+import { Program, ProgramDay, ExercisePrescription, AthleteProfile, WeekdayKey, ProgramFocus, ProgramSection } from "@/types";
+import {
+  PROGRAM_SECTIONS,
+  PROGRAM_SECTION_META,
+  PROGRAM_FOCUS_OPTIONS,
+  getProgramFocusMeta,
+  deriveProgramFocus,
+  getPrescriptionSection,
+  sortPrescriptionsBySection,
+  groupPrescriptionsBySection,
+  buildDefaultPrescriptionForSectionAndFocus,
+  duplicateProgramWithNewIds,
+} from "@/lib/programSections";
 import {
   getExerciseIndex,
   resolveExerciseThumbnail,
   ALL_MUSCLE_GROUPS,
   resolveExerciseMeta,
-  buildDefaultPrescriptionForExercise,
   exerciseUsesLoad,
   formatPrescriptionTarget,
 } from "@/lib/exercises";
@@ -83,6 +94,12 @@ export function ProgramBuilder() {
   // Visual Exercise Picker Modal State (RepDB 708 catalog)
   const [visualPickerDayId, setVisualPickerDayId] = useState<string | null>(null);
   const [pickerTargetRxId, setPickerTargetRxId] = useState<string | null>(null);
+  const [pickerTargetSection, setPickerTargetSection] = useState<ProgramSection>("main");
+  const [collapsedSections, setCollapsedSections] = useState<Record<ProgramSection, boolean>>({
+    warmup: false,
+    activation: false,
+    main: false,
+  });
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerMuscle, setPickerMuscle] = useState<string>("all");
   const muscleStripRef = useRef<HTMLDivElement | null>(null);
@@ -294,7 +311,7 @@ export function ProgramBuilder() {
     const newDayId = `day-${Date.now()}`;
     const defaultWeekday: WeekdayKey = ALL_WEEKDAYS[(nextDayNum - 1) % ALL_WEEKDAYS.length];
     const defaultEx = state.exercises[0];
-    const defaults = buildDefaultPrescriptionForExercise(defaultEx);
+    const defaults = buildDefaultPrescriptionForSectionAndFocus(defaultEx, "main");
     const newDay: ProgramDay = {
       id: newDayId,
       name: `Day ${nextDayNum}: Strength Focus`,
@@ -330,52 +347,73 @@ export function ProgramBuilder() {
     });
   };
 
-  // Builder: Quick add exercise to active day
-  const handleAddExerciseToDay = (dayId: string) => {
+  // Builder: Quick add exercise to active day section
+  const handleAddExerciseToDay = (dayId: string, section: ProgramSection = "main") => {
     soundController.playPop();
     const defaultEx = state.exercises[1] || state.exercises[0];
-    const defaults = buildDefaultPrescriptionForExercise(defaultEx);
+    const targetDay = days.find((item) => item.id === dayId);
+    const defaults = buildDefaultPrescriptionForSectionAndFocus(
+      defaultEx,
+      section,
+      targetDay?.focus
+    );
+    setCollapsedSections((prev) => ({ ...prev, [section]: false }));
     setDays(prevDays =>
       prevDays.map(d => {
         if (d.id === dayId) {
           const newRx: ExercisePrescription = {
-            id: `rx-${Date.now()}`,
+            id: `rx-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             ...defaults,
           };
-          return { ...d, prescriptions: [...d.prescriptions, newRx] };
+          return { ...d, prescriptions: sortPrescriptionsBySection([...d.prescriptions, newRx]) };
         }
         return d;
       })
     );
   };
 
-  // Builder: Replace or append selected exercise from visual picker (with timed/bodyweight-aware defaults)
+  // Builder: Move exercise cleanly between Warm-up / Activation / Main Set
+  const handleMoveRxToSection = (dayId: string, rxId: string, nextSection: ProgramSection) => {
+    soundController.playPop();
+    setCollapsedSections((prev) => ({ ...prev, [nextSection]: false }));
+    setDays((prevDays) =>
+      prevDays.map((d) => {
+        if (d.id !== dayId) return d;
+        const updated = d.prescriptions.map((rx) =>
+          rx.id === rxId ? { ...rx, section: nextSection } : rx
+        );
+        return { ...d, prescriptions: sortPrescriptionsBySection(updated) };
+      })
+    );
+  };
+
+  // Builder: Replace or append selected exercise from visual picker (with section/focus/timed-aware defaults)
   const handleSelectSpecificExercise = (dayId: string, ex: { id: string; name: string }) => {
     soundController.playPop();
+    const targetDay = days.find((item) => item.id === dayId);
     const meta =
       resolveExerciseMeta(ex.id, state.exercises, ex.name) || {
         id: ex.id,
         name: ex.name,
-        category: "barbell",
+        category: "barbell" as const,
         trackingMethod: "weight_reps" as const,
       };
-    const defaults = buildDefaultPrescriptionForExercise(meta);
 
     if (pickerTargetRxId) {
       setDays(prevDays =>
         prevDays.map(d => {
           if (d.id === dayId) {
-            return {
-              ...d,
-              prescriptions: d.prescriptions.map(rx =>
-                rx.id === pickerTargetRxId
-                  ? {
-                      ...rx,
-                      ...defaults,
-                    }
-                  : rx
-              )
-            };
+            const nextList = d.prescriptions.map(rx => {
+              if (rx.id !== pickerTargetRxId) return rx;
+              const existingSec = getPrescriptionSection(rx);
+              const defaults = buildDefaultPrescriptionForSectionAndFocus(
+                meta,
+                existingSec,
+                d.focus
+              );
+              return { ...rx, ...defaults };
+            });
+            return { ...d, prescriptions: sortPrescriptionsBySection(nextList) };
           }
           return d;
         })
@@ -383,14 +421,20 @@ export function ProgramBuilder() {
       setPickerTargetRxId(null);
       setVisualPickerDayId(null);
     } else {
+      const defaults = buildDefaultPrescriptionForSectionAndFocus(
+        meta,
+        pickerTargetSection,
+        targetDay?.focus
+      );
       const newRx: ExercisePrescription = {
         id: `rx-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         ...defaults,
       };
+      setCollapsedSections((prev) => ({ ...prev, [pickerTargetSection]: false }));
       setDays(prevDays =>
         prevDays.map(d => {
           if (d.id === dayId) {
-            return { ...d, prescriptions: [...d.prescriptions, newRx] };
+            return { ...d, prescriptions: sortPrescriptionsBySection([...d.prescriptions, newRx]) };
           }
           return d;
         })
@@ -430,7 +474,7 @@ export function ProgramBuilder() {
     setLevel(prog.level);
     const editableDays: ProgramDay[] = prog.days.map((d) => ({
       ...d,
-      prescriptions: d.prescriptions.map((rx) => ({ ...rx })),
+      prescriptions: sortPrescriptionsBySection(d.prescriptions.map((rx) => ({ ...rx }))),
     }));
     setDays(editableDays);
     if (editableDays.length > 0) {
@@ -440,30 +484,22 @@ export function ProgramBuilder() {
     setActiveView("create");
   };
 
-  // Helper: Clone an existing program into the builder to customize for an athlete
+  // Helper: Clone an existing program into the builder with fresh IDs (original stays untouched)
   const handleCloneAndCustomize = (prog: Program, athleteId?: string) => {
     soundController.playPop();
     setEditingProgramId(null);
     const targetAth = athleteId ? state.athletes.find(a => a.id === athleteId) : null;
-    setTitle(targetAth ? `${targetAth.name} - ${prog.title}` : `${prog.title} (Customized)`);
-    setDescription(
-      `Customized adaptation for ${targetAth ? targetAth.name : "athlete targets"}. ${prog.description}`
-    );
-    setWeeks(prog.targetWeeks);
-    setLevel(prog.level);
-
-    // Deep clone training days
-    const clonedDays: ProgramDay[] = prog.days.map((d, dIdx) => ({
-      ...d,
-      id: `day-${Date.now()}-${dIdx}`,
-      prescriptions: d.prescriptions.map((rx, rIdx) => ({
-        ...rx,
-        id: `rx-${Date.now()}-${dIdx}-${rIdx}`
-      }))
-    }));
-    setDays(clonedDays);
-    if (clonedDays.length > 0) {
-      setActiveDayId(clonedDays[0].id);
+    const cloned = duplicateProgramWithNewIds(prog, {
+      title: targetAth ? `${targetAth.name} - ${prog.title}` : `${prog.title} (Variant)`,
+      description: `Customized adaptation for ${targetAth ? targetAth.name : "athlete targets"}. ${prog.description}`,
+    });
+    setTitle(cloned.title);
+    setDescription(cloned.description);
+    setWeeks(cloned.targetWeeks);
+    setLevel(cloned.level);
+    setDays(cloned.days);
+    if (cloned.days.length > 0) {
+      setActiveDayId(cloned.days[0].id);
     }
     if (athleteId) {
       setTargetAthleteId(athleteId);
@@ -476,6 +512,12 @@ export function ProgramBuilder() {
     e.preventDefault();
     if (!title.trim()) return;
 
+    const normalizedDays: ProgramDay[] = days.map((d) => ({
+      ...d,
+      prescriptions: sortPrescriptionsBySection(d.prescriptions),
+    }));
+    const derivedFocus = deriveProgramFocus(normalizedDays);
+
     if (editingProgramId) {
       const updatedProg: Program = {
         id: editingProgramId,
@@ -485,7 +527,8 @@ export function ProgramBuilder() {
         coachName: currentUser.name,
         targetWeeks: weeks,
         level,
-        days,
+        focus: derivedFocus,
+        days: normalizedDays,
       };
       updateProgram(updatedProg);
       soundController.playLevelUp();
@@ -510,7 +553,8 @@ export function ProgramBuilder() {
       coachName: currentUser.name,
       targetWeeks: weeks,
       level,
-      days
+      focus: derivedFocus,
+      days: normalizedDays,
     };
 
     addProgram(newProg);
@@ -553,20 +597,30 @@ export function ProgramBuilder() {
   const handleReorderRx = useCallback(
     (fromIndex: number, toIndex: number) => {
       if (!currentDay || fromIndex === toIndex) return;
-      const moved = currentDay.prescriptions[fromIndex];
+      const ordered = sortPrescriptionsBySection(currentDay.prescriptions);
+      const moved = ordered[fromIndex];
       if (!moved) return;
+      const movedSection = getPrescriptionSection(moved);
+      // Clamp reordering inside the dragged exercise's section so section order stays Warm-up -> Activation -> Main
+      const sectionIndices = ordered
+        .map((rx, idx) => (getPrescriptionSection(rx) === movedSection ? idx : -1))
+        .filter((idx) => idx >= 0);
+      const minIdx = sectionIndices[0] ?? fromIndex;
+      const maxIdx = sectionIndices[sectionIndices.length - 1] ?? fromIndex;
+      const clampedTo = Math.max(minIdx, Math.min(maxIdx, toIndex));
+      if (clampedTo === fromIndex) return;
       setDays((prevDays) =>
         prevDays.map((d) =>
           d.id === currentDay.id
-            ? { ...d, prescriptions: reorderArray(d.prescriptions, fromIndex, toIndex) }
+            ? { ...d, prescriptions: reorderArray(sortPrescriptionsBySection(d.prescriptions), fromIndex, clampedTo) }
             : d
         )
       );
       soundController.playPop();
       setReorderAnnouncement(
         tx(
-          `Moved ${moved.exerciseName} to position ${toIndex + 1} of ${currentDay.prescriptions.length}`,
-          `${moved.exerciseName} movido a la posición ${toIndex + 1} de ${currentDay.prescriptions.length}`
+          `Moved ${moved.exerciseName} inside ${PROGRAM_SECTION_META[movedSection].labelEn}`,
+          `${moved.exerciseName} movido dentro de ${PROGRAM_SECTION_META[movedSection].labelEs}`
         )
       );
     },
@@ -742,6 +796,15 @@ export function ProgramBuilder() {
                             <Badge variant="outline" className="capitalize text-[11px] font-semibold">
                               {prog.level}
                             </Badge>
+                            {(() => {
+                              const focusMeta = getProgramFocusMeta(prog.focus ?? deriveProgramFocus(prog.days));
+                              if (!focusMeta) return null;
+                              return (
+                                <Badge variant="outline" className={`text-[11px] font-semibold border ${focusMeta.badgeClass}`}>
+                                  {tx(focusMeta.labelEn, focusMeta.labelEs)}
+                                </Badge>
+                              );
+                            })()}
                           </div>
                           <p className="text-xs text-muted-foreground line-clamp-2">{prog.description}</p>
                         </div>
@@ -851,33 +914,79 @@ export function ProgramBuilder() {
                             {tx("Training Schedule & Prescriptions", "Calendario y Prescripciones")} ({prog.days.length} {tx("Days", "Días")})
                           </span>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            {prog.days.map(d => (
-                              <div
-                                key={d.id}
-                                className="p-3 rounded-xl bg-secondary/40 border border-border/70 space-y-1.5 text-xs"
-                              >
-                                <span className="font-bold text-foreground block">{d.name}</span>
-                                <div className="space-y-1">
-                                  {d.prescriptions.map(rx => (
-                                    <div
-                                      key={rx.id}
-                                      className="flex items-center justify-between text-[11px] text-muted-foreground"
-                                    >
-                                      <span className="truncate max-w-[180px] font-medium text-foreground">
-                                        {rx.exerciseName}
-                                      </span>
-                                      <span className="font-mono text-muted-foreground shrink-0">
-                                        {formatPrescriptionTarget(
-                                          rx,
-                                          resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
-                                          locale
-                                        )}
-                                      </span>
+                            {prog.days.map(d => {
+                              const dayFocus = getProgramFocusMeta(d.focus);
+                              const grouped = groupPrescriptionsBySection(d.prescriptions);
+                              const hasSections = grouped.warmup.length > 0 || grouped.activation.length > 0;
+                              return (
+                                <div
+                                  key={d.id}
+                                  className="p-3 rounded-xl bg-secondary/40 border border-border/70 space-y-1.5 text-xs"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-foreground block truncate">{d.name}</span>
+                                    {dayFocus && (
+                                      <Badge variant="outline" className={`text-[10px] shrink-0 border ${dayFocus.badgeClass}`}>
+                                        {tx(dayFocus.labelEn, dayFocus.labelEs)}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  {hasSections ? (
+                                    <div className="space-y-2">
+                                      {PROGRAM_SECTIONS.map((sec) => {
+                                        const items = grouped[sec];
+                                        if (items.length === 0) return null;
+                                        const meta = PROGRAM_SECTION_META[sec];
+                                        return (
+                                          <div key={sec} className="space-y-1">
+                                            <span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${meta.badgeClass}`}>
+                                              {tx(meta.labelEn, meta.labelEs)}
+                                            </span>
+                                            {items.map(({ rx }) => (
+                                              <div
+                                                key={rx.id}
+                                                className="flex items-center justify-between text-[11px] text-muted-foreground"
+                                              >
+                                                <span className="truncate max-w-[180px] font-medium text-foreground">
+                                                  {rx.exerciseName}
+                                                </span>
+                                                <span className="font-mono text-muted-foreground shrink-0">
+                                                  {formatPrescriptionTarget(
+                                                    rx,
+                                                    resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                                                    locale
+                                                  )}
+                                                </span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        );
+                                      })}
                                     </div>
-                                  ))}
+                                  ) : (
+                                    <div className="space-y-1">
+                                      {grouped.main.map(({ rx }) => (
+                                        <div
+                                          key={rx.id}
+                                          className="flex items-center justify-between text-[11px] text-muted-foreground"
+                                        >
+                                          <span className="truncate max-w-[180px] font-medium text-foreground">
+                                            {rx.exerciseName}
+                                          </span>
+                                          <span className="font-mono text-muted-foreground shrink-0">
+                                            {formatPrescriptionTarget(
+                                              rx,
+                                              resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                                              locale
+                                            )}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -1131,6 +1240,7 @@ export function ProgramBuilder() {
                         onClick={() => {
                           setVisualPickerDayId(currentDay.id);
                           setPickerTargetRxId(null);
+                          setPickerTargetSection("main");
                           setPickerSearch("");
                           setPickerMuscle("all");
                         }}
@@ -1144,7 +1254,7 @@ export function ProgramBuilder() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => handleAddExerciseToDay(currentDay.id)}
+                        onClick={() => handleAddExerciseToDay(currentDay.id, "main")}
                         className="text-xs gap-1 h-9 px-3 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" /> Quick Add
@@ -1200,18 +1310,51 @@ export function ProgramBuilder() {
                       );
                     })}
                   </div>
+                  {/* Day Focus Selector Chips (Strength, Hypertrophy, HIIT, Power, etc.) */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mr-1">
+                      {tx("Focus:", "Enfoque:")}
+                    </span>
+                    {PROGRAM_FOCUS_OPTIONS.map((opt) => {
+                      const active = currentDay.focus === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            soundController.playPop();
+                            setDays((prev) =>
+                              prev.map((item) =>
+                                item.id === currentDay.id
+                                  ? { ...item, focus: active ? undefined : opt.id as ProgramFocus }
+                                  : item
+                              )
+                            );
+                          }}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? opt.badgeClass
+                              : "bg-card text-muted-foreground border-border hover:text-foreground"
+                          }`}
+                        >
+                          {tx(opt.labelEn, opt.labelEs)}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                  {/* Prescriptions List for Active Day */}
-                  <div className="space-y-2.5">
+                  {/* Sectioned Prescriptions List: Warm-up -> Activation -> Main Set */}
+                  <div className="space-y-3">
                     {currentDay.prescriptions.length > 1 && (
                       <div className="flex items-center justify-between px-1 text-[11px] text-muted-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           <GripVertical className="w-3.5 h-3.5 text-brand/80 shrink-0" aria-hidden="true" />
                           <span>
                             {tx(
-                              "Drag handle or use arrows to reorder exercises",
-                              "Arrastra el icono o usa las flechas para reordenar"
+                              "Drag or use arrows inside each section; use the section selector to move across blocks",
+                              "Arrastra o usa las flechas dentro de cada bloque; usa el selector para cambiar de bloque"
                             )}
                           </span>
                         </span>
@@ -1220,302 +1363,398 @@ export function ProgramBuilder() {
                         </span>
                       </div>
                     )}
-                    {currentDay.prescriptions.length === 0 ? (
-                      <div className="p-8 rounded-xl border border-dashed border-border text-center space-y-2 bg-card/40">
-                        <Dumbbell className="w-8 h-8 mx-auto text-muted-foreground opacity-40" />
-                        <p className="text-xs text-muted-foreground">No exercises added to this day yet.</p>
-                        <Button
-                          type="button"
-                          variant="default"
-                          size="sm"
-                          onClick={() => {
-                            setVisualPickerDayId(currentDay.id);
-                            setPickerTargetRxId(null);
-                            setPickerSearch("");
-                            setPickerMuscle("all");
-                          }}
-                          className="text-xs gap-1.5 font-bold cursor-pointer"
-                        >
-                          <Search className="w-3.5 h-3.5" /> Search Exercise Catalog
-                        </Button>
-                      </div>
-                    ) : (
-                      currentDay.prescriptions.map((rx, rxIndex) => {
-                        const rxThumb = resolveExerciseThumbnail(rx.exerciseId, rx.exerciseName);
-                        const rxMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
-                        const rxTm = rxMeta?.trackingMethod || "weight_reps";
-                        const rxUsesLoad = exerciseUsesLoad(rxMeta);
-                        const isDragging = draggingIndex === rxIndex;
-                        const canReorder = currentDay.prescriptions.length > 1;
+
+                    {(() => {
+                      const groupedSections = groupPrescriptionsBySection(currentDay.prescriptions);
+                      return PROGRAM_SECTIONS.map((sec) => {
+                        const secMeta = PROGRAM_SECTION_META[sec];
+                        const secItems = groupedSections[sec];
+                        const isCollapsed = collapsedSections[sec];
+                        const canReorderInSec = secItems.length > 1;
 
                         return (
                           <div
-                            key={rx.id}
-                            ref={setRowRef(rxIndex)}
-                            data-rx-index={rxIndex}
-                            className={`relative p-3.5 rounded-xl border bg-card flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs ${
-                              isDragging
-                                ? "border-brand/70 ring-2 ring-brand/35 shadow-xl bg-card/95 select-none"
-                                : "border-border"
-                            }`}
+                            key={sec}
+                            data-program-section={sec}
+                            className="rounded-2xl border border-border bg-secondary/20 overflow-hidden"
                           >
-                            {/* Drag Handle + Exercise Info & Thumbnail */}
-                            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                              {canReorder && (
-                                <button
-                                  type="button"
-                                  {...getHandleProps(rxIndex)}
-                                  aria-label={tx(
-                                    `Drag to reorder ${rx.exerciseName} (position ${rxIndex + 1} of ${currentDay.prescriptions.length})`,
-                                    `Arrastrar para reordenar ${rx.exerciseName} (posición ${rxIndex + 1} de ${currentDay.prescriptions.length})`
-                                  )}
-                                  title={tx("Drag up or down to reorder", "Arrastra arriba o abajo para reordenar")}
-                                  className={`-ml-1.5 min-h-[44px] w-9 sm:w-10 rounded-xl flex flex-col items-center justify-center shrink-0 select-none cursor-grab active:cursor-grabbing transition-colors ${
-                                    isDragging
-                                      ? "bg-brand/15 text-brand"
-                                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/80"
-                                  }`}
-                                >
-                                  <GripVertical className="w-4 h-4" aria-hidden="true" />
-                                  <span className="text-[9px] font-mono font-bold leading-none tabular-nums opacity-75">
-                                    {rxIndex + 1}
-                                  </span>
-                                </button>
-                              )}
+                            <div className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-secondary/40 border-b border-border/60">
                               <button
                                 type="button"
-                                onClick={() => setPreviewExercise({ id: rx.exerciseId, name: rx.exerciseName })}
-                                className="w-11 h-11 rounded-xl bg-secondary/80 border border-border overflow-hidden shrink-0 group relative p-0.5 cursor-pointer hover:border-brand/60"
-                                title="Inspect 2-pose movement demonstration"
+                                aria-expanded={!isCollapsed}
+                                onClick={() =>
+                                  setCollapsedSections((prev) => ({
+                                    ...prev,
+                                    [sec]: !prev[sec],
+                                  }))
+                                }
+                                className="flex items-center gap-2 min-h-[36px] text-left cursor-pointer"
                               >
-                                {rxThumb ? (
-                                  <img
-                                    src={rxThumb}
-                                    alt={rx.exerciseName}
-                                    loading="lazy"
-                                    className="w-full h-full object-contain"
-                                  />
+                                {isCollapsed ? (
+                                  <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
                                 ) : (
-                                  <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                                    <Dumbbell className="w-5 h-5" />
-                                  </div>
+                                  <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
                                 )}
-                                <div className="absolute inset-0 bg-background/75 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                  <Eye className="w-3.5 h-3.5 text-foreground" />
-                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md border text-[11px] font-bold uppercase tracking-wider ${secMeta.badgeClass}`}
+                                >
+                                  {tx(secMeta.labelEn, secMeta.labelEs)}
+                                </span>
+                                <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
+                                  ({secItems.length})
+                                </span>
+                                <span className="hidden sm:inline text-[11px] text-muted-foreground">
+                                  {tx(secMeta.hintEn, secMeta.hintEs)}
+                                </span>
                               </button>
 
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-bold text-foreground text-xs truncate">
-                                    {rx.exerciseName}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewExercise({ id: rx.exerciseId, name: rx.exerciseName })}
-                                    className="text-[10px] font-medium text-brand hover:underline inline-flex items-center gap-0.5 cursor-pointer bg-brand/5 px-1.5 py-0.5 rounded border border-brand/20 shrink-0"
-                                  >
-                                    <Eye className="w-2.5 h-2.5 text-brand" />
-                                    <span>Poses</span>
-                                  </button>
-                                </div>
-
-                                <div className="flex items-center gap-2 mt-1">
-                                  <select
-                                    aria-label="Change exercise"
-                                    value={rx.exerciseId}
-                                    onChange={e => {
-                                      const ex = fullExerciseCatalog.find(x => x.id === e.target.value);
-                                      if (!ex) return;
-                                      const defaults = buildDefaultPrescriptionForExercise(ex);
-                                      setDays(d =>
-                                        d.map(item =>
-                                          item.id === currentDay.id
-                                            ? {
-                                                ...item,
-                                                prescriptions: item.prescriptions.map(p =>
-                                                  p.id === rx.id
-                                                    ? { ...p, ...defaults }
-                                                    : p
-                                                )
-                                              }
-                                            : item
-                                        )
-                                      );
-                                    }}
-                                    className="text-[11px] font-medium bg-secondary text-foreground border border-border rounded-lg px-2 py-1 truncate min-w-0 flex-1 max-w-[180px]"
-                                  >
-                                    {fullExerciseCatalog.slice(0, 50).map(ex => (
-                                      <option key={ex.id} value={ex.id}>
-                                        {ex.name}
-                                      </option>
-                                    ))}
-                                    {!fullExerciseCatalog.slice(0, 50).some(ex => ex.id === rx.exerciseId) && (
-                                      <option value={rx.exerciseId}>{rx.exerciseName}</option>
-                                    )}
-                                  </select>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setVisualPickerDayId(currentDay.id);
-                                      setPickerTargetRxId(rx.id);
-                                      setPickerSearch("");
-                                      setPickerMuscle("all");
-                                    }}
-                                    className="text-[11px] font-semibold text-brand hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    Search RepDB
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Stepper Inputs: Sets, Reps/Hold/Time, and conditional Load */}
-                            <div className="flex flex-wrap items-center gap-2 shrink-0 self-stretch md:self-center">
-                              <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
-                                <span className="text-[10px] font-bold text-muted-foreground uppercase">Sets</span>
-                                <NumericField
-                                  value={rx.sets}
-                                  min={1}
-                                  max={12}
-                                  clearOnZero={false}
-                                  emptyFallbackValue={1}
-                                  aria-label={`${rx.exerciseName || "Exercise"} sets`}
-                                  onValueChange={s => {
-                                    setDays(d =>
-                                      d.map(item =>
-                                        item.id === currentDay.id
-                                          ? {
-                                              ...item,
-                                              prescriptions: item.prescriptions.map(p =>
-                                                p.id === rx.id ? { ...p, sets: s } : p
-                                              )
-                                            }
-                                          : item
-                                      )
-                                    );
-                                  }}
-                                  className="w-10 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
-                                />
-                              </div>
-
-                              <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
-                                <span className="text-[10px] font-bold text-muted-foreground uppercase">
-                                  {rxTm === "isometric"
-                                    ? tx("Hold", "Tiempo")
-                                    : rxTm === "distance_duration"
-                                      ? tx("Time", "Dur.")
-                                      : "Reps"}
-                                </span>
-                                <input
-                                  type="text"
-                                  value={rx.repTarget}
-                                  placeholder={
-                                    rxTm === "isometric"
-                                      ? "45s"
-                                      : rxTm === "distance_duration"
-                                        ? "15 min"
-                                        : "8-10"
-                                  }
-                                  onChange={e => {
-                                    const r = e.target.value;
-                                    setDays(d =>
-                                      d.map(item =>
-                                        item.id === currentDay.id
-                                          ? {
-                                              ...item,
-                                              prescriptions: item.prescriptions.map(p =>
-                                                p.id === rx.id ? { ...p, repTarget: r } : p
-                                              )
-                                            }
-                                          : item
-                                      )
-                                    );
-                                  }}
-                                  className="w-14 h-8 text-center bg-card rounded font-bold text-xs tabular-nums border border-border focus:outline-brand"
-                                />
-                              </div>
-
-                              {rxUsesLoad || rxTm === "bodyweight_reps" ? (
-                                <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
-                                  <span className="text-[10px] font-bold text-muted-foreground uppercase">
-                                    {rxTm === "bodyweight_reps" ? "+kg" : "Load (kg)"}
-                                  </span>
-                                  <NumericField
-                                    value={rx.targetLoadKg || 0}
-                                    min={0}
-                                    max={1000}
-                                    allowDecimal
-                                    aria-label={`${rx.exerciseName || "Exercise"} load kg`}
-                                    onValueChange={l => {
-                                      setDays(d =>
-                                        d.map(item =>
-                                          item.id === currentDay.id
-                                            ? {
-                                                ...item,
-                                                prescriptions: item.prescriptions.map(p =>
-                                                  p.id === rx.id ? { ...p, targetLoadKg: l } : p
-                                                )
-                                              }
-                                            : item
-                                        )
-                                      );
-                                    }}
-                                    className="w-14 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
-                                  />
-                                </div>
-                              ) : (
-                                <Badge
-                                  variant="secondary"
-                                  className="h-8 px-2.5 text-[10px] font-mono text-muted-foreground"
-                                >
-                                  {rxTm === "isometric"
-                                    ? tx("Timed • No Load", "Tiempo • Sin Carga")
-                                    : tx("Cardio • Timed", "Cardio • Tiempo")}
-                                </Badge>
-                              )}
-
-                              <div className="flex items-center gap-1 ml-auto md:ml-0">
-                                {canReorder && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={rxIndex === 0}
-                                      onClick={() => handleReorderRx(rxIndex, rxIndex - 1)}
-                                      aria-label={tx(`Move ${rx.exerciseName} up`, `Subir ${rx.exerciseName}`)}
-                                      title={tx("Move up", "Subir")}
-                                      className="w-9 h-9 rounded-lg border border-border/70 bg-secondary/40 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                                    >
-                                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={rxIndex === currentDay.prescriptions.length - 1}
-                                      onClick={() => handleReorderRx(rxIndex, rxIndex + 1)}
-                                      aria-label={tx(`Move ${rx.exerciseName} down`, `Bajar ${rx.exerciseName}`)}
-                                      title={tx("Move down", "Bajar")}
-                                      className="w-9 h-9 rounded-lg border border-border/70 bg-secondary/40 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                                    >
-                                      <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </button>
-                                  </>
-                                )}
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => handleRemoveRx(currentDay.id, rx.id)}
-                                  aria-label={tx(`Remove ${rx.exerciseName}`, `Eliminar ${rx.exerciseName}`)}
-                                  className="w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-colors"
-                                  title="Remove exercise"
+                                  onClick={() => {
+                                    setVisualPickerDayId(currentDay.id);
+                                    setPickerTargetRxId(null);
+                                    setPickerTargetSection(sec);
+                                    setPickerSearch("");
+                                    setPickerMuscle("all");
+                                  }}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-card border border-border text-[11px] font-semibold text-brand hover:bg-secondary cursor-pointer inline-flex items-center gap-1"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Search className="w-3 h-3" aria-hidden="true" />
+                                  <span>{tx("Search", "Buscar")}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddExerciseToDay(currentDay.id, sec)}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-card border border-border text-[11px] font-semibold text-foreground hover:bg-secondary cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  <Plus className="w-3 h-3" aria-hidden="true" />
+                                  <span>{tx("Add", "Añadir")}</span>
                                 </button>
                               </div>
                             </div>
+
+                            {!isCollapsed && (
+                              <div className="p-2.5 space-y-2.5">
+                                {secItems.length === 0 ? (
+                                  <p className="text-[11px] text-muted-foreground text-center py-3">
+                                    {tx(
+                                      `No ${secMeta.labelEn.toLowerCase()} exercises yet.`,
+                                      `Aún no hay ejercicios de ${secMeta.labelEs.toLowerCase()}.`
+                                    )}
+                                  </p>
+                                ) : (
+                                  secItems.map(({ rx, globalIndex: rxIndex, sectionIndex }) => {
+                                    const rxThumb = resolveExerciseThumbnail(rx.exerciseId, rx.exerciseName);
+                                    const rxMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
+                                    const rxTm = rxMeta?.trackingMethod || "weight_reps";
+                                    const rxUsesLoad = exerciseUsesLoad(rxMeta);
+                                    const isDragging = draggingIndex === rxIndex;
+                                    const canReorder = canReorderInSec;
+
+                                    return (
+                                      <div
+                                        key={rx.id}
+                                        ref={setRowRef(rxIndex)}
+                                        data-rx-index={rxIndex}
+                                        className={`relative p-3.5 rounded-xl border bg-card flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs ${
+                                          isDragging
+                                            ? "border-brand/70 ring-2 ring-brand/35 shadow-xl bg-card/95 select-none"
+                                            : "border-border"
+                                        }`}
+                                      >
+                                        {/* Drag Handle + Exercise Info & Thumbnail */}
+                                        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                                          {canReorder && (
+                                            <button
+                                              type="button"
+                                              {...getHandleProps(rxIndex)}
+                                              aria-label={tx(
+                                                `Drag to reorder ${rx.exerciseName} (${sectionIndex + 1} of ${secItems.length} in ${secMeta.labelEn})`,
+                                                `Arrastrar para reordenar ${rx.exerciseName} (${sectionIndex + 1} de ${secItems.length} en ${secMeta.labelEs})`
+                                              )}
+                                              title={tx("Drag up or down to reorder", "Arrastra arriba o abajo para reordenar")}
+                                              className={`-ml-1.5 min-h-[44px] w-9 sm:w-10 rounded-xl flex flex-col items-center justify-center shrink-0 select-none cursor-grab active:cursor-grabbing transition-colors ${
+                                                isDragging
+                                                  ? "bg-brand/15 text-brand"
+                                                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/80"
+                                              }`}
+                                            >
+                                              <GripVertical className="w-4 h-4" aria-hidden="true" />
+                                              <span className="text-[9px] font-mono font-bold leading-none tabular-nums opacity-75">
+                                                {sectionIndex + 1}
+                                              </span>
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => setPreviewExercise({ id: rx.exerciseId, name: rx.exerciseName })}
+                                            className="w-11 h-11 rounded-xl bg-secondary/80 border border-border overflow-hidden shrink-0 group relative p-0.5 cursor-pointer hover:border-brand/60"
+                                            title="Inspect 2-pose movement demonstration"
+                                          >
+                                            {rxThumb ? (
+                                              <img
+                                                src={rxThumb}
+                                                alt={rx.exerciseName}
+                                                loading="lazy"
+                                                className="w-full h-full object-contain"
+                                              />
+                                            ) : (
+                                              <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                                                <Dumbbell className="w-5 h-5" />
+                                              </div>
+                                            )}
+                                            <div className="absolute inset-0 bg-background/75 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                              <Eye className="w-3.5 h-3.5 text-foreground" />
+                                            </div>
+                                          </button>
+
+                                          <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                              <span className="font-bold text-foreground text-xs truncate">
+                                                {rx.exerciseName}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => setPreviewExercise({ id: rx.exerciseId, name: rx.exerciseName })}
+                                                className="text-[10px] font-medium text-brand hover:underline inline-flex items-center gap-0.5 cursor-pointer bg-brand/5 px-1.5 py-0.5 rounded border border-brand/20 shrink-0"
+                                              >
+                                                <Eye className="w-2.5 h-2.5 text-brand" />
+                                                <span>Poses</span>
+                                              </button>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                                              <select
+                                                aria-label="Change exercise"
+                                                value={rx.exerciseId}
+                                                onChange={e => {
+                                                  const ex = fullExerciseCatalog.find(x => x.id === e.target.value);
+                                                  if (!ex) return;
+                                                  const defaults = buildDefaultPrescriptionForSectionAndFocus(
+                                                    ex,
+                                                    getPrescriptionSection(rx),
+                                                    currentDay.focus
+                                                  );
+                                                  setDays(d =>
+                                                    d.map(item =>
+                                                      item.id === currentDay.id
+                                                        ? {
+                                                            ...item,
+                                                            prescriptions: sortPrescriptionsBySection(
+                                                              item.prescriptions.map(p =>
+                                                                p.id === rx.id
+                                                                  ? { ...p, ...defaults }
+                                                                  : p
+                                                              )
+                                                            )
+                                                          }
+                                                        : item
+                                                    )
+                                                  );
+                                                }}
+                                                className="text-[11px] font-medium bg-secondary text-foreground border border-border rounded-lg px-2 py-1 truncate min-w-0 flex-1 max-w-[180px]"
+                                              >
+                                                {fullExerciseCatalog.slice(0, 50).map(ex => (
+                                                  <option key={ex.id} value={ex.id}>
+                                                    {ex.name}
+                                                  </option>
+                                                ))}
+                                                {!fullExerciseCatalog.slice(0, 50).some(ex => ex.id === rx.exerciseId) && (
+                                                  <option value={rx.exerciseId}>{rx.exerciseName}</option>
+                                                )}
+                                              </select>
+
+                                              <select
+                                                aria-label={tx(`Section for ${rx.exerciseName}`, `Bloque para ${rx.exerciseName}`)}
+                                                value={sec}
+                                                onChange={(e) =>
+                                                  handleMoveRxToSection(
+                                                    currentDay.id,
+                                                    rx.id,
+                                                    e.target.value as ProgramSection
+                                                  )
+                                                }
+                                                className={`text-[10px] font-bold border rounded-lg px-2 py-1 cursor-pointer shrink-0 ${secMeta.badgeClass}`}
+                                              >
+                                                {PROGRAM_SECTIONS.map((optSec) => (
+                                                  <option key={optSec} value={optSec} className="bg-card text-foreground">
+                                                    {tx(
+                                                      PROGRAM_SECTION_META[optSec].labelEn,
+                                                      PROGRAM_SECTION_META[optSec].labelEs
+                                                    )}
+                                                  </option>
+                                                ))}
+                                              </select>
+
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setVisualPickerDayId(currentDay.id);
+                                                  setPickerTargetRxId(rx.id);
+                                                  setPickerTargetSection(sec);
+                                                  setPickerSearch("");
+                                                  setPickerMuscle("all");
+                                                }}
+                                                className="text-[11px] font-semibold text-brand hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                                              >
+                                                Search RepDB
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        {/* Stepper Inputs: Sets, Reps/Hold/Time, and conditional Load */}
+                                        <div className="flex flex-wrap items-center gap-2 shrink-0 self-stretch md:self-center">
+                                          <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase">Sets</span>
+                                            <NumericField
+                                              value={rx.sets}
+                                              min={1}
+                                              max={12}
+                                              clearOnZero={false}
+                                              emptyFallbackValue={1}
+                                              aria-label={`${rx.exerciseName || "Exercise"} sets`}
+                                              onValueChange={s => {
+                                                setDays(d =>
+                                                  d.map(item =>
+                                                    item.id === currentDay.id
+                                                      ? {
+                                                          ...item,
+                                                          prescriptions: item.prescriptions.map(p =>
+                                                            p.id === rx.id ? { ...p, sets: s } : p
+                                                          )
+                                                        }
+                                                      : item
+                                                  )
+                                                );
+                                              }}
+                                              className="w-10 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
+                                            />
+                                          </div>
+
+                                          <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase">
+                                              {rxTm === "isometric"
+                                                ? tx("Hold", "Tiempo")
+                                                : rxTm === "distance_duration"
+                                                  ? tx("Time", "Dur.")
+                                                  : "Reps"}
+                                            </span>
+                                            <input
+                                              type="text"
+                                              value={rx.repTarget}
+                                              placeholder={
+                                                rxTm === "isometric"
+                                                  ? "45s"
+                                                  : rxTm === "distance_duration"
+                                                    ? "15 min"
+                                                    : "8-10"
+                                              }
+                                              onChange={e => {
+                                                const r = e.target.value;
+                                                setDays(d =>
+                                                  d.map(item =>
+                                                    item.id === currentDay.id
+                                                      ? {
+                                                          ...item,
+                                                          prescriptions: item.prescriptions.map(p =>
+                                                            p.id === rx.id ? { ...p, repTarget: r } : p
+                                                          )
+                                                        }
+                                                      : item
+                                                  )
+                                                );
+                                              }}
+                                              className="w-14 h-8 text-center bg-card rounded font-bold text-xs tabular-nums border border-border focus:outline-brand"
+                                            />
+                                          </div>
+
+                                          {rxUsesLoad || rxTm === "bodyweight_reps" ? (
+                                            <div className="flex items-center gap-1 bg-secondary/50 px-2.5 py-1 rounded-xl border border-border/60">
+                                              <span className="text-[10px] font-bold text-muted-foreground uppercase">
+                                                {rxTm === "bodyweight_reps" ? "+kg" : "Load (kg)"}
+                                              </span>
+                                              <NumericField
+                                                value={rx.targetLoadKg || 0}
+                                                min={0}
+                                                max={1000}
+                                                allowDecimal
+                                                aria-label={`${rx.exerciseName || "Exercise"} load kg`}
+                                                onValueChange={l => {
+                                                  setDays(d =>
+                                                    d.map(item =>
+                                                      item.id === currentDay.id
+                                                        ? {
+                                                            ...item,
+                                                            prescriptions: item.prescriptions.map(p =>
+                                                              p.id === rx.id ? { ...p, targetLoadKg: l } : p
+                                                            )
+                                                          }
+                                                        : item
+                                                    )
+                                                  );
+                                                }}
+                                                className="w-14 h-8 px-1 py-0 text-center bg-card rounded font-bold text-xs md:text-xs tabular-nums border border-border focus:outline-brand"
+                                              />
+                                            </div>
+                                          ) : (
+                                            <Badge
+                                              variant="secondary"
+                                              className="h-8 px-2.5 text-[10px] font-mono text-muted-foreground"
+                                            >
+                                              {rxTm === "isometric"
+                                                ? tx("Timed • No Load", "Tiempo • Sin Carga")
+                                                : tx("Cardio • Timed", "Cardio • Tiempo")}
+                                            </Badge>
+                                          )}
+
+                                          <div className="flex items-center gap-1 ml-auto md:ml-0">
+                                            {canReorder && (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  disabled={sectionIndex === 0}
+                                                  onClick={() => handleReorderRx(rxIndex, rxIndex - 1)}
+                                                  aria-label={tx(`Move ${rx.exerciseName} up`, `Subir ${rx.exerciseName}`)}
+                                                  title={tx("Move up", "Subir")}
+                                                  className="w-9 h-9 rounded-lg border border-border/70 bg-secondary/40 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                                                >
+                                                  <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={sectionIndex === secItems.length - 1}
+                                                  onClick={() => handleReorderRx(rxIndex, rxIndex + 1)}
+                                                  aria-label={tx(`Move ${rx.exerciseName} down`, `Bajar ${rx.exerciseName}`)}
+                                                  title={tx("Move down", "Bajar")}
+                                                  className="w-9 h-9 rounded-lg border border-border/70 bg-secondary/40 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                                                >
+                                                  <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                                </button>
+                                              </>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRemoveRx(currentDay.id, rx.id)}
+                                              aria-label={tx(`Remove ${rx.exerciseName}`, `Eliminar ${rx.exerciseName}`)}
+                                              className="w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-colors"
+                                              title="Remove exercise"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
-                      })
-                    )}
+                      });
+                    })()}
 
                     {/* Persistent Bottom Multi-Exercise Action Bar */}
                     {currentDay.prescriptions.length > 0 && (
@@ -1544,6 +1783,7 @@ export function ProgramBuilder() {
                             onClick={() => {
                               setVisualPickerDayId(currentDay.id);
                               setPickerTargetRxId(null);
+                              setPickerTargetSection("main");
                               setPickerSearch("");
                               setPickerMuscle("all");
                             }}

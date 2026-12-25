@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
+import { getMainSetPrescriptions, isXpEligibleSet } from "@/lib/programSections";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +39,7 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
 
   const { session, program, prescriptions, plannedSets: totalPrescribedSets, isRestDay } = resolveActiveSessionContext(state);
 
-  const completedSetsCount = session.sets.length;
+  const completedSetsCount = session.sets.filter(isXpEligibleSet).length;
   const isCompleted = !isRestDay && (session.status === "completed" || (completedSetsCount >= totalPrescribedSets && totalPrescribedSets > 0));
 
   // Helper to open logger for a specific exercise (Entry Point A)
@@ -73,7 +74,7 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
               </span>
               <span className="text-[11px] font-semibold text-warning bg-warning/10 border border-warning/20 px-2 py-0.5 rounded-full inline-flex items-center gap-1 tabular-nums">
                 <span>🍌</span>
-                <span>+{prescriptions.length * 25} XP</span>
+                <span>+{Math.min(12, getMainSetPrescriptions(prescriptions).length) * 25} XP</span>
               </span>
               <span className="text-xs text-muted-foreground flex items-center gap-1 font-mono">
                 <Calendar className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" /> {currentDateStr}

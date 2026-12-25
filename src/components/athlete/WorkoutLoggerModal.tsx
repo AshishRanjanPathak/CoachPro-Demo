@@ -41,6 +41,12 @@ import {
   parseHoldSecondsFromTarget,
   formatPrescriptionTarget,
 } from "@/lib/exercises";
+import {
+  PROGRAM_SECTION_META,
+  getMainSetPrescriptions,
+  getPrescriptionSection,
+  isXpEligibleSet,
+} from "@/lib/programSections";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import { addCompanionXp, recordGrantedXpForSets } from "@/lib/companion";
 import { clearFormDraft, readFormDraft, writeFormDraft } from "@/lib/formDraft";
@@ -157,6 +163,14 @@ export function WorkoutLoggerModal({
 
   // Find active prescription and exercise object (across seed + 708 RepDB exercises)
   const activeRx: ExercisePrescription | undefined = prescriptions.find(p => p.exerciseId === selectedExId);
+  // General Quick Log (no initialExerciseId) retains full XP & PR behavior.
+  // Launching directly from a prescribed Warm-up / Activation card stays optional (no XP / PR).
+  const isPrescribedOptional = Boolean(
+    initialExerciseId && activeRx && getPrescriptionSection(activeRx) !== "main"
+  );
+  const effectiveSetSection = isPrescribedOptional && activeRx
+    ? getPrescriptionSection(activeRx)
+    : undefined;
   const resolvedMeta = resolveExerciseMeta(
     selectedExId,
     exercises,
@@ -207,9 +221,9 @@ export function WorkoutLoggerModal({
   const loggedSetsForExercise = session.sets.filter(s => s.exerciseId === selectedExId);
   const nextSetNumber = loggedSetsForExercise.length + 1;
 
-  // Total session progress
-  const totalPrescribedSets = prescriptions.reduce((acc, rx) => acc + rx.sets, 0);
-  const totalCompletedSets = session.sets.length;
+  // Total session progress (Main Set only)
+  const totalPrescribedSets = getMainSetPrescriptions(prescriptions).reduce((acc, rx) => acc + rx.sets, 0);
+  const totalCompletedSets = session.sets.filter(isXpEligibleSet).length;
   const progressPercent = totalPrescribedSets > 0 ? Math.min(100, Math.round((totalCompletedSets / totalPrescribedSets) * 100)) : 0;
   const draftReadyRef = useRef(false);
 
@@ -505,7 +519,8 @@ export function WorkoutLoggerModal({
         0
       );
       const isPr: boolean = Boolean(
-        !isWeightSkipped &&
+        !isPrescribedOptional &&
+          !isWeightSkipped &&
           !isPureBodyweight &&
           weight > 0 &&
           ((bestPreviousWeight > 0 && weight > bestPreviousWeight) ||
@@ -528,6 +543,7 @@ export function WorkoutLoggerModal({
             completedMinutes: isTimedExercise ? cSet.minutes : undefined,
             completedDistanceKm: isCardio ? cSet.distanceKm : undefined,
             isBodyweightOnly: isWeightSkipped || isPureBodyweight,
+            section: effectiveSetSection,
             rpe,
             isPr: idx === customSets.length - 1 ? isPr : false
           });
@@ -552,6 +568,7 @@ export function WorkoutLoggerModal({
             completedMinutes: isTimedExercise ? Math.round((minutes + seconds / 60) * 100) / 100 : undefined,
             completedDistanceKm: isCardio ? distanceKm : undefined,
             isBodyweightOnly: isWeightSkipped || isPureBodyweight,
+            section: effectiveSetSection,
             rpe,
             isPr: i === countToLog - 1 ? isPr : false
           });
@@ -579,11 +596,13 @@ export function WorkoutLoggerModal({
       // Save to store via AuthContext
       const createdIds = addWorkoutSets(setsToRecord);
       setLastLoggedSetIds(createdIds);
-      const totalXpGain = 25 * countToLog;
-      addCompanionXp(totalXpGain, `Logged ${countToLog} set(s)`);
-      recordGrantedXpForSets(createdIds, totalXpGain);
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("coachpro_fly_snack", { detail: { emoji: "🍌" } }));
+      if (!isPrescribedOptional) {
+        const totalXpGain = 25 * countToLog;
+        addCompanionXp(totalXpGain, `Logged ${countToLog} set(s)`);
+        recordGrantedXpForSets(createdIds, totalXpGain);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("coachpro_fly_snack", { detail: { emoji: "🍌" } }));
+        }
       }
       setLastLoggedSummary({
         exerciseName,
@@ -862,16 +881,27 @@ export function WorkoutLoggerModal({
                 </span>
               </div>
 
-              {/* Bonobo Snack Reward Badge */}
+              {/* Bonobo Snack Reward / Optional Section Notice */}
               <div className="pt-1">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-semibold">
-                  <span>🍌</span>
-                  <span>
-                    {isEs
-                      ? `¡Bonobo disfrutó un snack y ganó +${(lastLoggedSummary?.sets || 1) * 25} XP!`
-                      : `Bonobo enjoyed a snack & gained +${(lastLoggedSummary?.sets || 1) * 25} XP!`}
-                  </span>
-                </div>
+                {isPrescribedOptional ? (
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary border border-border text-muted-foreground text-xs font-semibold">
+                    <span>
+                      {tx(
+                        "Saved to workout history • Optional (No XP / PR)",
+                        "Guardado en historial • Opcional (Sin XP / PR)"
+                      )}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-semibold">
+                    <span>🍌</span>
+                    <span>
+                      {isEs
+                        ? `¡Bonobo disfrutó un snack y ganó +${(lastLoggedSummary?.sets || 1) * 25} XP!`
+                        : `Bonobo enjoyed a snack & gained +${(lastLoggedSummary?.sets || 1) * 25} XP!`}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -969,6 +999,17 @@ export function WorkoutLoggerModal({
                     <span className="text-base font-bold text-foreground truncate">
                       {exerciseName}
                     </span>
+                    {isPrescribedOptional && effectiveSetSection && (
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] font-bold uppercase ${PROGRAM_SECTION_META[effectiveSetSection].badgeClass}`}
+                      >
+                        {tx(
+                          PROGRAM_SECTION_META[effectiveSetSection].labelEn,
+                          PROGRAM_SECTION_META[effectiveSetSection].labelEs
+                        )} · {tx("No XP/PR", "Sin XP/PR")}
+                      </Badge>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowTechniqueGuide(true)}

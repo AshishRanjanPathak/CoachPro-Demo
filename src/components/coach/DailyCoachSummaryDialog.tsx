@@ -16,6 +16,7 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CalendarCheck, Clock, Send } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { getProgramFocusMeta } from "@/lib/programSections";
 import {
   getMadridWeekdayKey,
   getMadridTodayIsoDate,
@@ -214,11 +215,24 @@ export function DailyCoachSummaryDialog({
                                   : `${entry.loggedSetsCount}/${entry.plannedSetsCount} sets`}
                             </Badge>
                           </div>
-                          <p className="text-xs text-muted-foreground truncate mt-0.5">
-                            {entry.programDay?.name ||
-                              entry.program?.title ||
-                              tx("Strength Session", "Sesión de Fuerza")}
-                            {entry.lastExerciseName ? ` • ${entry.lastExerciseName}` : ""}
+                          <p className="text-xs text-muted-foreground truncate mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {entry.programDay?.name ||
+                                entry.program?.title ||
+                                tx("Strength Session", "Sesión de Fuerza")}
+                              {entry.lastExerciseName ? ` • ${entry.lastExerciseName}` : ""}
+                            </span>
+                            {(() => {
+                              const fMeta = getProgramFocusMeta(entry.programDay?.focus);
+                              if (!fMeta) return null;
+                              return (
+                                <span
+                                  className={`px-1.5 py-0 rounded border text-[9px] font-bold uppercase ${fMeta.badgeClass}`}
+                                >
+                                  {locale === "es" ? fMeta.labelEs : fMeta.labelEn}
+                                </span>
+                              );
+                            })()}
                           </p>
                         </div>
                       </div>

@@ -51,6 +51,12 @@ import {
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import { calculateEstimated1RM } from "@/lib/utils";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
+import {
+  getExerciseIdentityKey,
+  getMainSetPrescriptions,
+  isPrEligibleSet,
+  isXpEligibleSet,
+} from "@/lib/programSections";
 
 export interface ServerSessionUser {
   id: string;
@@ -156,14 +162,15 @@ function computeLiveAthleteStats(
       recentPrCount: 0,
     };
   }
+  const qualifyingSets = athSets.filter(isXpEligibleSet);
   const distinctDates = Array.from(
-    new Set(athSets.map((s) => (s.completedAt ? toCalendarDateIso(s.completedAt) : "")).filter(Boolean))
+    new Set(qualifyingSets.map((s) => (s.completedAt ? toCalendarDateIso(s.completedAt) : "")).filter(Boolean))
   ).sort();
   const totalWorkoutsCompleted = distinctDates.length;
   const lastWorkoutDate =
     totalWorkoutsCompleted > 0 ? distinctDates[totalWorkoutsCompleted - 1] : "";
   const recentPrCount = Math.max(
-    athSets.filter((s) => Boolean(s.isPr)).length,
+    athSets.filter((s) => Boolean(s.isPr) && isPrEligibleSet(s)).length,
     buildPersonalRecordsFromSets(athSets).length
   );
   let currentStreakDays = totalWorkoutsCompleted > 0 ? 1 : 0;
@@ -646,6 +653,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isBodyweightOnly: Boolean(s.isBodyweightOnly),
       rpe: s.rpe,
       isPr: Boolean(s.isPr),
+      section: s.section,
+      notes: s.notes,
     }));
 
     const reqPromise = fetch("/api/workouts/batch", {
@@ -708,28 +717,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       state.activeSession.athleteId ||
       (currentUser.role === "athlete" ? state.athletes[0]?.id : undefined);
 
-    // Compute local Epley PR flags against full athlete history
+    // Compute local Epley PR flags against full athlete history (Main Set / Quick Log only, stable exerciseId key)
     const bestEstByExercise = new Map<string, number>();
     for (const prevSet of resolveHistorySets(state)) {
       if (fallbackAthleteId && prevSet.athleteId && prevSet.athleteId !== fallbackAthleteId) continue;
+      if (!isPrEligibleSet(prevSet)) continue;
       const w = prevSet.completedWeightKg || 0;
       const r = prevSet.completedReps || 0;
       const est = !prevSet.isBodyweightOnly && w > 0 && r > 0 ? calculateEstimated1RM(w, r) : 0;
-      const key = prevSet.exerciseName.trim().toLowerCase();
+      const key = getExerciseIdentityKey(prevSet);
       if (est > (bestEstByExercise.get(key) ?? 0)) {
         bestEstByExercise.set(key, est);
       }
     }
 
     const createdSets: WorkoutSet[] = setsData.map((s, idx) => {
-      const key = s.exerciseName.trim().toLowerCase();
+      const prEligible = isPrEligibleSet(s);
+      const key = getExerciseIdentityKey(s);
       const est =
-        !s.isBodyweightOnly && (s.completedWeightKg || 0) > 0 && (s.completedReps || 0) > 0
+        prEligible && !s.isBodyweightOnly && (s.completedWeightKg || 0) > 0 && (s.completedReps || 0) > 0
           ? calculateEstimated1RM(s.completedWeightKg || 0, s.completedReps || 0)
           : 0;
       const prevBest = bestEstByExercise.get(key) ?? 0;
-      const autoPr = Boolean(s.isPr) || (est > 0 && (prevBest === 0 || est > prevBest));
-      if (est > prevBest) {
+      const autoPr = prEligible && (Boolean(s.isPr) || (est > 0 && (prevBest === 0 || est > prevBest)));
+      if (prEligible && est > prevBest) {
         bestEstByExercise.set(key, est);
       }
 
@@ -743,7 +754,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     const createdIds = createdSets.map((s) => s.id);
     const todayIso = getMadridTodayIsoDate();
-    recordCompletedWorkoutDate(todayIso);
+    if (createdSets.some(isXpEligibleSet)) {
+      recordCompletedWorkoutDate(todayIso);
+    }
 
     setState((prev) => {
       const updatedSets = [...prev.activeSession.sets, ...createdSets];
@@ -1044,8 +1057,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (currentUser.role === "athlete" ? state.athletes[0]?.id : undefined);
     const generatedSets: WorkoutSet[] = [];
 
-    ctx.prescriptions.forEach((rx) => {
-      const doneCount = existingSets.filter((s) => s.exerciseId === rx.exerciseId).length;
+    // Done as Planned logs Main Set prescriptions only; warm-up & activation stay optional
+    getMainSetPrescriptions(ctx.prescriptions).forEach((rx) => {
+      const doneCount = existingSets.filter(
+        (s) => s.exerciseId === rx.exerciseId && isXpEligibleSet(s)
+      ).length;
       const missingCount = Math.max(0, (rx.sets || 1) - doneCount);
       const exMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);
       const tm = exMeta?.trackingMethod || "weight_reps";
@@ -1085,6 +1101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 : undefined,
           rpe: rx.targetRpe,
           isBodyweightOnly: !usesLoad && resolvedLoad === 0,
+          section: "main",
           weightUnit: "kg",
           completedAt: new Date(now + generatedSets.length * 250).toISOString(),
         });

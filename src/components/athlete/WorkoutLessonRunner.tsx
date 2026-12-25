@@ -11,6 +11,13 @@ import {
   formatPrescriptionTarget,
 } from "@/lib/exercises";
 import {
+  PROGRAM_SECTION_META,
+  getMainSetPrescriptions,
+  getPrescriptionSection,
+  getProgramFocusMeta,
+  isXpEligibleSet,
+} from "@/lib/programSections";
+import {
   addCompanionXp,
   recordGrantedXpForSets,
   loadCompanionState,
@@ -170,7 +177,7 @@ export function WorkoutLessonRunner({
   const { locale, isEs, tx } = useLanguage();
   const viewportBox = useVisualViewportModalBox(open);
 
-  const { session, prescriptions, plannedSets } = resolveActiveSessionContext(state);
+  const { session, currentDay, prescriptions, plannedSets } = resolveActiveSessionContext(state);
   const athlete = resolveActiveAthlete(state, currentUser?.id);
   const [companion, setCompanion] = useState(loadCompanionState);
 
@@ -228,6 +235,11 @@ export function WorkoutLessonRunner({
     );
   }, [state.exercises, currentRx]);
 
+  const currentSection = getPrescriptionSection(currentRx);
+  const currentSectionMeta = PROGRAM_SECTION_META[currentSection];
+  const isOptionalSection = currentSection !== "main";
+  const dayFocusMeta = getProgramFocusMeta(currentDay?.focus);
+
   const trackingMethod = currentExercise?.trackingMethod || "weight_reps";
   const usesLoad = exerciseUsesLoad(currentExercise);
   const currentExerciseSets = useMemo(
@@ -236,8 +248,9 @@ export function WorkoutLessonRunner({
   );
   const loggedSetsForCurrent = currentExerciseSets.length;
   const totalSetsDone = session.sets.length;
+  const mainSetsDone = session.sets.filter(isXpEligibleSet).length;
   const progressPct =
-    plannedSets > 0 ? Math.min(100, Math.round((totalSetsDone / plannedSets) * 100)) : 0;
+    plannedSets > 0 ? Math.min(100, Math.round((mainSetsDone / plannedSets) * 100)) : 0;
 
   const nextUnfinishedIdx = useMemo(() => {
     return prescriptions.findIndex((rx, i) => {
@@ -246,6 +259,25 @@ export function WorkoutLessonRunner({
       return done < rx.sets;
     });
   }, [prescriptions, session.sets, exerciseIdx]);
+
+  const nextUnfinishedMainIdx = prescriptions.findIndex((rx, i) => {
+    if (i === exerciseIdx) return false;
+    if (getPrescriptionSection(rx) !== "main") return false;
+    const done = session.sets.filter(
+      (s) => s.exerciseId === rx.exerciseId && isXpEligibleSet(s)
+    ).length;
+    return done < rx.sets;
+  });
+
+  const mainRxList = getMainSetPrescriptions(prescriptions);
+  const allMainComplete =
+    mainRxList.length > 0 &&
+    mainRxList.every((rx) => {
+      const done = session.sets.filter(
+        (s) => s.exerciseId === rx.exerciseId && isXpEligibleSet(s)
+      ).length;
+      return done >= rx.sets;
+    });
 
   // Keep screen awake during active guided workout sets/timers
   useScreenWakeLock(open && !showVictory);
@@ -262,7 +294,7 @@ export function WorkoutLessonRunner({
     setShowVictory(
       startInVictory ||
         (plannedSets > 0 &&
-          (session.status === "completed" || session.sets.length >= plannedSets))
+          (session.status === "completed" || mainSetsDone >= plannedSets))
     );
   }, [open, startInVictory]);
 
@@ -363,6 +395,7 @@ export function WorkoutLessonRunner({
     completedMinutes: isCardio ? minutes : isIso ? Math.round((holdSeconds / 60) * 100) / 100 : undefined,
     completedDistanceKm: isCardio ? distanceKm : undefined,
     rpe,
+    section: getPrescriptionSection(currentRx),
     isBodyweightOnly: !usesLoad && !(isBw && weightKg > 0),
     weightUnit: "kg" as const,
   });
@@ -382,17 +415,20 @@ export function WorkoutLessonRunner({
       const created = addWorkoutSets([buildSetRecord(nextSetNum)]);
 
       soundController.playChime();
-      const xpGain = 25;
-      addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
-      recordGrantedXpForSets(created, xpGain);
-      setSessionXpEarned((p) => p + xpGain);
-      setCompanion(loadCompanionState());
+      const xpGain = isOptionalSection ? 0 : 25;
+      if (xpGain > 0) {
+        addCompanionXp(xpGain, `Logged set: ${currentRx.exerciseName}`);
+        recordGrantedXpForSets(created, xpGain);
+        setSessionXpEarned((p) => p + xpGain);
+        setCompanion(loadCompanionState());
+      }
       setLastLoggedIds(created);
-      startRestTimer(isCardio ? 0 : 90);
+      startRestTimer(isCardio ? 0 : isOptionalSection ? 30 : 90);
 
-      const newTotalDone = totalSetsDone + 1;
+      const newMainDone = isOptionalSection ? mainSetsDone : mainSetsDone + 1;
       const isExerciseFinishedNow = nextSetNum >= currentRx.sets;
-      const isWorkoutFinishedNow = plannedSets > 0 && newTotalDone >= plannedSets;
+      const isWorkoutFinishedNow =
+        !isOptionalSection && plannedSets > 0 && newMainDone >= plannedSets;
 
       if (isWorkoutFinishedNow) {
         completeWorkoutSession();
@@ -407,13 +443,17 @@ export function WorkoutLessonRunner({
       const summary = formatLiveSummary();
 
       setPraiseMessage(
-        isExerciseFinishedNow
+        isOptionalSection
           ? isEs
-            ? `¡${currentRx.exerciseName} listo! +${xpGain} XP`
-            : `${currentRx.exerciseName} complete! +${xpGain} XP`
-          : isEs
-            ? `Serie ${nextSetNum}/${currentRx.sets} (${summary}) • +${xpGain} XP`
-            : `Set ${nextSetNum}/${currentRx.sets} (${summary}) • +${xpGain} XP`
+            ? `Serie ${nextSetNum}/${currentRx.sets} guardada (Opcional • Sin XP / PR)`
+            : `Set ${nextSetNum}/${currentRx.sets} saved (Optional • No XP / PR)`
+          : isExerciseFinishedNow
+            ? isEs
+              ? `¡${currentRx.exerciseName} listo! +${xpGain} XP`
+              : `${currentRx.exerciseName} complete! +${xpGain} XP`
+            : isEs
+              ? `Serie ${nextSetNum}/${currentRx.sets} (${summary}) • +${xpGain} XP`
+              : `Set ${nextSetNum}/${currentRx.sets} (${summary}) • +${xpGain} XP`
       );
     } finally {
       window.setTimeout(() => setActionBusy(false), 260);
@@ -426,12 +466,33 @@ export function WorkoutLessonRunner({
     if (!currentRx) return;
     if (nextUnfinishedIdx >= 0) {
       setExerciseIdx(nextUnfinishedIdx);
-    } else {
+    } else if (allMainComplete) {
       completeWorkoutSession();
       setCompanion(loadCompanionState());
       soundController.playLevelUp();
       triggerOptimizedConfetti({ particleCount: 40, spread: 65, origin: { y: 0.65 } });
       setShowVictory(true);
+    } else if (nextUnfinishedMainIdx >= 0) {
+      setExerciseIdx(nextUnfinishedMainIdx);
+    }
+  };
+
+  const handleSkipOptionalSection = () => {
+    if (!currentRx || !isOptionalSection) return;
+    soundController.playPop();
+    setPraiseMessage(null);
+    setLastLoggedIds(null);
+    const nextAfterIdx = prescriptions.findIndex((rx, i) => {
+      if (i <= exerciseIdx) return false;
+      const done = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+      return done < rx.sets;
+    });
+    if (nextAfterIdx >= 0) {
+      setExerciseIdx(nextAfterIdx);
+    } else if (nextUnfinishedMainIdx >= 0) {
+      setExerciseIdx(nextUnfinishedMainIdx);
+    } else if (nextUnfinishedIdx >= 0) {
+      setExerciseIdx(nextUnfinishedIdx);
     }
   };
 
@@ -459,15 +520,17 @@ export function WorkoutLessonRunner({
       );
 
       const created = addWorkoutSets(batch);
-      const xpGain = remaining * 25;
-      addCompanionXp(xpGain, `Logged ${remaining} sets for ${currentRx.exerciseName}`);
-      recordGrantedXpForSets(created, xpGain);
-      setSessionXpEarned((p) => p + xpGain);
-      setCompanion(loadCompanionState());
+      const xpGain = isOptionalSection ? 0 : remaining * 25;
+      if (xpGain > 0) {
+        addCompanionXp(xpGain, `Logged ${remaining} sets for ${currentRx.exerciseName}`);
+        recordGrantedXpForSets(created, xpGain);
+        setSessionXpEarned((p) => p + xpGain);
+        setCompanion(loadCompanionState());
+      }
       setLastLoggedIds(created);
       soundController.playChime();
 
-      if (plannedSets > 0 && totalSetsDone + remaining >= plannedSets) {
+      if (!isOptionalSection && plannedSets > 0 && mainSetsDone + remaining >= plannedSets) {
         completeWorkoutSession();
         setCompanion(loadCompanionState());
         soundController.playLevelUp();
@@ -477,9 +540,13 @@ export function WorkoutLessonRunner({
       }
 
       setPraiseMessage(
-        isEs
-          ? `¡${currentRx.exerciseName} (${remaining} series) guardado! +${xpGain} XP`
-          : `${currentRx.exerciseName} (${remaining} sets) locked! +${xpGain} XP`
+        isOptionalSection
+          ? isEs
+            ? `${currentRx.exerciseName} (${remaining} series) guardado (Opcional • Sin XP / PR)`
+            : `${currentRx.exerciseName} (${remaining} sets) saved (Optional • No XP / PR)`
+          : isEs
+            ? `¡${currentRx.exerciseName} (${remaining} series) guardado! +${xpGain} XP`
+            : `${currentRx.exerciseName} (${remaining} sets) locked! +${xpGain} XP`
       );
     } finally {
       window.setTimeout(() => setActionBusy(false), 260);
@@ -771,7 +838,7 @@ export function WorkoutLessonRunner({
                     {currentRx?.sets || 1}
                   </span>
                   <span>
-                    {totalSetsDone}/{plannedSets} {tx("done", "listas")}
+                    {mainSetsDone}/{plannedSets} {tx("done", "listas")}
                   </span>
                 </div>
               </div>
@@ -808,6 +875,7 @@ export function WorkoutLessonRunner({
                   {prescriptions.map((rx, idx) => {
                     const rxLogged = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
                     const rxDone = rxLogged >= rx.sets;
+                    const rxSec = getPrescriptionSection(rx);
                     const active = idx === exerciseIdx;
                     return (
                       <button
@@ -817,7 +885,7 @@ export function WorkoutLessonRunner({
                           setExerciseIdx(idx);
                           setPraiseMessage(null);
                         }}
-                        className={`max-w-[168px] px-2.5 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap border flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors touch-manipulation select-none ${
+                        className={`max-w-[180px] px-2.5 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap border flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors touch-manipulation select-none ${
                           active
                             ? "bg-primary text-primary-foreground border-primary"
                             : rxDone
@@ -826,6 +894,15 @@ export function WorkoutLessonRunner({
                         }`}
                       >
                         {rxDone && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                        {rxSec !== "main" && (
+                          <span
+                            className={`text-[9px] font-mono uppercase px-1 rounded ${
+                              active ? "bg-primary-foreground/20" : "bg-background/70"
+                            }`}
+                          >
+                            {rxSec === "warmup" ? "W" : "A"}
+                          </span>
+                        )}
                         <span className="truncate">
                           {idx + 1}. {rx.exerciseName}
                         </span>
@@ -861,6 +938,20 @@ export function WorkoutLessonRunner({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge
                           variant="outline"
+                          className={`text-[10px] font-bold uppercase tracking-wider ${currentSectionMeta.badgeClass}`}
+                        >
+                          {tx(currentSectionMeta.labelEn, currentSectionMeta.labelEs)}
+                        </Badge>
+                        {dayFocusMeta && (
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] font-semibold ${dayFocusMeta.badgeClass}`}
+                          >
+                            {tx(dayFocusMeta.labelEn, dayFocusMeta.labelEs)}
+                          </Badge>
+                        )}
+                        <Badge
+                          variant="outline"
                           className="text-[10px] font-mono text-warning border-warning/40 bg-warning/10"
                         >
                           {tx("Target", "Plan")}:{" "}
@@ -872,6 +963,11 @@ export function WorkoutLessonRunner({
                           </Badge>
                         )}
                       </div>
+                      {isOptionalSection && (
+                        <p className="text-[10px] font-semibold text-muted-foreground">
+                          {tx("Optional • No XP / PR (saved to history)", "Opcional • Sin XP / PR (se guarda en historial)")}
+                        </p>
+                      )}
                       <h3 className="text-sm sm:text-base font-extrabold text-foreground leading-snug line-clamp-2">
                         {currentRx.exerciseName}
                       </h3>
@@ -1129,37 +1225,53 @@ export function WorkoutLessonRunner({
                     </button>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={actionBusy}
-                        onClick={handleCompleteExercisePlanned}
-                        title={tx(
-                          "Log all remaining sets of this exercise with current weight and reps",
-                          "Guardar las series restantes con el peso y reps actuales"
-                        )}
-                        className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-emerald-700 dark:text-[#4ae176] font-bold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
-                      >
-                        <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">
-                          {tx(
-                            `Finish Ex. (${currentRx.sets - loggedSetsForCurrent})`,
-                            `Completar (${currentRx.sets - loggedSetsForCurrent})`
+                      {isOptionalSection ? (
+                        <button
+                          type="button"
+                          onClick={handleSkipOptionalSection}
+                          className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-bold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 touch-manipulation select-none"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">
+                            {tx(
+                              `Skip ${currentSectionMeta.shortEn}`,
+                              `Saltar ${currentSectionMeta.shortEs}`
+                            )}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={handleCompleteExercisePlanned}
+                          title={tx(
+                            "Log all remaining sets of this exercise with current weight and reps",
+                            "Guardar las series restantes con el peso y reps actuales"
                           )}
-                        </span>
-                      </button>
+                          className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-emerald-700 dark:text-[#4ae176] font-bold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
+                        >
+                          <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">
+                            {tx(
+                              `Finish Ex. (${currentRx.sets - loggedSetsForCurrent})`,
+                              `Completar (${currentRx.sets - loggedSetsForCurrent})`
+                            )}
+                          </span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
                         disabled={actionBusy}
                         onClick={handleDoneWholeSessionPlanned}
                         title={tx(
-                          "Mark entire workout session completed as planned",
-                          "Marcar toda la sesión según plan"
+                          "Mark Main Set exercises completed as planned (skips optional warm-up & activation)",
+                          "Marcar bloque principal según plan (omite calentamiento y activación)"
                         )}
                         className="min-h-[40px] px-2.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs border border-border transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60 touch-manipulation select-none"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{tx("Done Session", "Fin Sesión")}</span>
+                        <span className="truncate">{tx("Done Main Set", "Fin Principal")}</span>
                       </button>
                     </div>
                   </div>

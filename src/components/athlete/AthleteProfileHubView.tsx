@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { isXpEligibleSet } from "@/lib/programSections";
 import {
   createInitialsAvatarDataUrl,
   loadAccountPreferences,
@@ -73,8 +74,9 @@ export function AthleteProfileHubView({ onNavigateTab }: AthleteProfileHubViewPr
     };
   }, [currentUser.id]);
 
+  const mainSetsDone = session.sets.filter(isXpEligibleSet).length;
   const todayWorkoutDone =
-    !isRestDay && (session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets));
+    !isRestDay && (session.status === "completed" || (plannedSets > 0 && mainSetsDone >= plannedSets));
   const hasCheckedInToday = hasAthleteCheckedInToday(
     state.checkIns,
     currentUser?.id,

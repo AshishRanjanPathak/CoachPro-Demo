@@ -7,6 +7,7 @@ import { soundController } from "@/lib/audio";
 import { addCompanionXp, loadCompanionState, recordGrantedXpForSets, saveCompanionState } from "@/lib/companion";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
+import { getMainSetPrescriptions } from "@/lib/programSections";
 import { useLanguage } from "@/lib/i18n";
 
 export function DailyMicroWin() {
@@ -16,9 +17,10 @@ export function DailyMicroWin() {
   const [workoutLogged, setWorkoutLogged] = useState(false);
   const [restDayConfirmed, setRestDayConfirmed] = useState(false);
 
-  // Today's prescribed workout
+  // Today's prescribed Main Set workout (Done as Planned / 1-tap excludes warm-up & activation)
   const { currentDay, prescriptions } = resolveActiveSessionContext(state);
-  const prescriptionCount = prescriptions.length;
+  const mainPrescriptions = getMainSetPrescriptions(prescriptions);
+  const prescriptionCount = mainPrescriptions.length;
 
   // 1. Hydration micro win
   const handleHydrate = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -80,8 +82,8 @@ export function DailyMicroWin() {
     }
     triggerOptimizedConfetti({ particleCount: 30, spread: 60, origin: { y: 0.6 } });
 
-    // Prepare sets from coach prescriptions (skip entries without an explicit positive rep target)
-    const setsToLog = prescriptions
+    // Prepare sets from coach Main Set prescriptions (skip entries without an explicit positive rep target)
+    const setsToLog = mainPrescriptions
       .map((rx, idx) => {
         const parsedReps = parseInt(String(rx.repTarget ?? "").split("-")[0], 10);
         if (!Number.isFinite(parsedReps) || parsedReps <= 0) return null;
@@ -94,6 +96,7 @@ export function DailyMicroWin() {
           completedWeightKg: rx.targetLoadKg || 40,
           completedReps: parsedReps,
           rpe: rx.targetRpe || 8,
+          section: "main" as const,
           notes: "1-Tap Quick Log",
         };
       })

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { isXpEligibleSet } from "@/lib/programSections";
 import { loadCompanionState, saveCompanionState } from "@/lib/companion";
 import { soundController } from "@/lib/audio";
 import { useLanguage } from "@/lib/i18n";
@@ -60,8 +61,9 @@ export function AthleteCoachHubView({
     return () => window.removeEventListener("coachpro_bonobo_updated", syncComp);
   }, []);
 
+  const mainSetsDone = session.sets.filter(isXpEligibleSet).length;
   const todayCompleted =
-    !isRestDay && (session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets));
+    !isRestDay && (session.status === "completed" || (plannedSets > 0 && mainSetsDone >= plannedSets));
   const streakDays = athlete?.currentStreakDays ?? 0;
   const unreadCoachMessages = (state.messages || []).filter(
     (m) => !m.isRead && m.recipientId === currentUser?.id

@@ -2,6 +2,12 @@
 
 import React from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
+import {
+  PROGRAM_SECTION_META,
+  isMainSetPrescription,
+  isXpEligibleSet,
+  resolveSetSection,
+} from "@/lib/programSections";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -13,7 +19,7 @@ export function CoachLiveActivityCard() {
   const auditLogs = state.auditLogs;
   const athletes = state.athletes || [];
 
-  // Calculate live volume and adherence metrics strictly from logged telemetry
+  // Calculate live volume and adherence metrics strictly from logged Main Set / Quick Log telemetry
   const totalCompletedSets = session.sets.length;
   const recentSets = [...session.sets].reverse().slice(0, 4);
   const avgAdherence =
@@ -21,13 +27,16 @@ export function CoachLiveActivityCard() {
       ? Math.round(athletes.reduce((sum, a) => sum + (a.adherencePercentage || 0), 0) / athletes.length)
       : 0;
   const loggedTonnageKg = Math.round(
-    session.sets.reduce((sum, s) => sum + (s.completedWeightKg || 0) * Math.max(0, s.completedReps || 0), 0)
+    session.sets
+      .filter(isXpEligibleSet)
+      .reduce((sum, s) => sum + (s.completedWeightKg || 0) * Math.max(0, s.completedReps || 0), 0)
   );
   const prescribedVolumeKg = Math.max(
     1,
     Math.round(
       (state.programs[0]?.days || [])
         .flatMap((d) => d.prescriptions)
+        .filter(isMainSetPrescription)
         .reduce((sum, rx) => {
           const repsNum = parseInt(String(rx.repTarget ?? "").split("-")[0], 10) || 0;
           return sum + (rx.targetLoadKg || 0) * rx.sets * repsNum;
@@ -112,7 +121,21 @@ export function CoachLiveActivityCard() {
                       S{s.setNumber}
                     </div>
                     <div>
-                      <div className="font-semibold text-foreground">{s.exerciseName}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-foreground">{s.exerciseName}</span>
+                        {(() => {
+                          const sec = resolveSetSection(s);
+                          if (sec !== "warmup" && sec !== "activation") return null;
+                          const secMeta = PROGRAM_SECTION_META[sec];
+                          return (
+                            <span
+                              className={`px-1.5 py-0 rounded border text-[9px] font-bold uppercase tracking-wider ${secMeta.badgeClass}`}
+                            >
+                              {secMeta.shortEn}
+                            </span>
+                          );
+                        })()}
+                      </div>
                       <div className="text-[11px] text-muted-foreground">
                         Prescribed: {s.prescribedWeightKg ? `${s.prescribedWeightKg}kg` : "BW"} × {s.prescribedReps || "reps"}
                       </div>

@@ -5,10 +5,22 @@ import { z } from "zod";
  * Follows Fail-Fast principle: catches corrupt input data at system boundaries before persisting.
  */
 
+export const programSectionSchema = z.enum(["warmup", "activation", "main"]);
+export const programFocusSchema = z.enum([
+  "strength",
+  "hypertrophy",
+  "hiit",
+  "power",
+  "endurance",
+  "mobility",
+  "recovery",
+]);
+
 export const workoutSetInputSchema = z.object({
   id: z.string().uuid().optional(),
   exerciseId: z.string().min(1, "Exercise ID is required"),
   exerciseName: z.string().min(1, "Exercise name is required"),
+  section: programSectionSchema.optional(),
   setNumber: z.number().int().min(1, "Set number must be >= 1"),
   prescribedWeightKg: z.number().nonnegative().optional(),
   prescribedReps: z.union([z.string(), z.number()]).optional(),
@@ -42,6 +54,7 @@ export const exercisePrescriptionInputSchema = z.object({
   id: z.string().optional(),
   exerciseId: z.string().min(1, "Exercise ID is required"),
   exerciseName: z.string().min(1, "Exercise name is required"),
+  section: programSectionSchema.optional(),
   sets: z.number().int().min(1, "Sets must be at least 1").max(20),
   repTarget: z.union([z.string(), z.number()]),
   targetLoadKg: z.number().nonnegative().optional(),
@@ -55,6 +68,7 @@ export const programDayInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, "Day name is required"),
   dayNumber: z.number().int().min(1),
+  focus: programFocusSchema.optional(),
   weekdays: z
     .array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]))
     .optional(),
@@ -68,6 +82,7 @@ export const createProgramInputSchema = z.object({
   targetWeeks: z.number().int().min(1).max(52).optional(),
   weeksCount: z.number().int().min(1).max(52).optional(),
   level: z.enum(["beginner", "intermediate", "advanced"]).default("intermediate"),
+  focus: z.union([programFocusSchema, z.literal("mixed")]).optional(),
   isTemplate: z.boolean().default(false),
   days: z.array(programDayInputSchema).default([]),
 }).transform((data) => ({

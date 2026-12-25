@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
+import { isXpEligibleSet } from "@/lib/programSections";
 import { Button } from "@/components/ui/button";
 import { Play, CheckCircle2, ChevronDown, ChevronUp, Dumbbell } from "lucide-react";
 
@@ -19,7 +20,7 @@ export function CoachBuddyCard({ mode = "training", onOpenLogger, onGoToTraining
   const { state } = useAuth();
   const { session, plannedSets } = resolveActiveSessionContext(state);
 
-  const completedSets = session.sets.length;
+  const completedSets = session.sets.filter(isXpEligibleSet).length;
   const remainingSets = Math.max(0, plannedSets - completedSets);
   const isCompleted = plannedSets > 0 && completedSets >= plannedSets;
   const isInProgress = completedSets > 0 && !isCompleted;

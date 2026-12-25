@@ -18,6 +18,12 @@ import {
   WeekdayKey
 } from "@/types";
 import {
+  deriveProgramFocus,
+  getMainSetPrescriptions,
+  isXpEligibleSet,
+  sortPrescriptionsBySection,
+} from "@/lib/programSections";
+import {
   filterSetsForDate,
   getMadridTodayIsoDate,
   getMadridWeekdayKey,
@@ -414,10 +420,16 @@ export function normalizeCoachProState(
                       ? (["tue", "fri"] as WeekdayKey[])
                       : (["wed", "sat"] as WeekdayKey[])
                   : undefined,
-            prescriptions: Array.isArray(day.prescriptions) ? day.prescriptions : []
+            prescriptions: Array.isArray(day.prescriptions)
+              ? sortPrescriptionsBySection(day.prescriptions)
+              : []
           }))
         : [];
-      return { ...prog, days: safeDays };
+      return {
+        ...prog,
+        focus: prog.focus ?? deriveProgramFocus(safeDays),
+        days: safeDays,
+      };
     });
   }
 
@@ -585,9 +597,15 @@ export function resolveActiveSessionContext(
     }
 
     const currentDay = scheduled.programDay;
-    const prescriptions = Array.isArray(scheduled.prescriptions) ? scheduled.prescriptions : [];
-    const plannedSets = prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0);
-    const isCompleted = completedToday || (plannedSets > 0 && todaySets.length >= plannedSets);
+    const prescriptions = Array.isArray(scheduled.prescriptions)
+      ? sortPrescriptionsBySection(scheduled.prescriptions)
+      : [];
+    const plannedSets = getMainSetPrescriptions(prescriptions).reduce(
+      (acc, rx) => acc + (rx.sets || 0),
+      0
+    );
+    const todayMainSets = todaySets.filter(isXpEligibleSet);
+    const isCompleted = completedToday || (plannedSets > 0 && todayMainSets.length >= plannedSets);
     const session: WorkoutSession = {
       ...baseSession,
       programId: assignedProgram?.id || baseSession.programId,
@@ -612,9 +630,15 @@ export function resolveActiveSessionContext(
   const program = programs.find((p) => p.id === baseSession.programId) || programs[0];
   const days = Array.isArray(program?.days) ? program.days : [];
   const currentDay = days.find((d) => d.dayNumber === baseSession.dayNumber) || days[0];
-  const prescriptions = Array.isArray(currentDay?.prescriptions) ? currentDay.prescriptions : [];
-  const plannedSets = prescriptions.reduce((acc, rx) => acc + (rx.sets || 0), 0);
-  const isCompleted = completedToday || (plannedSets > 0 && todaySets.length >= plannedSets);
+  const prescriptions = Array.isArray(currentDay?.prescriptions)
+    ? sortPrescriptionsBySection(currentDay.prescriptions)
+    : [];
+  const plannedSets = getMainSetPrescriptions(prescriptions).reduce(
+    (acc, rx) => acc + (rx.sets || 0),
+    0
+  );
+  const todayMainSets = todaySets.filter(isXpEligibleSet);
+  const isCompleted = completedToday || (plannedSets > 0 && todayMainSets.length >= plannedSets);
   const session: WorkoutSession = {
     ...baseSession,
     sets: todaySets,

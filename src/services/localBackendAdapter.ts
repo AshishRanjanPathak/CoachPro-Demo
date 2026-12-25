@@ -12,6 +12,7 @@ import {
   AthleteProfileUpdateInput
 } from "@/lib/schemas";
 import { loadSavedState, saveState } from "@/lib/store";
+import { deriveProgramFocus, sortPrescriptionsBySection } from "@/lib/programSections";
 import { logger } from "@/lib/logger";
 
 // In-memory idempotency cache to prevent duplicate mutations on network retries
@@ -157,21 +158,26 @@ class LocalProgramService implements IProgramService {
       };
     }
 
-    const newProg: Program = {
-      ...validation.data,
-      id: `prog-${Date.now()}`,
-      coachId: coach.id,
-      coachName: coach.name,
-      days: validation.data.days.map((d, dIdx) => ({
-        ...d,
-        id: d.id || `day-${Date.now()}-${dIdx}`,
-        prescriptions: d.prescriptions.map((rx, rIdx) => ({
+    const mappedDays = validation.data.days.map((d, dIdx) => ({
+      ...d,
+      id: d.id || `day-${Date.now()}-${dIdx}`,
+      prescriptions: sortPrescriptionsBySection(
+        d.prescriptions.map((rx, rIdx) => ({
           ...rx,
           id: rx.id || `rx-${Date.now()}-${dIdx}-${rIdx}`,
           repTarget: String(rx.repTarget),
           restSeconds: rx.restSeconds ?? 90,
         }))
-      }))
+      ),
+    }));
+
+    const newProg: Program = {
+      ...validation.data,
+      id: `prog-${Date.now()}`,
+      coachId: coach.id,
+      coachName: coach.name,
+      focus: validation.data.focus ?? deriveProgramFocus(mappedDays),
+      days: mappedDays,
     };
 
     const state = loadSavedState();

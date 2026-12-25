@@ -94,10 +94,22 @@ export interface ExerciseDetailItem extends ExerciseIndexItem {
   };
 }
 
+export type ProgramSection = 'warmup' | 'activation' | 'main';
+
+export type ProgramFocus =
+  | 'strength'
+  | 'hypertrophy'
+  | 'hiit'
+  | 'power'
+  | 'endurance'
+  | 'mobility'
+  | 'recovery';
+
 export interface ExercisePrescription {
   id: string;
   exerciseId: string;
   exerciseName: string;
+  section?: ProgramSection; // Optional for legacy compatibility; omitted means 'main'
   sets: number;
   repTarget: string; // e.g. "6-8" or "10"
   targetLoadKg?: number;
@@ -113,6 +125,7 @@ export interface ProgramDay {
   id: string;
   name: string;
   dayNumber: number;
+  focus?: ProgramFocus;
   weekdays?: WeekdayKey[];
   prescriptions: ExercisePrescription[];
 }
@@ -125,6 +138,7 @@ export interface Program {
   coachName: string;
   targetWeeks: number;
   level: 'beginner' | 'intermediate' | 'advanced';
+  focus?: ProgramFocus | 'mixed';
   days: ProgramDay[];
 }
 
@@ -133,6 +147,8 @@ export interface WorkoutSet {
   athleteId?: string;
   exerciseId: string;
   exerciseName: string;
+  section?: ProgramSection;
+  notes?: string;
   setNumber: number;
   prescribedWeightKg?: number;
   prescribedReps?: number | string;

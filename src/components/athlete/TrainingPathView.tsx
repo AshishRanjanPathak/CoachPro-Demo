@@ -24,6 +24,14 @@ import {
 } from "@/lib/coachSchedule";
 import { buildTrainingPathNodes } from "@/lib/athleteQuests";
 import { formatPrescriptionTarget, resolveExerciseMeta } from "@/lib/exercises";
+import {
+  PROGRAM_SECTIONS,
+  PROGRAM_SECTION_META,
+  getPrescriptionSection,
+  getProgramFocusMeta,
+  groupPrescriptionsBySection,
+  isXpEligibleSet,
+} from "@/lib/programSections";
 import { soundController } from "@/lib/audio";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { useLanguage } from "@/lib/i18n";
@@ -95,7 +103,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   const { locale, isEs, tx } = useLanguage();
 
   const athlete = resolveActiveAthlete(state, currentUser?.id);
-  const { session, program, prescriptions, plannedSets, isRestDay } = resolveActiveSessionContext(state);
+  const { session, program, currentDay, prescriptions, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
   const [companion, setCompanion] = useState(loadCompanionState);
   const [coachNudge, setCoachNudge] = useState<CoachNudgeRecord | null>(null);
@@ -143,7 +151,7 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
     };
   }, [athlete?.id, currentUser?.id]);
 
-  const completedSets = session.sets.length;
+  const completedSets = session.sets.filter(isXpEligibleSet).length;
   const hasCheckedInToday = hasAthleteCheckedInToday(
     state.checkIns,
     currentUser?.id,
@@ -639,6 +647,17 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                 ? tx("Rest & Recovery Day", "Día de Descanso y Recuperación")
                 : session.dayName || tx("Lower Body Strength: Squat Focus", "Fuerza Tren Inferior")}
             </h2>
+            {!isRestDay && (() => {
+              const fMeta = getProgramFocusMeta(currentDay?.focus);
+              if (!fMeta) return null;
+              return (
+                <span
+                  className={`mt-1.5 inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wider ${fMeta.badgeClass}`}
+                >
+                  {tx(fMeta.labelEn, fMeta.labelEs)}
+                </span>
+              );
+            })()}
           </div>
           {!isRestDay && (
             <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary border border-border shrink-0">
@@ -683,38 +702,67 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                     "No hay ejercicios configurados en este día aún. Toca Registrar Otro Ejercicio para anotar tus series."
                   )}
             </div>
-          ) : prescriptions.map((rx, idx) => {
-            const doneCount = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
-            const rxDone = doneCount >= rx.sets;
-            return (
-              <button
-                key={rx.id}
-                type="button"
-                onClick={() => setDetailExercise({ id: rx.exerciseId, name: rx.exerciseName })}
-                className="w-full px-3 py-2.5 flex items-center justify-between gap-2 min-h-[48px] text-left hover:bg-secondary/60 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  {rxDone ? (
-                    <CheckCircle2 className="w-4 h-4 text-[#00b954] shrink-0" aria-hidden="true" />
-                  ) : (
-                    <span className="text-xs font-mono text-muted-foreground w-4 text-center shrink-0">
-                      {idx + 1}.
-                    </span>
-                  )}
-                  <span className={`text-xs sm:text-sm font-medium truncate ${rxDone ? "text-emerald-400" : "text-foreground"}`}>
-                    {rx.exerciseName}
-                  </span>
-                </div>
-                <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
-                  {formatPrescriptionTarget(
-                    rx,
-                    resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
-                    locale
-                  )}
-                </span>
-              </button>
+          ) : (() => {
+            const hasSections = prescriptions.some(
+              (rx) => getPrescriptionSection(rx) !== "main"
             );
-          })}
+            const grouped = groupPrescriptionsBySection(prescriptions);
+            return PROGRAM_SECTIONS.map((sec) => {
+              const items = grouped[sec];
+              if (items.length === 0) return null;
+              const secMeta = PROGRAM_SECTION_META[sec];
+              return (
+                <div key={sec} className="divide-y divide-border/70">
+                  {hasSections && (
+                    <div className="px-3 py-1.5 bg-secondary/60 flex items-center justify-between gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider ${secMeta.badgeClass}`}
+                      >
+                        {tx(secMeta.labelEn, secMeta.labelEs)}
+                      </span>
+                      {sec !== "main" && (
+                        <span className="text-[10px] text-muted-foreground">
+                          {tx("Optional • No XP / PR", "Opcional • Sin XP / PR")}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {items.map(({ rx, sectionIndex }) => {
+                    const doneCount = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+                    const rxDone = doneCount >= rx.sets;
+                    return (
+                      <button
+                        key={rx.id}
+                        type="button"
+                        onClick={() => setDetailExercise({ id: rx.exerciseId, name: rx.exerciseName })}
+                        className="w-full px-3 py-2.5 flex items-center justify-between gap-2 min-h-[48px] text-left hover:bg-secondary/60 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {rxDone ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#00b954] shrink-0" aria-hidden="true" />
+                          ) : (
+                            <span className="text-xs font-mono text-muted-foreground w-4 text-center shrink-0">
+                              {sectionIndex + 1}.
+                            </span>
+                          )}
+                          <span className={`text-xs sm:text-sm font-medium truncate ${rxDone ? "text-emerald-400" : "text-foreground"}`}>
+                            {rx.exerciseName}
+                          </span>
+                        </div>
+                        <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
+                          {formatPrescriptionTarget(
+                            rx,
+                            resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                            locale
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            });
+          })()}
         </div>
 
         {/* Action CTAs */}
@@ -894,14 +942,48 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            {(program?.days || []).map((day) => (
-              <div key={day.id} className="rounded-xl border border-border bg-secondary/40 p-3 space-y-1">
-                <p className="text-xs font-bold text-foreground">{day.name}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {day.prescriptions.map((p) => `${p.exerciseName} (${p.sets}×${p.repTarget})`).join(" • ")}
-                </p>
-              </div>
-            ))}
+            {(program?.days || []).map((day) => {
+              const fMeta = getProgramFocusMeta(day.focus);
+              const hasSections = day.prescriptions.some(
+                (p) => getPrescriptionSection(p) !== "main"
+              );
+              const grouped = groupPrescriptionsBySection(day.prescriptions);
+              return (
+                <div key={day.id} className="rounded-xl border border-border bg-secondary/40 p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-bold text-foreground">{day.name}</p>
+                    {fMeta && (
+                      <span
+                        className={`px-1.5 py-0 rounded border text-[9px] font-bold uppercase ${fMeta.badgeClass}`}
+                      >
+                        {tx(fMeta.labelEn, fMeta.labelEs)}
+                      </span>
+                    )}
+                  </div>
+                  {hasSections ? (
+                    <div className="space-y-1">
+                      {PROGRAM_SECTIONS.map((sec) => {
+                        const items = grouped[sec];
+                        if (items.length === 0) return null;
+                        const secMeta = PROGRAM_SECTION_META[sec];
+                        return (
+                          <p key={sec} className="text-[11px] text-muted-foreground">
+                            <span className="font-semibold text-foreground">
+                              {tx(secMeta.labelEn, secMeta.labelEs)}:{" "}
+                            </span>
+                            {items.map(({ rx }) => `${rx.exerciseName} (${rx.sets}×${rx.repTarget})`).join(" • ")}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      {day.prescriptions.map((p) => `${p.exerciseName} (${p.sets}×${p.repTarget})`).join(" • ")}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <DialogFooter>
             <Button type="button" onClick={() => setGuidebookOpen(false)} className="w-full sm:w-auto">

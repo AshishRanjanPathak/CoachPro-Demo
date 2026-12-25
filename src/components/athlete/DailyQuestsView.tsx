@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { hasAthleteCheckedInToday, resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
 import { buildAthleteDailyQuests } from "@/lib/athleteQuests";
+import { isXpEligibleSet } from "@/lib/programSections";
 import { getMadridTodayIsoDate } from "@/lib/coachSchedule";
 import {
   addCompanionXp,
@@ -241,10 +242,12 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
     todayIso
   );
 
+  const mainSetsDone = session.sets.filter(isXpEligibleSet).length;
+
   const quests = useMemo(
     () =>
       buildAthleteDailyQuests({
-        completedSets: session.sets.length,
+        completedSets: mainSetsDone,
         plannedSets,
         sessionStatus: session.status,
         isRestDay,
@@ -252,7 +255,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
         hasHydratedToday: companion.hasHydratedToday,
         locale,
       }),
-    [session.sets.length, plannedSets, session.status, isRestDay, hasCheckedInToday, companion.hasHydratedToday, locale]
+    [mainSetsDone, plannedSets, session.status, isRestDay, hasCheckedInToday, companion.hasHydratedToday, locale]
   );
 
   const completedQuestsCount = quests.filter((q) => q.completed).length;
@@ -403,7 +406,7 @@ export function DailyQuestsView({ onNavigateTab }: DailyQuestsViewProps) {
     : tx("Block A • Week 2", "Bloque A • Sem 2");
   const isWorkoutDone =
     !isRestDay &&
-    (session.status === "completed" || (plannedSets > 0 && session.sets.length >= plannedSets));
+    (session.status === "completed" || (plannedSets > 0 && mainSetsDone >= plannedSets));
 
   const heroThemeBorder =
     companion.theme === "jungle"

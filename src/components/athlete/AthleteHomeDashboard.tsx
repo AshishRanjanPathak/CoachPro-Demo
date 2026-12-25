@@ -49,6 +49,7 @@ import {
 } from "@/lib/coachSchedule";
 import { triggerOptimizedConfetti } from "@/lib/performance";
 import { resolveActiveAthlete, resolveActiveSessionContext } from "@/lib/store";
+import { isXpEligibleSet } from "@/lib/programSections";
 import { useLanguage } from "@/lib/i18n";
 import { useWeightUnit } from "@/lib/useWeightUnit";
 import { convertWeight } from "@/lib/utils";
@@ -69,8 +70,8 @@ export function AthleteHomeDashboard({
   const athlete = resolveActiveAthlete(state, currentUser?.id);
   const { session, program, prescriptions, plannedSets, isRestDay } = resolveActiveSessionContext(state);
 
-  // Workout set calculations (folds CoachBuddy workout progress into Today's Session)
-  const completedSets = session.sets.length;
+  // Workout set calculations (Main Set sets only; warm-up & activation stay optional)
+  const completedSets = session.sets.filter(isXpEligibleSet).length;
   const remainingSets = Math.max(0, plannedSets - completedSets);
   const isCompleted = !isRestDay && (session.status === "completed" || (plannedSets > 0 && completedSets >= plannedSets));
   const isInProgress = completedSets > 0 && !isCompleted;
