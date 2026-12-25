@@ -244,7 +244,7 @@ export async function persistCheckInToPostgres(params: {
   if (!resolved) return null;
 
   const db = getDb();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getMadridTodayIsoDate();
   const sleepStr = params.input.sleepHours.toFixed(1);
 
   const normalizedInjuries = normalizeCheckInInjuries(params.input);
@@ -372,7 +372,7 @@ export async function resolveAthleteInjuriesInPostgres(params: {
   if (!resolved) return null;
 
   const db = getDb();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getMadridTodayIsoDate();
   const existingRows = await db
     .select()
     .from(dolenciasAtleta)

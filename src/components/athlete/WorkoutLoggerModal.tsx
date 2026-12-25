@@ -1182,13 +1182,18 @@ export function WorkoutLoggerModal({
             )}
 
             {/* Giant Instant Confirm Button */}
-            <div className="pt-3">
+            <div className="pt-3 space-y-2">
+              {!isTimedExercise && !isCardio && reps < 1 && (
+                <p role="alert" className="text-xs font-semibold text-destructive text-center">
+                  {tx("Enter at least 1 rep to log this set.", "Ingresa al menos 1 repetición para guardar.")}
+                </p>
+              )}
               <Button
                 type="button"
                 variant="default"
-                disabled={isSubmitting}
+                disabled={isSubmitting || (!isTimedExercise && !isCardio && reps < 1)}
                 onClick={() => handleCommitLogs(1)}
-                className="w-full font-bold text-base min-h-[56px] rounded-2xl shadow-md cursor-pointer flex items-center justify-center gap-2"
+                className="w-full font-bold text-base min-h-[56px] rounded-2xl shadow-md cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Check className="w-5 h-5" aria-hidden="true" />
                 <span>{isEs ? `Confirmar y Registrar Serie ${nextSetNumber}` : `Confirm & Log Set ${nextSetNumber}`}</span>

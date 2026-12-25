@@ -250,7 +250,15 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
               <Button
                 variant="outline"
                 size="sm"
-                onClick={resetWorkoutSession}
+                onClick={() => {
+                  if (
+                    typeof window !== "undefined" &&
+                    !window.confirm(`Delete today's ${session.sets.length} logged sets and reset?`)
+                  ) {
+                    return;
+                  }
+                  resetWorkoutSession();
+                }}
                 className="text-xs min-h-[48px] px-4 rounded-xl focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" /> Reset

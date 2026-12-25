@@ -301,6 +301,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
+          keepalive: true,
           body: JSON.stringify(actionPayload),
         })
           .then(async (res) => {
@@ -821,15 +822,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (isAuthenticated) {
-      void fetch("/api/workouts/undo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({
-          setIds,
-          ...(targetAthleteId ? { athleteId: targetAthleteId } : {}),
-        }),
-      })
+      const pendingBatch = latestBatchSyncRef.current;
+      void (pendingBatch ? pendingBatch.catch(() => undefined) : Promise.resolve())
+        .then(() =>
+          fetch("/api/workouts/undo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({
+              setIds,
+              ...(targetAthleteId ? { athleteId: targetAthleteId } : {}),
+            }),
+          })
+        )
         .then(async (res) => {
           if (handleUnauthorizedResponse(res) || !res.ok) return;
           const json = await res.json();

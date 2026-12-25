@@ -268,6 +268,17 @@ export function TrainingWorkspaceView() {
                 variant="outline"
                 size="sm"
                 onClick={() => {
+                  if (
+                    typeof window !== "undefined" &&
+                    !window.confirm(
+                      tx(
+                        `Delete today's ${session.sets.length} logged sets and reset?`,
+                        `¿Borrar las ${session.sets.length} series de hoy y reiniciar?`
+                      )
+                    )
+                  ) {
+                    return;
+                  }
                   setQuickDoneBanner(null);
                   resetWorkoutSession();
                 }}
