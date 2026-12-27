@@ -35,6 +35,7 @@ export interface TelemetryPoint {
   tonnage: number;
   source: "baseline" | "live";
   isPr?: boolean;
+  isTruePr?: boolean;
 }
 
 type MetricKey = "est1rm" | "weight" | "tonnage" | "reps";
@@ -45,21 +46,28 @@ function buildClientExerciseHistory(
   liveSets: WorkoutSet[],
   range: TimeRange
 ): TelemetryPoint[] {
+  let runningBest = 0;
   const realPoints: TelemetryPoint[] = buildExerciseHistoryFromSets(
     liveSets,
     exercise.id,
     exercise.trackingMethod,
     exercise.name
-  ).map((pt) => ({
-    date: pt.date,
-    weight: pt.weight,
-    reps: pt.reps,
-    rpe: pt.rpe,
-    est1rm: pt.est1rm,
-    tonnage: pt.tonnage,
-    source: "live",
-    isPr: pt.isPr,
-  }));
+  ).map((pt) => {
+    const score = pt.est1rm > 0 ? pt.est1rm : pt.reps;
+    const isTruePr = score > runningBest;
+    if (isTruePr) runningBest = score;
+    return {
+      date: pt.date,
+      weight: pt.weight,
+      reps: pt.reps,
+      rpe: pt.rpe,
+      est1rm: pt.est1rm,
+      tonnage: pt.tonnage,
+      source: "live",
+      isPr: pt.isPr,
+      isTruePr,
+    };
+  });
 
   if (range === "1M") return realPoints.slice(-4);
   if (range === "3M") return realPoints.slice(-8);
@@ -749,14 +757,16 @@ export function CoachProgressionCurve() {
                       {row.tonnage.toLocaleString()} {isCardio ? "min" : isIsometric ? "s" : isBodyweightOnly ? "reps" : "kg"}
                     </TableCell>
                     <TableCell className="text-right">
-                      {row.source === "live" ? (
-                        <Badge variant="default" className="text-[10px]">{tx("Live", "En vivo")}</Badge>
-                      ) : row.isPr ? (
-                        <Badge variant="outline" className="text-[10px] border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                          {tx("Peak", "Máx.")}
+                      {row.isTruePr ? (
+                        <Badge variant="default" className="text-[10px]">PR</Badge>
+                      ) : idx === 0 ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          {tx("Latest", "Última")}
                         </Badge>
                       ) : (
-                        <Badge variant="secondary" className="text-[10px]">{tx("Logged", "Registrado")}</Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {tx("Verified", "Verificada")}
+                        </Badge>
                       )}
                     </TableCell>
                   </TableRow>

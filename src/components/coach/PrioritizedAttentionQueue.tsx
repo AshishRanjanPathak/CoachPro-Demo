@@ -24,6 +24,7 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
 
   // Unified triage sort: injuries -> high fatigue / low readiness -> moderate -> optimal -> no check-in
   const sortedQueue = [...state.athletes].sort(compareAthletesByUrgency);
+  const urgentCount = sortedQueue.filter((a) => getAthleteUrgency(a).isFlagged).length;
 
   // Quick Prescription Adjustment Modal State
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
@@ -72,10 +73,17 @@ export function PrioritizedAttentionQueue({ onSelectAthlete, onOpenMessages }: P
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Badge variant="destructive" className="font-semibold text-xs py-0.5">
-              {tx("Live Triage", "Triaje en Vivo")}
+            <Badge
+              variant={urgentCount > 0 ? "destructive" : "secondary"}
+              className="font-semibold text-xs py-0.5 tabular-nums"
+            >
+              {urgentCount} {tx("Urgent", "Urgentes")}
             </Badge>
-            <span className="text-xs text-muted-foreground">{tx("Updated in real-time", "Actualizado en tiempo real")}</span>
+            <span className="text-xs text-muted-foreground">
+              {urgentCount > 0
+                ? tx("Action needed first", "Prioridad inmediata")
+                : tx("No urgent injury or fatigue alerts", "Sin alertas urgentes")}
+            </span>
           </div>
           <h2 className="text-xl font-bold tracking-tight text-foreground mt-1">
             {tx("Prioritized Coach Attention Queue", "Cola de Atención Priorizada")}

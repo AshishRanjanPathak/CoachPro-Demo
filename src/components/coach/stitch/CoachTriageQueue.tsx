@@ -71,6 +71,15 @@ export function CoachTriageQueue({ onSelectAthlete, onOpenMessages }: CoachTriag
           <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
             {tx("Attention Queue", "Cola de Atención")}
           </h2>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
+              flaggedAthletes.length > 0
+                ? "bg-destructive/15 text-destructive border-destructive/25"
+                : "bg-secondary text-muted-foreground border-border"
+            }`}
+          >
+            {flaggedAthletes.length} {tx("Urgent", "Urgentes")}
+          </span>
         </div>
       </div>
 

@@ -4,7 +4,6 @@ import React, { useState, useMemo } from "react";
 import { filterExercises, ALL_MUSCLE_GROUPS, ALL_CATEGORIES, REPDB_ATTRIBUTION } from "@/lib/exercises";
 import { ExerciseIndexItem } from "@/types";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
-import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -18,7 +17,6 @@ import {
   ExternalLink,
   ShieldCheck,
   Eye,
-  Plus,
   Play,
   X,
   RotateCcw
@@ -37,10 +35,6 @@ export function ExerciseLibraryView() {
   // Selected exercise for details modal
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-
-  // Quick logger integration
-  const [loggerOpen, setLoggerOpen] = useState(false);
-  const [logTargetExId, setLogTargetExId] = useState<string | undefined>(undefined);
 
   // Paginated and filtered results
   const result = useMemo(() => {
@@ -78,11 +72,6 @@ export function ExerciseLibraryView() {
   const handleOpenDetail = (id: string) => {
     setSelectedExerciseId(id);
     setDetailOpen(true);
-  };
-
-  const handleLogExerciseFromLibrary = (id: string) => {
-    setLogTargetExId(id);
-    setLoggerOpen(true);
   };
 
   return (
@@ -296,27 +285,16 @@ export function ExerciseLibraryView() {
             </div>
 
             {/* Bottom Actions */}
-            <div className="pt-3 mt-3 border-t border-border flex items-center justify-between gap-2">
+            <div className="pt-3 mt-3 border-t border-border flex items-center justify-end">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() => handleOpenDetail(ex.id)}
-                className="text-xs h-9 px-2.5 text-muted-foreground hover:text-foreground cursor-pointer min-h-[40px] flex items-center gap-1"
+                className="text-xs px-3 text-foreground cursor-pointer min-h-[44px] w-full flex items-center justify-center gap-1.5 rounded-xl"
               >
                 <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{tx("Details & Poses", "Detalles y Fases")}</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                onClick={() => handleLogExerciseFromLibrary(ex.id)}
-                className="text-xs font-semibold h-9 px-3 rounded-xl cursor-pointer min-h-[40px] shadow-xs flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{tx("Log Set", "Registrar Serie")}</span>
               </Button>
             </div>
           </Card>
@@ -392,23 +370,11 @@ export function ExerciseLibraryView() {
         </span>
       </footer>
 
-      {/* Layer 2 & 3: Exercise Detail & Demonstration Modal */}
+      {/* Layer 2 & 3: Exercise Detail & Demonstration Modal (read-only in Coach Console) */}
       <ExerciseDetailModal
         exerciseId={selectedExerciseId}
         open={detailOpen}
         onOpenChange={setDetailOpen}
-        onLogExercise={(exId) => {
-          setLogTargetExId(exId);
-          setLoggerOpen(true);
-        }}
-      />
-
-      {/* Adaptive Quick Workout Logger Modal */}
-      <WorkoutLoggerModal
-        open={loggerOpen}
-        onOpenChange={setLoggerOpen}
-        initialExerciseId={logTargetExId}
-        initialMode="quick_set"
       />
     </div>
   );

@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import {
+  computeRollingCompliancePct,
   computeScheduledStreakDays,
   filterSetsForDate,
   getMadridTodayIsoDate,
@@ -171,12 +172,7 @@ function computeAthleteTelemetryStats(
   const recentPrCount = Math.max(flaggedPrs, computedPrs);
 
   const currentStreakDays = computeScheduledStreakDays(distinctDates, scheduledWeekdays);
-
-  const weeklyTarget = Math.max(1, scheduledWeekdays.length || 3);
-  const adherencePercentage = Math.min(
-    100,
-    Math.round((totalWorkoutsCompleted / weeklyTarget) * 100)
-  );
+  const adherencePercentage = computeRollingCompliancePct(distinctDates, scheduledWeekdays);
 
   return {
     totalWorkoutsCompleted,

@@ -4251,6 +4251,87 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     );
   }
 
+  // TEST 67: QA & Security Batch 3 (F4 rolling 7-day compliance, F8/F9 coach Log Set removed, S9 role radio removed, F10 unified labels, F11 Hub/Queue urgent count parity)
+  {
+    const { computeRollingCompliancePct } = await import("../lib/coachSchedule");
+    const ashishDates = [
+      "2026-12-11",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-25",
+    ];
+    const monToSat = ["mon", "tue", "wed", "thu", "fri", "sat"] as const;
+    const complianceWithToday = computeRollingCompliancePct(
+      ashishDates,
+      [...monToSat],
+      "2026-12-25"
+    );
+    const complianceBeforeToday = computeRollingCompliancePct(
+      ashishDates.filter((d) => d !== "2026-12-25"),
+      [...monToSat],
+      "2026-12-25"
+    );
+    const complianceEmpty = computeRollingCompliancePct([], [...monToSat], "2026-12-25");
+
+    const exLibSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/ExerciseLibraryView.tsx"),
+      "utf8"
+    );
+    const loginSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/auth/LoginPage.tsx"),
+      "utf8"
+    );
+    const pageSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/page.tsx"),
+      "utf8"
+    );
+    const curveSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/stitch/CoachProgressionCurve.tsx"),
+      "utf8"
+    );
+    const triageSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/stitch/CoachTriageQueue.tsx"),
+      "utf8"
+    );
+    const queueSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/PrioritizedAttentionQueue.tsx"),
+      "utf8"
+    );
+    const bootstrapSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/server/bootstrapService.ts"),
+      "utf8"
+    );
+    const authCtxSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/domains/auth/AuthContext.tsx"),
+      "utf8"
+    );
+
+    assert(
+      complianceWithToday === 83 &&
+        complianceBeforeToday === 80 &&
+        complianceEmpty === 0 &&
+        bootstrapSrc.includes("computeRollingCompliancePct(") &&
+        authCtxSrc.includes("computeRollingCompliancePct(") &&
+        !exLibSrc.includes("WorkoutLoggerModal") &&
+        !exLibSrc.includes("onLogExercise") &&
+        !exLibSrc.includes("Log Set") &&
+        !loginSrc.includes('role="radiogroup"') &&
+        !loginSrc.includes("coachpro_role_notice") &&
+        !pageSrc.includes("coachpro_role_notice") &&
+        curveSrc.includes("row.isTruePr") &&
+        curveSrc.includes('tx("Latest", "Última")') &&
+        curveSrc.includes('tx("Verified", "Verificada")') &&
+        !curveSrc.includes('tx("Live", "En vivo")') &&
+        triageSrc.includes("{flaggedAthletes.length} {tx(\"Urgent\", \"Urgentes\")}") &&
+        queueSrc.includes("{urgentCount} {tx(\"Urgent\", \"Urgentes\")}"),
+      "QA & Security Batch 3 verified: F4 rolling 7-day compliance (83% w/ today, 80% before today), F8/F9 coach Log Set removed, S9 role radio removed, F10 unified PR/Latest/Verified labels, and F11 Hub/Queue urgent count parity"
+    );
+  }
+
   return { passed, failed, results };
 }
 

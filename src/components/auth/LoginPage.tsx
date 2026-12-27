@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useAuth } from "@/domains/auth/AuthContext";
-import { UserRole } from "@/types";
 import { useLanguage } from "@/lib/i18n";
 import { LanguageSwitch } from "@/components/shared/LanguageSwitch";
 import { EuPrivacyNoticeLink } from "@/components/shared/EuPrivacyNoticeLink";
@@ -14,8 +13,6 @@ const InviteOnboardingFlow = dynamic(
   { ssr: false }
 );
 import {
-  Dumbbell,
-  Activity,
   Eye,
   EyeOff,
   ArrowRight,
@@ -27,7 +24,6 @@ import {
 export function LoginPage() {
   const { applyServerSession } = useAuth();
   const { tx } = useLanguage();
-  const [selectedRole, setSelectedRole] = useState<"athlete" | "coach">("athlete");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -35,38 +31,6 @@ export function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [showInviteClaim, setShowInviteClaim] = useState(false);
-
-  const roleMeta = {
-    athlete: {
-      actualRole: "athlete" as UserRole,
-      title: tx("Athlete", "Atleta"),
-      copy: tx(
-        "Access your workouts, submit daily recovery, and track your progress.",
-        "Accede a tus entrenamientos, registra tu recuperación y sigue tu progreso."
-      ),
-      btnText: tx("Sign in to Athlete Space", "Entrar al Espacio Atleta"),
-      placeholderEmail: tx("athlete@club.com", "atleta@club.com"),
-      icon: <Dumbbell className="w-4 h-4" />
-    },
-    coach: {
-      actualRole: "coach" as UserRole,
-      title: tx("Coach", "Entrenador"),
-      copy: tx(
-        "Manage your athletes, attention queue, programs, and performance reports.",
-        "Gestiona tus atletas, avisos prioritarios, programas e informes."
-      ),
-      btnText: tx("Sign in to Coach Console", "Entrar a Consola Coach"),
-      placeholderEmail: tx("coach@club.com", "coach@club.com"),
-      icon: <Activity className="w-4 h-4" />
-    },
-  };
-
-  const currentInfo = roleMeta[selectedRole];
-
-  const handleRoleSelect = (roleKey: "athlete" | "coach") => {
-    setSelectedRole(roleKey);
-    setErrorMsg(null);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,16 +65,6 @@ export function LoginPage() {
             )
         );
         return;
-      }
-
-      if (selectedRole === "coach" && json.data.user.role === "athlete" && typeof window !== "undefined") {
-        window.sessionStorage.setItem(
-          "coachpro_role_notice",
-          tx(
-            "You signed in with an Athlete account, so we opened your Athlete portal (Coach tools require a Coach login).",
-            "Iniciaste sesión con una cuenta de Atleta, por lo que abrimos tu portal de Atleta (el panel de Coach requiere cuenta de entrenador)."
-          )
-        );
       }
 
       await applyServerSession(
@@ -191,39 +145,11 @@ export function LoginPage() {
             {tx("Sign in to BONOBO", "Inicia sesión en BONOBO")}
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            {tx("Choose your role to continue.", "Elige tu rol para continuar.")}
+            {tx(
+              "Sign in with your account email to open your portal.",
+              "Inicia sesión con tu correo para abrir tu portal."
+            )}
           </p>
-        </div>
-
-        {/* Role Segmented Selector */}
-        <div className="flex flex-col">
-          <div
-            role="radiogroup"
-            aria-label="Portal access role"
-            className="p-1 rounded-xl bg-secondary/80 border border-border grid grid-cols-2 gap-1 shadow-xs"
-          >
-            {(["athlete", "coach"] as const).map((rKey) => {
-              const meta = roleMeta[rKey];
-              const isChecked = selectedRole === rKey;
-              return (
-                <button
-                  key={rKey}
-                  type="button"
-                  role="radio"
-                  aria-checked={isChecked}
-                  onClick={() => handleRoleSelect(rKey)}
-                  className={`transition-[background-color,color] duration-150 ease-[var(--ease-out)] flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold cursor-pointer min-h-[38px] active:scale-[0.98] ${
-                    isChecked
-                      ? "bg-card text-foreground border border-border"
-                      : "text-muted-foreground hover:text-foreground hover:bg-card/40"
-                  }`}
-                >
-                  <span className={isChecked ? "text-brand" : "text-muted-foreground"}>{meta.icon}</span>
-                  <span>{meta.title}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* Login Form Card */}
@@ -247,7 +173,7 @@ export function LoginPage() {
                   setEmail(e.target.value);
                   setErrorMsg(null);
                 }}
-                placeholder={currentInfo.placeholderEmail}
+                placeholder={tx("you@club.com", "tu@club.com")}
                 className="w-full h-11 px-3.5 bg-background rounded-lg text-sm text-foreground placeholder:text-muted-foreground border border-border focus-visible:ring-2 focus-visible:ring-brand focus-visible:border-brand focus-visible:outline-hidden transition-colors"
               />
             </div>
@@ -336,7 +262,7 @@ export function LoginPage() {
               disabled={isLoading}
               className="w-full h-11 rounded-lg bg-primary text-primary-foreground text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-xs hover:opacity-90 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-hidden cursor-pointer mt-1 min-h-[44px]"
             >
-              <span>{isLoading ? tx("Authenticating…", "Iniciando sesión…") : currentInfo.btnText}</span>
+              <span>{isLoading ? tx("Authenticating…", "Iniciando sesión…") : tx("Sign in", "Iniciar sesión")}</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </form>

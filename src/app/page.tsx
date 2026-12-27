@@ -120,16 +120,6 @@ function AppContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [targetedRecipientId, setTargetedRecipientId] = useState<string | undefined>(undefined);
-  const [roleSwitchNotice, setRoleSwitchNotice] = useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!isAuthenticated || typeof window === "undefined") return;
-    const raw = window.sessionStorage.getItem("coachpro_role_notice");
-    if (raw) {
-      window.sessionStorage.removeItem("coachpro_role_notice");
-      setRoleSwitchNotice(raw);
-    }
-  }, [isAuthenticated]);
 
   const urlTab = searchParams.get("tab");
   const defaultTab = currentRole === "coach" ? "dashboard" : "path";
@@ -301,22 +291,6 @@ function AppContent() {
 
       {/* Main View Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
-        {roleSwitchNotice && (
-          <div
-            role="status"
-            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-xs text-foreground"
-          >
-            <span>{roleSwitchNotice}</span>
-            <button
-              type="button"
-              onClick={() => setRoleSwitchNotice(null)}
-              className="shrink-0 font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
-              aria-label={tx("Dismiss notice", "Cerrar aviso")}
-            >
-              ×
-            </button>
-          </div>
-        )}
         <ErrorBoundary name="MainTabContent">
           {/* ATHLETE INDEPENDENT INTERFACE (Duolingo Path Structure + Pro View Toggle) */}
           {currentRole === "athlete" && (

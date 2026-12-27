@@ -41,6 +41,7 @@ import {
   resolveExerciseMeta,
 } from "@/lib/exercises";
 import {
+  computeRollingCompliancePct,
   computeScheduledStreakDays,
   extractProgramWeekdays,
   getMadridTodayIsoDate,
@@ -176,11 +177,7 @@ function computeLiveAthleteStats(
     buildPersonalRecordsFromSets(athSets).length
   );
   const currentStreakDays = computeScheduledStreakDays(distinctDates, ath.scheduledWeekdays);
-  const weeklyTarget = Math.max(1, ath.scheduledWeekdays?.length || 3);
-  const adherencePercentage = Math.min(
-    100,
-    Math.round((totalWorkoutsCompleted / weeklyTarget) * 100)
-  );
+  const adherencePercentage = computeRollingCompliancePct(distinctDates, ath.scheduledWeekdays);
   return {
     totalWorkoutsCompleted,
     adherencePercentage,

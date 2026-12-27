@@ -159,6 +159,56 @@ export function computeScheduledStreakDays(
   return streak;
 }
 
+/**
+ * Computes rolling compliance percentage across the last `windowDays` calendar days
+ * ending at `todayIso` in Europe/Madrid time: completed scheduled days divided by
+ * scheduled days in the window. An unlogged `todayIso` is excluded from the denominator
+ * until midnight so athletes are not penalized before finishing today's session.
+ */
+export function computeRollingCompliancePct(
+  completedDates: string[],
+  scheduledWeekdays: WeekdayKey[] | undefined,
+  todayIso: string = getMadridTodayIsoDate(),
+  windowDays = 7
+): number {
+  if (!todayIso || windowDays <= 0) return 0;
+  const completedSet = new Set(
+    completedDates.map((d) => toCalendarDateIso(d)).filter(Boolean)
+  );
+  if (completedSet.size === 0) return 0;
+
+  const activeSchedule = new Set<WeekdayKey>(
+    scheduledWeekdays && scheduledWeekdays.length > 0
+      ? scheduledWeekdays
+      : ALL_WEEKDAYS
+  );
+
+  let cursorMs = new Date(`${todayIso}T12:00:00Z`).getTime();
+  if (Number.isNaN(cursorMs)) return 0;
+
+  let scheduledCount = 0;
+  let completedCount = 0;
+  for (let i = 0; i < windowDays; i++) {
+    const cursorIso = new Date(cursorMs).toISOString().slice(0, 10);
+    const isToday = i === 0;
+    const isScheduled = activeSchedule.has(getWeekdayKeyForIsoDate(cursorIso));
+    const isDone = completedSet.has(cursorIso);
+
+    if (isScheduled) {
+      if (isDone) {
+        scheduledCount += 1;
+        completedCount += 1;
+      } else if (!isToday) {
+        scheduledCount += 1;
+      }
+    }
+    cursorMs -= 86_400_000;
+  }
+
+  if (scheduledCount === 0) return 0;
+  return Math.min(100, Math.round((completedCount / scheduledCount) * 100));
+}
+
 export function filterSetsForDate(
   sets: WorkoutSet[] | undefined,
   dateIso: string = getMadridTodayIsoDate()
