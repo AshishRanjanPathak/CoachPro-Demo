@@ -4510,6 +4510,296 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     );
   }
 
+  // TEST 71: Coach 3-page PDF report analytics, privacy gating, zero fake data, and xref integrity
+  {
+    const { buildAthleteReportBundle } = await import("../lib/reportAnalytics");
+    const { buildAthleteReportPdfBytes } = await import("../lib/pdfExport");
+
+    const baseAthlete = {
+      ...INITIAL_ATHLETES[0],
+      id: "rep-ath-1",
+      name: "Jordan Rivera",
+      email: "jordan@demo.invalid",
+      squad: "Verin FC",
+      scheduledWeekdays: ["mon", "wed", "fri"] as ("mon" | "wed" | "fri")[],
+      readinessScore: 8,
+      fatigueLevel: "low" as const,
+      currentStreakDays: 4,
+      adherencePercentage: 92,
+      totalWorkoutsCompleted: 6,
+    };
+
+    const reportSets = [
+      // Warm-up & activation MUST be excluded from tonnage/PRs/sessions
+      {
+        id: "rs-wu",
+        athleteId: "rep-ath-1",
+        exerciseId: "ex-1",
+        exerciseName: "Barbell Back Squat",
+        section: "warmup" as const,
+        setNumber: 1,
+        completedWeightKg: 40,
+        completedReps: 10,
+        rpe: 4,
+        completedAt: "2026-12-28T10:00:00Z",
+      },
+      {
+        id: "rs-act",
+        athleteId: "rep-ath-1",
+        exerciseId: "ex-act",
+        exerciseName: "Glute Bridge",
+        section: "activation" as const,
+        setNumber: 1,
+        completedWeightKg: 0,
+        completedReps: 15,
+        rpe: 5,
+        completedAt: "2026-12-28T10:05:00Z",
+      },
+      // Main sets across two weeks
+      {
+        id: "rs-1",
+        athleteId: "rep-ath-1",
+        exerciseId: "ex-1",
+        exerciseName: "Barbell Back Squat",
+        section: "main" as const,
+        setNumber: 1,
+        completedWeightKg: 100,
+        completedReps: 5,
+        rpe: 8,
+        completedAt: "2026-12-21T11:00:00Z",
+      },
+      {
+        id: "rs-2",
+        athleteId: "rep-ath-1",
+        exerciseId: "ex-1",
+        exerciseName: "Barbell Back Squat",
+        section: "main" as const,
+        setNumber: 2,
+        completedWeightKg: 110,
+        completedReps: 5,
+        rpe: 8.5,
+        completedAt: "2026-12-28T11:00:00Z",
+      },
+      {
+        id: "rs-3",
+        athleteId: "rep-ath-1",
+        exerciseId: "ex-2",
+        exerciseName: "Barbell Bench Press",
+        section: "main" as const,
+        setNumber: 1,
+        completedWeightKg: 80,
+        completedReps: 5,
+        rpe: 7.5,
+        completedAt: "2026-12-28T11:20:00Z",
+      },
+      {
+        id: "rs-4",
+        athleteId: "rep-ath-1",
+        exerciseId: "ex-1",
+        exerciseName: "Barbell Back Squat",
+        section: "main" as const,
+        setNumber: 3,
+        completedWeightKg: 110,
+        completedReps: 5,
+        rpe: 9,
+        completedAt: "2026-12-28T11:30:00Z",
+      },
+    ];
+
+    const reportCheckIns = [
+      {
+        id: "rc-1",
+        athleteId: "rep-ath-1",
+        date: "2026-12-27",
+        readinessScore: 7,
+        sorenessScore: 3,
+        fatigueLevel: "moderate" as const,
+        sleepHours: 7.5,
+        hasInjury: false,
+        notes: "Felt solid after travel",
+      },
+      {
+        id: "rc-2",
+        athleteId: "rep-ath-1",
+        date: "2026-12-28",
+        readinessScore: 9,
+        sorenessScore: 1,
+        fatigueLevel: "low" as const,
+        sleepHours: 8.5,
+        hasInjury: true,
+        injuryLocation: "Left Hamstring",
+        injurySeverity: "mild" as const,
+        notes: "Minor tightness",
+      },
+      // Another athlete's check-in must never leak
+      {
+        id: "rc-other",
+        athleteId: "someone-else",
+        date: "2026-12-28",
+        readinessScore: 2,
+        sorenessScore: 5,
+        fatigueLevel: "severe" as const,
+        sleepHours: 3,
+        hasInjury: true,
+        injuryLocation: "Wrong Athlete Knee",
+      },
+    ];
+
+    const reportNotes = [
+      {
+        id: "rn-pub",
+        athleteId: "rep-ath-1",
+        coachId: "c1",
+        authorName: "Head Coach",
+        content: "Keep squat depth crisp next block.",
+        isPrivate: false,
+        createdAt: "2026-12-28T12:00:00Z",
+      },
+      {
+        id: "rn-priv",
+        athleteId: "rep-ath-1",
+        coachId: "c1",
+        authorName: "Head Coach",
+        content: "INTERNAL_PRIVATE_TOKEN_DO_NOT_LEAK",
+        isPrivate: true,
+        createdAt: "2026-12-28T12:05:00Z",
+      },
+    ];
+
+    const bundleShared = buildAthleteReportBundle({
+      athlete: baseAthlete,
+      sets: reportSets,
+      checkIns: reportCheckIns,
+      notes: reportNotes,
+      exercises: INITIAL_EXERCISES,
+      windowKey: "8W",
+      includePrivateNotes: false,
+      todayIso: "2026-12-30",
+    });
+
+    const bundleWithPrivate = buildAthleteReportBundle({
+      athlete: baseAthlete,
+      sets: reportSets,
+      checkIns: reportCheckIns,
+      notes: reportNotes,
+      exercises: INITIAL_EXERCISES,
+      windowKey: "8W",
+      includePrivateNotes: true,
+      todayIso: "2026-12-30",
+    });
+
+    const emptyBundle = buildAthleteReportBundle({
+      athlete: { ...baseAthlete, id: "empty-ath", readinessScore: 0 },
+      sets: [],
+      checkIns: [],
+      notes: [],
+      exercises: INITIAL_EXERCISES,
+      windowKey: "8W",
+      todayIso: "2026-12-30",
+    });
+
+    const expectedTonnage = 100 * 5 + 110 * 5 + 80 * 5 + 110 * 5; // 2000 kg (warm-up 400 kg excluded)
+    const pdfBytes = buildAthleteReportPdfBytes({
+      athleteName: baseAthlete.name,
+      athleteEmail: baseAthlete.email,
+      coachName: "Head Coach",
+      squad: "Verin FC",
+      programTitle: "Strength Block A",
+      periodLabel: "6 Weeks",
+      generatedDate: "2026-12-30",
+      adherencePct: 92,
+      workoutsCompleted: 6,
+      activeInjurySummary: "Left Hamstring",
+      prs: bundleShared.prs,
+      assessmentLines: ["Jordan Rivera completed 2 sessions in the last 8 weeks window."],
+      biometricsLine: "21y • 180cm • 74kg",
+      goalLine: "Maximal Strength",
+      scheduledDaysLabel: "Mon/Wed/Fri",
+      streakDays: 4,
+      windowLabel: bundleShared.windowLabel,
+      activeInjuries: [
+        { location: "Left Hamstring", severity: "mild", flaggedAt: "2026-12-28", details: "Minor tightness" },
+      ],
+      sundayRpe: {
+        sundayDate: "2026-12-27",
+        submitted: true,
+        rpeScore: 8,
+        sessionType: "match",
+      },
+      bundle: bundleShared,
+    });
+
+    const pdfStr = new TextDecoder().decode(pdfBytes);
+    const startXrefMatch = pdfStr.match(/startxref\n(\d+)\n%%EOF$/);
+    const startXrefPos = startXrefMatch ? Number(startXrefMatch[1]) : -1;
+    const xrefSlice = startXrefPos > 0 ? new TextDecoder().decode(pdfBytes.slice(startXrefPos, startXrefPos + 5)) : "";
+    const objOffsetLines = pdfStr.match(/^\d{10} 00000 n $/gm) || [];
+    const allOffsetsValid =
+      objOffsetLines.length === 10 && // Catalog, Pages, F1, F2, + 3 * (Page + Contents)
+      objOffsetLines.every((line, idx) => {
+        const off = Number(line.slice(0, 10));
+        const head = new TextDecoder().decode(pdfBytes.slice(off, off + 12));
+        return head.startsWith(`${idx + 1} 0 obj`);
+      });
+
+    const modalSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/coach/ClientReportModal.tsx"),
+      "utf8"
+    );
+
+    const dec28Cell = bundleShared.heatmap28.find((c) => c.isoDate === "2026-12-28");
+    const dec21Cell = bundleShared.heatmap28.find((c) => c.isoDate === "2026-12-21");
+
+    assert(
+      bundleShared.totalMainSets === 4 &&
+        bundleShared.totalTonnageKg === expectedTonnage &&
+        bundleShared.distinctSessionDays === 2 &&
+        bundleShared.avgSetRpe === 8.3 &&
+        bundleShared.avgReadiness === 8 &&
+        bundleShared.avgSleepHours === 8 &&
+        bundleShared.avgSoreness === 2 &&
+        bundleShared.latestFatigue === "low" &&
+        bundleShared.recentCheckIns.every((c) => c.injuryLocation !== "Wrong Athlete Knee") &&
+        bundleShared.sharedNotes.length === 1 &&
+        !bundleShared.sharedNotes[0].content.includes("INTERNAL_PRIVATE_TOKEN_DO_NOT_LEAK") &&
+        bundleWithPrivate.sharedNotes.length === 2 &&
+        bundleShared.heatmap28.length === 28 &&
+        dec28Cell?.status === "completed" &&
+        dec21Cell?.status === "partial" &&
+        emptyBundle.totalMainSets === 0 &&
+        emptyBundle.totalTonnageKg === 0 &&
+        emptyBundle.avgSetRpe === null &&
+        emptyBundle.avgReadiness === null &&
+        emptyBundle.avgSleepHours === null &&
+        emptyBundle.avgSoreness === null &&
+        emptyBundle.weeklyVolume.length === 0 &&
+        emptyBundle.topLiftName === null &&
+        emptyBundle.muscleSplit.length === 0 &&
+        emptyBundle.prs.length === 0 &&
+        emptyBundle.recentSessions.length === 0 &&
+        emptyBundle.heatmap28.length === 28 &&
+        pdfStr.startsWith("%PDF-1.4") &&
+        pdfStr.includes("/Count 3") &&
+        pdfStr.trimEnd().endsWith("%%EOF") &&
+        xrefSlice === "xref\n" &&
+        allOffsetsValid &&
+        pdfStr.includes("Recovery, Sleep, Soreness, RPE & Consistency") &&
+        pdfStr.includes("Peak Performances, Session Log & Coach Assessment") &&
+        pdfStr.includes("8/10") &&
+        pdfStr.includes("Left Hamstring") &&
+        pdfStr.includes("Keep squat depth crisp next block.") &&
+        !pdfStr.includes("INTERNAL_PRIVATE_TOKEN_DO_NOT_LEAK") &&
+        !pdfStr.includes("Wrong Athlete Knee") &&
+        !pdfStr.includes("142.5") &&
+        modalSrc.includes("buildAthleteReportBundle") &&
+        modalSrc.includes("/api/sunday-rpe") &&
+        modalSrc.includes("useState(false)") &&
+        !modalSrc.includes("142.5") &&
+        !modalSrc.includes("Alex demonstrated"),
+      "3-page Coach PDF report aggregates strength/recovery/sleep/soreness/RPE/Sunday RPE accurately, excludes warm-ups & private notes by default, emits zero fake data, and writes valid UTF-8 xref offsets"
+    );
+  }
+
   return { passed, failed, results };
 }
 

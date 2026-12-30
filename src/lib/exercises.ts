@@ -300,6 +300,7 @@ export interface ResolvedExerciseMeta {
   id: string;
   name: string;
   category: ExerciseCategory;
+  primaryMuscle?: MuscleGroup;
   trackingMethod: TrackingMethod;
   isBodyweight: boolean;
   thumbUrl?: string;
@@ -340,6 +341,7 @@ export function resolveExerciseMeta(
       id: fromBase.id,
       name: fromBase.name,
       category: fromBase.category,
+      primaryMuscle: fromBase.primaryMuscle,
       trackingMethod: fromBase.trackingMethod,
       isBodyweight:
         fromBase.category === "bodyweight" && fromBase.trackingMethod !== "weight_reps",
@@ -352,6 +354,7 @@ export function resolveExerciseMeta(
       id: fromRepDb.id,
       name: fromRepDb.name,
       category: fromRepDb.category,
+      primaryMuscle: fromRepDb.primaryMuscle,
       trackingMethod: fromRepDb.trackingMethod,
       isBodyweight: fromRepDb.isBodyweight,
       thumbUrl: fromRepDb.thumbUrl,
