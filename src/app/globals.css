@@ -630,6 +630,85 @@ button, a, input, select, textarea {
   transition: transform 360ms var(--ease-out);
 }
 
+/* Bonobo Loading Screen — compositor-only transform/opacity animations */
+@keyframes bonobo-load-bob {
+  0% {
+    transform: translateY(0px) rotate(-1.8deg);
+  }
+  100% {
+    transform: translateY(-9px) rotate(1.8deg);
+  }
+}
+
+@keyframes bonobo-load-shadow {
+  0% {
+    transform: scaleX(1);
+    opacity: 0.22;
+  }
+  100% {
+    transform: scaleX(0.76);
+    opacity: 0.1;
+  }
+}
+
+@keyframes bonobo-load-badge {
+  0% {
+    transform: rotate(-10deg) translateY(0px);
+  }
+  100% {
+    transform: rotate(10deg) translateY(-3px);
+  }
+}
+
+@keyframes bonobo-load-bar {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes bonobo-quip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+@keyframes bonobo-fade-only {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bonobo-load-bob {
+  animation: bonobo-load-bob 1100ms var(--ease-in-out) infinite alternate;
+}
+
+.bonobo-load-shadow {
+  animation: bonobo-load-shadow 1100ms var(--ease-in-out) infinite alternate;
+}
+
+.bonobo-load-badge {
+  animation: bonobo-load-badge 780ms var(--ease-in-out) infinite alternate;
+}
+
+.bonobo-load-bar {
+  animation: bonobo-load-bar 1250ms var(--ease-in-out) infinite;
+}
+
+.bonobo-quip-in {
+  animation: bonobo-quip-in 220ms var(--ease-out) both;
+}
+
 .animate-float {
   animation: floatSlow 3.6s ease-in-out infinite;
 }
@@ -678,8 +757,21 @@ button, a, input, select, textarea {
   .rb-shiny-text,
   .rb-blur-text,
   .rb-star-border-ring,
-  .rb-line-draw {
+  .rb-line-draw,
+  .bonobo-load-bob,
+  .bonobo-load-shadow,
+  .bonobo-load-badge {
     animation: none !important;
+  }
+
+  .bonobo-load-bar {
+    animation: none !important;
+    transform: translateX(75%) !important;
+  }
+
+  .bonobo-quip-in {
+    animation-name: bonobo-fade-only !important;
+    animation-duration: 150ms !important;
   }
 
   .rb-shiny-text {

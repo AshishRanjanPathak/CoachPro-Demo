@@ -54,6 +54,7 @@ import { createInitialsAvatarDataUrl } from "@/lib/accountSecurity";
 import { calculateEstimated1RM } from "@/lib/utils";
 import { buildPersonalRecordsFromSets } from "@/lib/workoutAnalytics";
 import {
+  doesSetMatchPrescription,
   encodePlannedModeInNotes,
   getExerciseIdentityKey,
   getMainSetPrescriptions,
@@ -1050,7 +1051,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Done as Planned logs Main Set prescriptions only; warm-up & activation stay optional
     getMainSetPrescriptions(ctx.prescriptions).forEach((rx) => {
       const doneCount = existingSets.filter(
-        (s) => s.exerciseId === rx.exerciseId && isXpEligibleSet(s)
+        (s) => doesSetMatchPrescription(s, rx) && isXpEligibleSet(s)
       ).length;
       const missingCount = Math.max(0, (rx.sets || 1) - doneCount);
       const exMeta = resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName);

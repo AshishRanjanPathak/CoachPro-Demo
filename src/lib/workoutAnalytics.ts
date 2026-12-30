@@ -3,6 +3,7 @@ import {
   isPrEligibleSet,
   isXpEligibleSet,
 } from "@/lib/programSections";
+import { toCalendarDateIso } from "@/lib/coachSchedule";
 import { WorkoutSet } from "@/types";
 import { calculateEstimated1RM } from "@/lib/utils";
 
@@ -20,7 +21,7 @@ export function computeQualifyingWorkoutDates(
   const countsByDate = new Map<string, number>();
   for (const s of sets) {
     if (!isXpEligibleSet(s)) continue;
-    const dayKey = s.completedAt ? s.completedAt.slice(0, 10) : "";
+    const dayKey = s.completedAt ? toCalendarDateIso(s.completedAt) : "";
     if (!dayKey) continue;
     countsByDate.set(dayKey, (countsByDate.get(dayKey) || 0) + 1);
   }
@@ -91,7 +92,9 @@ export function buildExerciseHistoryFromSets(
 
   const byDay = new Map<string, WorkoutSet[]>();
   for (const s of matching) {
-    const dayKey = s.completedAt ? s.completedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+    const dayKey = s.completedAt
+      ? toCalendarDateIso(s.completedAt)
+      : toCalendarDateIso(new Date());
     const list = byDay.get(dayKey) || [];
     list.push(s);
     byDay.set(dayKey, list);
@@ -160,7 +163,7 @@ export function buildPersonalRecordsFromSets(
       s.completedWeightKg > 0
         ? calculateEstimated1RM(s.completedWeightKg, s.completedReps)
         : s.completedReps;
-    const isoDate = s.completedAt ? s.completedAt.slice(0, 10) : "";
+    const isoDate = s.completedAt ? toCalendarDateIso(s.completedAt) : "";
     const identityKey = getExerciseIdentityKey(s);
     const existing = bestByExercise.get(identityKey);
     if (!existing || est1Rm >= existing.est1Rm) {

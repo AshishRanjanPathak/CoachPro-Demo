@@ -3,7 +3,12 @@
 import React, { useState } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
-import { getMainSetPrescriptions, isXpEligibleSet } from "@/lib/programSections";
+import {
+  doesSetMatchPrescription,
+  getMainSetPrescriptions,
+  getPrescriptionSection,
+  isXpEligibleSet,
+} from "@/lib/programSections";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -58,7 +63,7 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
 
   // Find next unfinished exercise
   const nextUnfinishedRx = prescriptions.find(rx => {
-    const count = session.sets.filter(s => s.exerciseId === rx.exerciseId).length;
+    const count = session.sets.filter(s => doesSetMatchPrescription(s, rx)).length;
     return count < rx.sets;
   }) || prescriptions[0];
 
@@ -140,8 +145,12 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
                 No exercises prescribed in this block yet. Use <strong className="text-foreground">Quick Log</strong> to record freeform sets.
               </div>
             ) : prescriptions.map((rx, idx) => {
-              const loggedSets = session.sets.filter(s => s.exerciseId === rx.exerciseId);
+              const loggedSets = session.sets.filter(s => doesSetMatchPrescription(s, rx));
               const isRxComplete = loggedSets.length >= rx.sets;
+              const isSkippedOptional =
+                isCompleted &&
+                loggedSets.length === 0 &&
+                getPrescriptionSection(rx) !== "main";
               const thumbUrl = resolveExerciseThumbnail(rx.exerciseId, rx.exerciseName);
 
               return (
@@ -223,7 +232,9 @@ export function TodayWorkoutCard({ loggerOpen: externalLoggerOpen, onLoggerOpenC
                       variant={isRxComplete ? "outline" : "secondary"}
                       className={isRxComplete ? "tabular-nums text-xs px-2.5 py-1 font-semibold border-success/30 bg-success/10 text-success" : "tabular-nums text-xs px-2.5 py-1 font-semibold"}
                     >
-                      {loggedSets.length}&nbsp;/&nbsp;{rx.sets}&nbsp;sets
+                      {isSkippedOptional
+                        ? "Optional • Skipped"
+                        : `${loggedSets.length}\u00A0/\u00A0${rx.sets}\u00A0sets`}
                     </Badge>
 
                     <Button

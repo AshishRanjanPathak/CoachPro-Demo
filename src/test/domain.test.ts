@@ -4332,6 +4332,184 @@ export async function runTests(): Promise<{ passed: number; failed: number; resu
     );
   }
 
+  // TEST 68: Funny Bonobo Loading Screen (hydration-safe, EN/ES quips, reduced-motion, wired in page.tsx & loading.tsx)
+  {
+    const loaderSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/shared/BonoboLoadingScreen.tsx"),
+      "utf8"
+    );
+    const loadingRouteSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/loading.tsx"),
+      "utf8"
+    );
+    const pageSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/page.tsx"),
+      "utf8"
+    );
+    const cssSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/globals.css"),
+      "utf8"
+    );
+    const { BONOBO_LOADING_QUIPS } = await import(
+      "../components/shared/BonoboLoadingScreen"
+    );
+    assert(
+      BONOBO_LOADING_QUIPS.length >= 12 &&
+        BONOBO_LOADING_QUIPS.every((q) => q.en.trim().length > 0 && q.es.trim().length > 0) &&
+        loaderSrc.includes("useState(0)") &&
+        loaderSrc.includes("/companion/bonobo-pumped.png") &&
+        loadingRouteSrc.includes("BonoboLoadingScreen") &&
+        pageSrc.includes("<BonoboLoadingScreen />") &&
+        cssSrc.includes("@keyframes bonobo-load-bob") &&
+        cssSrc.includes("@keyframes bonobo-fade-only") &&
+        cssSrc.includes(".bonobo-load-bar"),
+      "BonoboLoadingScreen renders hydration-safe EN/ES gym quips, compositor-only animations with reduced-motion fallback, and is wired into page.tsx and app/loading.tsx"
+    );
+  }
+
+  // TEST 69: Exercise matching fallback, skipped optional labels, and Europe/Madrid dates in analytics
+  {
+    const { doesSetMatchPrescription } = await import("../lib/programSections");
+    const { computeQualifyingWorkoutDates } = await import("../lib/workoutAnalytics");
+
+    const rxSquat = { exerciseId: "ex-1", exerciseName: "Barbell Back Squat" };
+    const idMatch = doesSetMatchPrescription(
+      { exerciseId: "ex-1", exerciseName: "Back Squat (Variant)" },
+      rxSquat
+    );
+    const nameFallbackMatch = doesSetMatchPrescription(
+      { exerciseId: "custom-99999", exerciseName: "  barbell   back squat " },
+      rxSquat
+    );
+    const nonMatch = doesSetMatchPrescription(
+      { exerciseId: "ex-2", exerciseName: "Barbell Bench Press" },
+      rxSquat
+    );
+
+    // 23:30 UTC on Dec 29 is 00:30 CET on Dec 30 in Europe/Madrid
+    const lateMadridSets: WorkoutSet[] = [1, 2, 3].map((n) => ({
+      id: `m-${n}`,
+      exerciseId: "ex-1",
+      exerciseName: "Barbell Back Squat",
+      setNumber: n,
+      completedWeightKg: 100,
+      completedReps: 5,
+      completedAt: `2026-12-29T23:3${n}:00.000Z`,
+    }));
+    const qualifying = computeQualifyingWorkoutDates(lateMadridSets);
+
+    const pathSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/TrainingPathView.tsx"),
+      "utf8"
+    );
+    const lessonSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/WorkoutLessonRunner.tsx"),
+      "utf8"
+    );
+    const workspaceSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/TrainingWorkspaceView.tsx"),
+      "utf8"
+    );
+    const todayCardSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/TodayWorkoutCard.tsx"),
+      "utf8"
+    );
+    const loggerSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/WorkoutLoggerModal.tsx"),
+      "utf8"
+    );
+    const authCtxSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/domains/auth/AuthContext.tsx"),
+      "utf8"
+    );
+
+    assert(
+      idMatch &&
+        nameFallbackMatch &&
+        !nonMatch &&
+        qualifying.length === 1 &&
+        qualifying[0] === "2026-12-30" &&
+        pathSrc.includes("doesSetMatchPrescription(") &&
+        pathSrc.includes("Optional • Skipped") &&
+        lessonSrc.includes("doesSetMatchPrescription(") &&
+        lessonSrc.includes("rxSkippedOpt") &&
+        workspaceSrc.includes("doesSetMatchPrescription(") &&
+        workspaceSrc.includes("Optional • Skipped") &&
+        todayCardSrc.includes("doesSetMatchPrescription(") &&
+        todayCardSrc.includes("Optional • Skipped") &&
+        loggerSrc.includes("doesSetMatchPrescription(") &&
+        authCtxSrc.includes("doesSetMatchPrescription(s, rx)"),
+      "Logged sets match prescribed exercises by ID or normalized name, skipped warm-up/activation rows show Optional • Skipped after completion, and analytics dates use Europe/Madrid"
+    );
+  }
+
+  // TEST 70: Bonus Chest single-claim lock, weekly date scoping, and duplicate server marker persistence
+  {
+    const prevWeekDates = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"];
+    const dec28Week = {
+      mon: { weekday: "mon" as const, isoDate: "2026-12-28", dayOfMonth: 28, shortDateLabel: "Dec 28" },
+      tue: { weekday: "tue" as const, isoDate: "2026-12-29", dayOfMonth: 29, shortDateLabel: "Dec 29" },
+      wed: { weekday: "wed" as const, isoDate: "2026-12-30", dayOfMonth: 30, shortDateLabel: "Dec 30" },
+      thu: { weekday: "thu" as const, isoDate: "2026-12-31", dayOfMonth: 31, shortDateLabel: "Dec 31" },
+      fri: { weekday: "fri" as const, isoDate: "2027-01-01", dayOfMonth: 1, shortDateLabel: "Jan 1" },
+      sat: { weekday: "sat" as const, isoDate: "2027-01-02", dayOfMonth: 2, shortDateLabel: "Jan 2" },
+      sun: { weekday: "sun" as const, isoDate: "2027-01-03", dayOfMonth: 3, shortDateLabel: "Jan 3" },
+    };
+    const staleWeekChest = buildTrainingPathNodes({
+      athlete: INITIAL_ATHLETES[0],
+      program: INITIAL_PROGRAMS[0],
+      session: INITIAL_WORKOUT_SESSION,
+      plannedSets: 8,
+      hasCheckedInToday: false,
+      companion: {
+        ...loadCompanionState(),
+        level: 2,
+        claimedBonusChestWeek: undefined,
+        completedWorkoutDates: prevWeekDates,
+      },
+      weekDates: dec28Week,
+      todayWeekday: "wed",
+      locale: "en",
+    }).find((n) => n.kind === "chest");
+
+    const claimedWeekChest = buildTrainingPathNodes({
+      athlete: INITIAL_ATHLETES[0],
+      program: INITIAL_PROGRAMS[0],
+      session: INITIAL_WORKOUT_SESSION,
+      plannedSets: 8,
+      hasCheckedInToday: false,
+      companion: {
+        ...loadCompanionState(),
+        level: 2,
+        claimedBonusChestWeek: "2026-12-28",
+        completedWorkoutDates: ["2026-12-28", "2026-12-29", "2026-12-30"],
+      },
+      weekDates: dec28Week,
+      todayWeekday: "wed",
+      locale: "en",
+    }).find((n) => n.kind === "chest");
+
+    const pathSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/athlete/TrainingPathView.tsx"),
+      "utf8"
+    );
+    const pgRepoSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/server/repositories/postgresDataRepository.ts"),
+      "utf8"
+    );
+    assert(
+      staleWeekChest?.locked === true &&
+        staleWeekChest?.completed === false &&
+        claimedWeekChest?.completed === true &&
+        claimedWeekChest?.locked === false &&
+        pathSrc.includes("disabled={node.locked || node.completed}") &&
+        pathSrc.includes("if (companion.claimedBonusChestWeek === weekKey)") &&
+        pgRepoSrc.includes("AT TIME ZONE 'Europe/Madrid') >= ${policy.date}::date") &&
+        pgRepoSrc.includes("currentSnap.claimedBonusChestWeek !== policy.date"),
+      "Bonus Chest locks after single claim, scopes eligibility strictly to current week, disables button when claimed, and persists claimedBonusChestWeek on duplicate replay"
+    );
+  }
+
   return { passed, failed, results };
 }
 

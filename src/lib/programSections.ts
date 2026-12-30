@@ -286,6 +286,23 @@ export function getExerciseIdentityKey(
   return `name:${(item.exerciseName || "").trim().toLowerCase()}`;
 }
 
+/**
+ * Matches a logged workout set against a prescribed exercise by exact ID first
+ * (case-insensitive, trimmed), falling back to normalized exercise name so sets
+ * logged via Quick Log, RepDB search, or Bonobo AI mark the prescribed lift done.
+ */
+export function doesSetMatchPrescription(
+  set: Pick<WorkoutSet, "exerciseId" | "exerciseName">,
+  rx: Pick<ExercisePrescription, "exerciseId" | "exerciseName">
+): boolean {
+  const setId = (set.exerciseId || "").trim().toLowerCase();
+  const rxId = (rx.exerciseId || "").trim().toLowerCase();
+  if (setId && rxId && setId === rxId) return true;
+  const setName = (set.exerciseName || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const rxName = (rx.exerciseName || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return Boolean(setName && rxName && setName === rxName);
+}
+
 export function buildDefaultPrescriptionForSectionAndFocus(
   ex: Pick<ExerciseIndexItem, "id" | "name" | "category" | "trackingMethod">,
   section: ProgramSection,

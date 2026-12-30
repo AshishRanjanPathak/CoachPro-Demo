@@ -2210,7 +2210,12 @@ export async function grantCompanionRewardOnceInPostgres(params: {
         day: sql<string>`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')::text`,
       })
       .from(workoutSets)
-      .where(eq(workoutSets.futbolistaId, resolved.futbolistaId))
+      .where(
+        and(
+          eq(workoutSets.futbolistaId, resolved.futbolistaId),
+          sql`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid') >= ${policy.date}::date`
+        )
+      )
       .groupBy(sql`DATE(${workoutSets.completedAt} AT TIME ZONE 'Europe/Madrid')`)
       .limit(requiredChestDays);
     const recentChestRows = await db
@@ -2224,11 +2229,31 @@ export async function grantCompanionRewardOnceInPostgres(params: {
         )
       )
       .limit(1);
-    if (distinctDateRows.length < requiredChestDays || recentChestRows.length > 0) {
+    if (recentChestRows.length > 0) {
+      const syncedSnap =
+        currentSnap.claimedBonusChestWeek !== policy.date
+          ? (await adjustCompanionBalanceInDb(resolved.futbolistaId, {
+              xpDelta: 0,
+              bananasDelta: 0,
+              extraPatch: { claimedBonusChestWeek: policy.date },
+            })) || { ...currentSnap, claimedBonusChestWeek: policy.date }
+          : currentSnap;
       return {
         granted: false,
-        duplicate: recentChestRows.length > 0,
-        preconditionFailed: distinctDateRows.length < requiredChestDays,
+        duplicate: true,
+        preconditionFailed: false,
+        rewardKey: policy.rewardKey,
+        xp: syncedSnap.xp,
+        level: syncedSnap.level,
+        bananaInventory: syncedSnap.bananaInventory,
+        companion: syncedSnap,
+      };
+    }
+    if (distinctDateRows.length < requiredChestDays) {
+      return {
+        granted: false,
+        duplicate: false,
+        preconditionFailed: true,
         rewardKey: policy.rewardKey,
         xp: currentSnap.xp,
         level: currentSnap.level,

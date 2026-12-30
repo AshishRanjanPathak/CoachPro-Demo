@@ -3,7 +3,11 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/domains/auth/AuthContext";
 import { resolveActiveSessionContext } from "@/lib/store";
-import { isXpEligibleSet } from "@/lib/programSections";
+import {
+  doesSetMatchPrescription,
+  getPrescriptionSection,
+  isXpEligibleSet,
+} from "@/lib/programSections";
 import { WorkoutLoggerModal } from "@/components/athlete/WorkoutLoggerModal";
 import { ExerciseDetailModal } from "@/components/exercise/ExerciseDetailModal";
 import {
@@ -67,7 +71,7 @@ export function TrainingWorkspaceView() {
   };
 
   const nextUnfinishedRx = prescriptions.find(rx => {
-    const count = session.sets.filter(s => s.exerciseId === rx.exerciseId).length;
+    const count = session.sets.filter(s => doesSetMatchPrescription(s, rx)).length;
     return count < rx.sets;
   }) || prescriptions[0];
 
@@ -148,8 +152,12 @@ export function TrainingWorkspaceView() {
                 {tx("No exercises prescribed in this block yet. Tap Quick Log above to log any exercise.", "Aún no hay ejercicios prescritos. Toca Registro Rápido arriba para añadir cualquier ejercicio.")}
               </div>
             ) : prescriptions.map((rx, idx) => {
-              const loggedSets = session.sets.filter(s => s.exerciseId === rx.exerciseId);
+              const loggedSets = session.sets.filter(s => doesSetMatchPrescription(s, rx));
               const isRxComplete = loggedSets.length >= rx.sets;
+              const isSkippedOptional =
+                isCompleted &&
+                loggedSets.length === 0 &&
+                getPrescriptionSection(rx) !== "main";
               const thumbUrl = resolveExerciseThumbnail(rx.exerciseId, rx.exerciseName);
 
               return (
@@ -231,7 +239,9 @@ export function TrainingWorkspaceView() {
                       variant={isRxComplete ? "outline" : "secondary"}
                       className={isRxComplete ? "tabular-nums text-xs px-2.5 py-1 font-semibold border-success/30 bg-success/10 text-success" : "tabular-nums text-xs px-2.5 py-1 font-semibold"}
                     >
-                      {loggedSets.length}&nbsp;/&nbsp;{rx.sets}&nbsp;{tx("sets", "series")}
+                      {isSkippedOptional
+                        ? tx("Optional • Skipped", "Opcional • Omitido")
+                        : `${loggedSets.length}\u00A0/\u00A0${rx.sets}\u00A0${tx("sets", "series")}`}
                     </Badge>
 
                     <Button

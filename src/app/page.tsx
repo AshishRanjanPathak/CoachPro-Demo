@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from "@/domains/auth/AuthContext";
 import { Navbar } from "@/components/navigation/Navbar";
 import { MobileNav } from "@/components/navigation/MobileNav";
 import { LoginPage } from "@/components/auth/LoginPage";
+import { BonoboLoadingScreen } from "@/components/shared/BonoboLoadingScreen";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { useLanguage } from "@/lib/i18n";
 import { shouldDeepLinkAthleteToChat } from "@/lib/messagingUtils";
@@ -226,11 +227,7 @@ function AppContent() {
       : activeTab;
 
   if (authLoading) {
-    return (
-      <div className="min-h-dvh w-full bg-background flex items-center justify-center p-6 safe-area-pt safe-area-pb">
-        <div className="w-8 h-8 rounded-full border-2 border-brand border-t-transparent animate-spin" aria-label="Loading session" />
-      </div>
-    );
+    return <BonoboLoadingScreen />;
   }
 
   // When not authenticated, show login page by default

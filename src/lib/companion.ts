@@ -768,10 +768,39 @@ export function claimBonusPathChest(
   if (current.claimedBonusChestWeek === weekKey) {
     return { claimed: false, state: current };
   }
-  awardEarnedBananas(bananaReward, "Weekly Bonus Path Chest");
-  const xpResult = addCompanionXp(xpReward, "Weekly Bonus Path Chest");
+  const safeXp = Math.max(0, Math.round(Number.isFinite(xpReward) ? xpReward : 0));
+  const safeBananas = Math.max(0, Math.round(Number.isFinite(bananaReward) ? bananaReward : 0));
+  const baseTotalXp = Math.max(
+    computeMinimumTotalXp(current.level, current.xp),
+    Math.round(Number.isFinite(current.totalXp) ? current.totalXp : 0)
+  );
+  const derived = deriveLevelFromTotalXp(baseTotalXp + safeXp);
+  const unlockedHeadwear = [...current.unlockedHeadwear];
+  const unlockedProps = [...current.unlockedProps];
+  const milestoneUnlocks = getMilestoneCosmeticsForLevel(derived.level);
+  for (const h of milestoneUnlocks.headwear) {
+    if (!unlockedHeadwear.includes(h as CompanionHeadwear)) {
+      unlockedHeadwear.push(h as CompanionHeadwear);
+    }
+  }
+  for (const p of milestoneUnlocks.props) {
+    if (!unlockedProps.includes(p as CompanionProp)) {
+      unlockedProps.push(p as CompanionProp);
+    }
+  }
+
+  // Persist claimedBonusChestWeek atomically BEFORE calling reward API (no premature state sync race)
   const updated: CompanionState = {
-    ...xpResult.state,
+    ...current,
+    level: derived.level,
+    xp: derived.xp,
+    xpToNextLevel: derived.xpToNextLevel,
+    totalXp: derived.totalXp,
+    dailyXpToday: (current.dailyXpToday || 0) + safeXp,
+    bananaInventory: (current.bananaInventory || 0) + safeBananas,
+    totalBananasEarned: (current.totalBananasEarned || 0) + safeBananas,
+    unlockedHeadwear,
+    unlockedProps,
     claimedBonusChestWeek: weekKey,
   };
   saveCompanionState(updated, { skipServerSync: true });

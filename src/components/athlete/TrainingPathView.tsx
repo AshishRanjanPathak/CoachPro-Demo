@@ -27,6 +27,7 @@ import { formatPrescriptionTarget, resolveExerciseMeta } from "@/lib/exercises";
 import {
   PROGRAM_SECTIONS,
   PROGRAM_SECTION_META,
+  doesSetMatchPrescription,
   getPrescriptionSection,
   getProgramFocusMeta,
   groupPrescriptionsBySection,
@@ -212,8 +213,14 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
   };
 
   const handleClaimChest = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const res = claimBonusPathChest(weekDates.mon.isoDate, 25, 2);
+    const weekKey = weekDates.mon.isoDate;
+    if (companion.claimedBonusChestWeek === weekKey) {
+      flashBanner(tx("Bonus chest already claimed for this week!", "¡Cofre semanal ya reclamado!"));
+      return;
+    }
+    const res = claimBonusPathChest(weekKey, 25, 2);
     if (!res.claimed) {
+      setCompanion(res.state);
       flashBanner(tx("Bonus chest already claimed for this week!", "¡Cofre semanal ya reclamado!"));
       return;
     }
@@ -548,17 +555,25 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                 <button
                   type="button"
                   onClick={handleClaimChest}
-                  disabled={node.locked}
-                  aria-label={node.title}
-                  className={`w-[62px] h-[62px] rounded-full border-b-4 active:translate-y-1 active:border-b-0 transition-all flex items-center justify-center ${
+                  disabled={node.locked || node.completed}
+                  aria-label={
+                    node.completed
+                      ? tx("Bonus chest already claimed for this week", "Cofre semanal ya reclamado")
+                      : node.title
+                  }
+                  className={`w-[62px] h-[62px] rounded-full border-b-4 transition-all flex items-center justify-center ${
                     node.completed
                       ? "bg-[#00b954]/20 text-emerald-400 border-[#00b954]/50 cursor-default"
                       : node.locked
                         ? "bg-secondary text-muted-foreground border-border opacity-85 cursor-not-allowed"
-                        : "bg-warning text-[#2a1700] border-[#8d5900] cursor-pointer ring-4 ring-warning/20"
+                        : "bg-warning text-[#2a1700] border-[#8d5900] cursor-pointer ring-4 ring-warning/20 active:translate-y-1 active:border-b-0"
                   }`}
                 >
-                  <Gift className="w-7 h-7" aria-hidden="true" />
+                  {node.completed ? (
+                    <Check className="w-7 h-7 stroke-[3]" aria-hidden="true" />
+                  ) : (
+                    <Gift className="w-7 h-7" aria-hidden="true" />
+                  )}
                 </button>
                 <div className="bg-card border border-border rounded-xl px-3 py-1.5 text-center shadow-2xs">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-warning">
@@ -728,8 +743,9 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                     </div>
                   )}
                   {items.map(({ rx, sectionIndex }) => {
-                    const doneCount = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+                    const doneCount = session.sets.filter((s) => doesSetMatchPrescription(s, rx)).length;
                     const rxDone = doneCount >= rx.sets;
+                    const isSkippedOptional = isCompleted && sec !== "main" && doneCount === 0;
                     return (
                       <button
                         key={rx.id}
@@ -745,16 +761,26 @@ export function TrainingPathView({ onNavigateTab }: TrainingPathViewProps) {
                               {sectionIndex + 1}.
                             </span>
                           )}
-                          <span className={`text-xs sm:text-sm font-medium truncate ${rxDone ? "text-emerald-400" : "text-foreground"}`}>
+                          <span
+                            className={`text-xs sm:text-sm font-medium truncate ${
+                              rxDone
+                                ? "text-emerald-400"
+                                : isSkippedOptional
+                                  ? "text-muted-foreground"
+                                  : "text-foreground"
+                            }`}
+                          >
                             {rx.exerciseName}
                           </span>
                         </div>
                         <span className="text-xs font-mono text-muted-foreground tabular-nums shrink-0">
-                          {formatPrescriptionTarget(
-                            rx,
-                            resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
-                            locale
-                          )}
+                          {isSkippedOptional
+                            ? tx("Optional • Skipped", "Opcional • Omitido")
+                            : formatPrescriptionTarget(
+                                rx,
+                                resolveExerciseMeta(rx.exerciseId, state.exercises, rx.exerciseName),
+                                locale
+                              )}
                         </span>
                       </button>
                     );

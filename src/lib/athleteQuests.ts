@@ -273,7 +273,12 @@ export function buildTrainingPathNodes({
   const isTodayDone = isRestDay
     ? hasCheckedInToday || mainSetsCount > 0
     : session.status === "completed" || (plannedSets > 0 && mainSetsCount >= plannedSets);
-  const weekCompletedDates = new Set(companion.completedWorkoutDates || []);
+  const weekEnd = weekDates.sun.isoDate;
+  const weekCompletedDates = new Set(
+    (companion.completedWorkoutDates || []).filter(
+      (d) => d >= weekKey && (!weekEnd || d <= weekEnd)
+    )
+  );
   const todayIso = weekDates[todayWeekday]?.isoDate;
   const sessionsThisWeekCount =
     weekCompletedDates.size +

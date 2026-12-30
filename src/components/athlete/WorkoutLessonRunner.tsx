@@ -12,6 +12,7 @@ import {
 } from "@/lib/exercises";
 import {
   PROGRAM_SECTION_META,
+  doesSetMatchPrescription,
   getMainSetPrescriptions,
   getPrescriptionSection,
   getProgramFocusMeta,
@@ -186,7 +187,7 @@ export function WorkoutLessonRunner({
   // Determine current unfinished exercise index
   const defaultIdx = useMemo(() => {
     const idx = prescriptions.findIndex((rx) => {
-      const done = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+      const done = session.sets.filter((s) => doesSetMatchPrescription(s, rx)).length;
       return done < rx.sets;
     });
     return idx >= 0 ? idx : 0;
@@ -245,7 +246,7 @@ export function WorkoutLessonRunner({
   const trackingMethod = currentExercise?.trackingMethod || "weight_reps";
   const usesLoad = exerciseUsesLoad(currentExercise);
   const currentExerciseSets = useMemo(
-    () => (currentRx ? session.sets.filter((s) => s.exerciseId === currentRx.exerciseId) : []),
+    () => (currentRx ? session.sets.filter((s) => doesSetMatchPrescription(s, currentRx)) : []),
     [currentRx, session.sets]
   );
   const loggedSetsForCurrent = currentExerciseSets.length;
@@ -257,7 +258,7 @@ export function WorkoutLessonRunner({
   const nextUnfinishedIdx = useMemo(() => {
     return prescriptions.findIndex((rx, i) => {
       if (i === exerciseIdx) return false;
-      const done = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+      const done = session.sets.filter((s) => doesSetMatchPrescription(s, rx)).length;
       return done < rx.sets;
     });
   }, [prescriptions, session.sets, exerciseIdx]);
@@ -266,7 +267,7 @@ export function WorkoutLessonRunner({
     if (i === exerciseIdx) return false;
     if (getPrescriptionSection(rx) !== "main") return false;
     const done = session.sets.filter(
-      (s) => s.exerciseId === rx.exerciseId && isXpEligibleSet(s)
+      (s) => doesSetMatchPrescription(s, rx) && isXpEligibleSet(s)
     ).length;
     return done < rx.sets;
   });
@@ -276,7 +277,7 @@ export function WorkoutLessonRunner({
     mainRxList.length > 0 &&
     mainRxList.every((rx) => {
       const done = session.sets.filter(
-        (s) => s.exerciseId === rx.exerciseId && isXpEligibleSet(s)
+        (s) => doesSetMatchPrescription(s, rx) && isXpEligibleSet(s)
       ).length;
       return done >= rx.sets;
     });
@@ -306,7 +307,7 @@ export function WorkoutLessonRunner({
     const parsedReps = parseInt(String(currentRx.repTarget || "8"), 10);
     const defaultReps = Number.isFinite(parsedReps) && parsedReps > 0 ? parsedReps : 8;
     const latestSet = session.sets
-      .filter((s) => s.exerciseId === currentRx.exerciseId)
+      .filter((s) => doesSetMatchPrescription(s, currentRx))
       .slice(-1)[0];
 
     const initialLoad = usesLoad
@@ -489,7 +490,7 @@ export function WorkoutLessonRunner({
     setLastLoggedIds(null);
     const nextAfterIdx = prescriptions.findIndex((rx, i) => {
       if (i <= exerciseIdx) return false;
-      const done = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+      const done = session.sets.filter((s) => doesSetMatchPrescription(s, rx)).length;
       return done < rx.sets;
     });
     if (nextAfterIdx >= 0) {
@@ -881,9 +882,10 @@ export function WorkoutLessonRunner({
                 {/* Bounded Exercise Pill Strip */}
                 <div className="flex items-center gap-1.5 w-full min-w-0 overflow-x-auto no-scrollbar pb-0.5">
                   {prescriptions.map((rx, idx) => {
-                    const rxLogged = session.sets.filter((s) => s.exerciseId === rx.exerciseId).length;
+                    const rxLogged = session.sets.filter((s) => doesSetMatchPrescription(s, rx)).length;
                     const rxDone = rxLogged >= rx.sets;
                     const rxSec = getPrescriptionSection(rx);
+                    const rxSkippedOpt = allMainComplete && rxSec !== "main" && rxLogged === 0;
                     const active = idx === exerciseIdx;
                     return (
                       <button
@@ -898,7 +900,9 @@ export function WorkoutLessonRunner({
                             ? "bg-primary text-primary-foreground border-primary"
                             : rxDone
                               ? "bg-[#00b954]/15 text-emerald-500 border-[#00b954]/40"
-                              : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                              : rxSkippedOpt
+                                ? "bg-secondary/50 text-muted-foreground/80 border-border/60"
+                                : "bg-secondary text-muted-foreground border-border hover:text-foreground"
                         }`}
                       >
                         {rxDone && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
@@ -915,7 +919,9 @@ export function WorkoutLessonRunner({
                           {idx + 1}. {rx.exerciseName}
                         </span>
                         <span className="text-[10px] font-mono opacity-75 shrink-0 tabular-nums">
-                          {Math.min(rxLogged, rx.sets)}/{rx.sets}
+                          {rxSkippedOpt
+                            ? tx("Opt", "Opc")
+                            : `${Math.min(rxLogged, rx.sets)}/${rx.sets}`}
                         </span>
                       </button>
                     );

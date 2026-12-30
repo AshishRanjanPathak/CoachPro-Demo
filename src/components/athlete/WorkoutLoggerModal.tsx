@@ -43,6 +43,7 @@ import {
 } from "@/lib/exercises";
 import {
   PROGRAM_SECTION_META,
+  doesSetMatchPrescription,
   getMainSetPrescriptions,
   getPrescriptionSection,
   isXpEligibleSet,
@@ -1307,7 +1308,7 @@ export function WorkoutLoggerModal({
                     </span>
                     <div className="space-y-2" role="group" aria-label={tx("Prescribed movements", "Movimientos prescritos")}>
                       {prescriptions.map((rx) => {
-                        const count = session.sets.filter(s => s.exerciseId === rx.exerciseId).length;
+                        const count = session.sets.filter(s => doesSetMatchPrescription(s, rx)).length;
                         const isDone = count >= rx.sets;
                         const isSelected = selectedExId === rx.exerciseId;
 
